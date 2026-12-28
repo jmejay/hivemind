@@ -258,7 +258,7 @@ class InstallTest(Base):
 
     def test_the_folder_holds_no_personal_paths(self):
         for path in SRC.rglob("*"):
-            if path.is_file() and path != JME and not {"__pycache__", "tests"} & set(path.parts):
+            if path.is_file() and path != JME and not {".git", "__pycache__", "tests"} & set(path.relative_to(SRC).parts):
                 text = path.read_text()
                 for personal in ("/Users/", "~/personal", "~/Duel", ".claude-jj", ".codex-jj"):
                     self.assertNotIn(personal, text, path)
