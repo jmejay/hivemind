@@ -14,20 +14,24 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1]
 JME = SRC / "profiles" / "jme.conf"
-ROLES = ["environment-artist", "game-designer", "gameplay-engineer", "release-manager",
+ROLES = ["audio-engineer", "environment-artist", "game-designer", "gameplay-engineer", "release-manager",
          "simulation-engineer", "vehicle-artist", "visual-reviewer"]
+AUDIO_SKILLS = ["sampled-engine-sound", "loudness-listening-qa", "music-sourcing", "audio-sources"]
 ASTRA = "codexjj --approve-for-me --no-daemon --model gpt-6.3-astra -c model_reasoning_effort=high"
 FABLE_HIGH = "claudejj --model fable --effort high --permission-mode auto"
 FABLE_MAX = "claudejj --model fable --effort max --permission-mode auto"
+OPUS_HIGH = "claudejj --model opus --effort high --permission-mode auto"
+OPUS_MAX = "claudejj --model opus --effort max --permission-mode auto"
 EXPECTED = {
     "vehicle-artist": ASTRA, "environment-artist": ASTRA, "visual-reviewer": ASTRA,
     "gameplay-engineer": FABLE_HIGH, "release-manager": FABLE_HIGH,
-    "simulation-engineer": FABLE_MAX, "game-designer": FABLE_MAX,
+    "simulation-engineer": FABLE_MAX, "game-designer": FABLE_MAX, "audio-engineer": FABLE_MAX,
 }
 FAKE_ZSHRC = """\
 codexjj() { print -r -- "codexjj|$PWD|$*" >> "$HOME/launch.log" }
@@ -38,8 +42,25 @@ OTHER_USER = """\
 wrapper = my-claude
 args = --model some-model --permission-mode manual
 
+[launcher:mine-small]
+wrapper = my-claude
+args = --model small-model --effort low --permission-mode manual
+
 [roles]
 """ + "".join(f"{role} = mine\n" for role in ROLES)
+LAST_ROW = "| `release-manager` | release-check, handoff |"
+WEB_ROW = "| The site's pages, styles and build | `web-engineer` | measure-first, rendered-review, handoff |"
+
+
+def add_role(copy: Path, role: str, launcher: str, row: str | None = None) -> Path:
+    """Add a role to a copy of the source the way the guide says: role file, profile line, directory line."""
+    shutil.copy(copy / "roles" / "gameplay-engineer.md", copy / "roles" / f"{role}.md")
+    profile = copy / "profiles" / "jme.conf"
+    profile.write_text(profile.read_text() + f"{role} = {launcher}\n")
+    routing = copy / "routing.md"
+    row = row or f"| Something else | `{role}` | measure-first, rendered-review, handoff |"
+    routing.write_text(routing.read_text().replace(LAST_ROW, LAST_ROW + "\n" + row))
+    return profile
 
 
 class Sandbox:
@@ -78,9 +99,10 @@ class Sandbox:
                 return line.partition(":")[2].strip()
         raise AssertionError(f"{role} has no command")
 
-    def launch(self, role: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
-        """Run the template's command the way hc does: through sh."""
-        return subprocess.run(["sh", "-c", self.command(role)], cwd=cwd or self.work, env=self.env,
+    def launch(self, role: str, cwd: Path | None = None, terminal: str | None = None) -> subprocess.CompletedProcess:
+        """Run the template's command the way hc does: through sh. terminal: the address hc would give it."""
+        env = dict(self.env, HC_TERMINAL_ID=terminal) if terminal else self.env
+        return subprocess.run(["sh", "-c", self.command(role)], cwd=cwd or self.work, env=env,
                               capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
 
     def log(self) -> list[str]:
@@ -89,6 +111,14 @@ class Sandbox:
 
     def close(self) -> None:
         shutil.rmtree(self.root, ignore_errors=True)
+
+
+def fake_hc(box: Sandbox, labels: dict | None) -> None:
+    """A stand-in hc that answers `hc get <t> --json` with these labels, or fails when labels is None."""
+    shim = box.shims / "hc"
+    reply = "exit 1" if labels is None else "printf '%s\\n' " + shlex.quote(json.dumps({"address": "t9", "labels": labels}))
+    shim.write_text(f'#!/bin/sh\n[ "$1" = get ] || exit 2\n{reply}\n')
+    shim.chmod(0o755)
 
 
 class Base(unittest.TestCase):
@@ -111,7 +141,7 @@ class InstallTest(Base):
         self.assertIn("would create", done.stdout)
         self.assertEqual(self.box.files(), before)
 
-    def test_writes_seven_templates_and_stays_in_its_two_folders(self):
+    def test_writes_eight_templates_and_stays_in_its_two_folders(self):
         self.installed()
         self.assertEqual(sorted(p.stem for p in self.box.templates.glob("*.md")), ROLES)
         for name in self.box.files():
@@ -208,11 +238,9 @@ class InstallTest(Base):
     def test_a_role_dropped_from_the_source_is_removed_on_reinstall(self):
         copy = self.box.root / "src"
         shutil.copytree(SRC, copy)
-        (copy / "roles" / "extra-role.md").write_text(
-            "---\ndescription: extra\nprotocol: worker\nskills: handoff\nlessons: all\n---\nYou are extra.\n")
-        profile = copy / "profiles" / "jme.conf"
-        profile.write_text(profile.read_text() + "extra-role = fable-high\n")
-        self.assertEqual(self.box.install("install", "--profile", str(profile), src=copy).returncode, 0)
+        profile = add_role(copy, "extra-role", "fable-high")
+        done = self.box.install("install", "--profile", str(profile), src=copy)
+        self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue((self.box.templates / "extra-role.md").is_file())
         self.installed()
         self.assertFalse((self.box.templates / "extra-role.md").exists())
@@ -245,16 +273,98 @@ class InstallTest(Base):
         done = self.box.install("verify", "--skip-hc")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("ok: codexjj is a function", done.stdout)
+        self.assertIn(f"ok: source checkout {SRC}", done.stdout)
+        self.assertIn(f"launcher fable-max: {FABLE_MAX} (usual for: audio-engineer, game-designer, simulation-engineer)",
+                      done.stdout)
+        self.assertIn(f"launcher opus-high: {OPUS_HIGH} (usual for: no role; by label only)", done.stdout)
         snippet = self.box.install("snippet").stdout
-        self.assertIn(str(self.box.data / "agent.md"), snippet)
-        for needed in ("project-only", "shared", "no change", "run log"):
+        for page in ("agent.md", "routing.md", "examples/project-context.md"):
+            self.assertIn(f"`{self.box.data / page}`", snippet)
+            self.assertTrue((self.box.data / page).is_file(), page)
+        for needed in ("project-only", "shared", "no change", "run log", "discussion", "path ownership",
+                       "launcher", "downstream", "context index"):
             self.assertIn(needed, snippet)
         manifest = json.loads((self.box.data / "manifest.json").read_text())
         self.assertEqual((manifest["source"], manifest["profile"]), (str(SRC), str(JME)))
-        self.assertIn("source_commit", manifest)
-        self.assertIn("source_remote", manifest)
+        for key in ("source_commit", "source_remote", "source_branch", "source_repo"):
+            self.assertIn(key, manifest)
+        if manifest["source_repo"]:  # in a checkout: the repository holds this folder, or it is a worktree of it
+            self.assertTrue(Path(manifest["source_repo"]).is_dir())
+            self.assertTrue(manifest["source_commit"])
         (self.box.data / "bin" / "launch").write_text("#!/bin/sh\n")
         self.assertIn("changed since install", self.box.install("verify", "--skip-hc").stderr)
+
+    def test_verify_says_when_the_source_checkout_is_gone_and_still_passes(self):
+        copy = self.box.root / "src"
+        shutil.copytree(SRC, copy)
+        self.assertEqual(self.box.install("install", "--profile", str(copy / "profiles" / "jme.conf"), src=copy).returncode, 0)
+        shutil.rmtree(copy)
+        done = self.box.install("verify", "--skip-hc")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"warning: the source checkout {copy} is gone", done.stdout)
+        self.assertIn("0 fault(s)", done.stdout)
+
+    def test_routing_pages_and_one_file_for_each_launcher_are_installed(self):
+        self.installed()
+        for page in ("routing.md", "model-outcomes.md", "examples/project-context.md"):
+            self.assertEqual((self.box.data / page).read_bytes(), (SRC / page).read_bytes(), page)
+        self.assertEqual(sorted(p.name for p in (self.box.data / "launchers").iterdir()),
+                         ["astra-high", "fable-high", "fable-max", "opus-high", "opus-max", "sonnet-high"])
+        self.assertEqual((self.box.data / "launchers" / "opus-high").read_text().split("\n"), OPUS_HIGH.split() + [""])
+
+    def test_the_directory_must_match_the_roles_or_nothing_is_installed(self):
+        for change, complaint in (
+                (lambda text: text.replace("| `audio-engineer` |", "| `sound-person` |"), "role 'audio-engineer' has no line"),
+                (lambda text: text.replace("music-sourcing, audio-sources, measure-first", "measure-first"),
+                 "role 'audio-engineer': it lists skills"),
+                (lambda text: text.replace("| `visual-reviewer` | none |", "| `visual-reviewer` | handoff |"),
+                 "role 'visual-reviewer'")):
+            copy = Path(tempfile.mkdtemp(dir=self.box.root))
+            shutil.copytree(SRC, copy / "src")
+            routing = copy / "src" / "routing.md"
+            changed = change(routing.read_text())
+            self.assertNotEqual(changed, routing.read_text(), complaint)
+            routing.write_text(changed)
+            done = self.box.install("install", "--profile", "profiles/jme.conf", src=copy / "src")
+            self.assertEqual(done.returncode, 1, complaint)
+            self.assertIn(complaint, done.stderr)
+            self.assertEqual(list(self.box.files()), [".zshrc"])
+
+    def test_jamies_profile_keeps_each_roles_usual_launcher_and_adds_stand_ins_no_role_uses(self):
+        text = JME.read_text()
+        roles = text.split("\n[roles]\n")[1]
+        for stand_in in ("opus-high", "opus-max", "sonnet-high"):
+            self.assertIn(f"[launcher:{stand_in}]", text)
+            self.assertNotIn(stand_in, roles)
+        self.assertIn("audio-engineer = fable-max", roles)
+        self.assertNotIn("--fallback-model", "".join(l for l in text.splitlines() if not l.startswith("#")))
+
+    def test_the_audio_engineer_reads_its_four_skills_and_keeps_two_kinds_of_source_apart(self):
+        self.installed()
+        text = (self.box.templates / "audio-engineer.md").read_text()
+        for skill in AUDIO_SKILLS + ["measure-first", "handoff"]:
+            self.assertIn(f"skills/{skill}/SKILL.md", text)
+        for needed in ("lessons/audio.md", "lessons/all.md", "Keep licensed assets apart from synthetic sources",
+                       "You cannot hear", "Label what is not proven", "hc send <root>"):
+            self.assertIn(needed, text)
+        for role in ROLES:  # the audio skills are the audio engineer's alone
+            if role != "audio-engineer":
+                other = (self.box.templates / f"{role}.md").read_text()
+                for skill in AUDIO_SKILLS:
+                    self.assertNotIn(f"skills/{skill}/", other, role)
+        sources = (SRC / "skills" / "audio-sources" / "SKILL.md").read_text()
+        for needed in ("**Licensed asset:**", "**Synthetic source:**", "Two folders, never one", "takes the stricter kind"):
+            self.assertIn(needed, sources)
+        self.assertGreaterEqual((SRC / "skills" / "sampled-engine-sound" / "SKILL.md").read_text().count("*Hypothesis:*"), 3)
+        for line in (SRC / "lessons" / "audio.md").read_text().splitlines():
+            if line.startswith("- "):
+                self.assertIn("*Evidence:*", line)
+
+    def test_a_handoff_reports_downstream_consumers_without_touching_them(self):
+        handoff = (SRC / "skills" / "handoff" / "SKILL.md").read_text()
+        for needed in ("**Downstream:**", "its commit, each consumer", "The root schedules it",
+                       "Never edit a consumer outside your scope"):
+            self.assertIn(needed, handoff)
 
     def test_the_folder_holds_no_personal_paths(self):
         for path in SRC.rglob("*"):
@@ -281,7 +391,18 @@ class OtherUserTest(Base):
         self.assertFalse((self.box.data / "forbid-cwd").exists())
         self.assertEqual(self.box.install("verify", "--skip-hc").returncode, 0)
         self.assertEqual(self.box.launch("release-manager").returncode, 0)
-        self.assertEqual(self.box.log(), [f"my-claude|{self.box.work}|--model some-model --permission-mode manual"])
+        self.assertEqual(self.box.launch("audio-engineer").returncode, 0)
+        self.assertEqual(self.box.log(), [f"my-claude|{self.box.work}|--model some-model --permission-mode manual"] * 2)
+        self.assertIn("launcher mine-small: my-claude --model small-model --effort low --permission-mode manual "
+                      "(usual for: no role; by label only)", self.box.install("verify", "--skip-hc").stdout)
+
+    def test_another_user_picks_their_own_launcher_for_one_dispatch(self):
+        self.assertEqual(self.box.install("install", "--profile", str(self.profile)).returncode, 0)
+        fake_hc(self.box, {"job": "J4", "launcher": "mine-small"})
+        self.assertEqual(self.box.launch("audio-engineer", terminal="t9").returncode, 0)
+        fake_hc(self.box, {"job": "J5", "launcher": "opus-high"})  # Jamie's launcher: not in this user's profile
+        self.assertEqual(self.box.launch("audio-engineer", terminal="t9").returncode, 78)
+        self.assertEqual(self.box.log(), [f"my-claude|{self.box.work}|--model small-model --effort low --permission-mode manual"])
 
     def test_verify_names_a_wrapper_that_is_not_defined(self):
         self.assertEqual(self.box.install("install", "--profile", str(JME)).returncode, 0)
@@ -317,6 +438,63 @@ class LaunchTest(Base):
         self.assertFalse((self.box.home / "BARE-RAN").exists())
 
 
+class LauncherLabelTest(Base):
+    """One dispatch asks for another launcher with an hc label. Nothing installed changes, and nothing falls back."""
+
+    def test_a_label_picks_the_launcher_for_that_terminal_only_and_rewrites_nothing(self):
+        self.installed()
+        before = self.box.files()
+        fake_hc(self.box, {"job": "J6", "launcher": "opus-high"})
+        done = self.box.launch("audio-engineer", terminal="t9")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"launcher opus-high, asked for by this terminal: {OPUS_HIGH}", done.stderr)
+        fake_hc(self.box, {"job": "J7"})  # the next dispatch has no launcher label
+        self.assertEqual(self.box.launch("audio-engineer", terminal="t9").returncode, 0)
+        self.assertEqual(self.box.launch("audio-engineer").returncode, 0)  # and one started outside hc
+        after = self.box.files()
+        self.assertEqual([l.split("|", 2)[2] for l in after.pop("launch.log").decode().splitlines()],
+                         [OPUS_HIGH.split(" ", 1)[1]] + [FABLE_MAX.split(" ", 1)[1]] * 2)
+        self.assertEqual(after, before)
+
+    def test_a_label_can_cross_to_another_wrapper_of_the_same_profile(self):
+        self.installed()
+        fake_hc(self.box, {"launcher": "astra-high"})
+        self.assertEqual(self.box.launch("game-designer", terminal="t9").returncode, 0)
+        self.assertEqual(self.box.log(), [ASTRA.replace(" ", f"|{self.box.work}|", 1)])
+
+    def test_an_unknown_launcher_starts_nothing_and_does_not_fall_back_to_the_usual_one(self):
+        self.installed()
+        for label, code in (("opus-ultra", 78), ("../bin/launch", 64), ("a b", 64)):
+            fake_hc(self.box, {"launcher": label})
+            done = self.box.launch("audio-engineer", terminal="t9")
+            self.assertEqual(done.returncode, code, label)
+            self.assertIn("gamedev-agent launch:", done.stderr)
+        fake_hc(self.box, {"launcher": "opus-ultra"})
+        self.assertIn("usual launcher was not used in its place", self.box.launch("audio-engineer", terminal="t9").stderr)
+        self.assertEqual(self.box.log(), [])
+        self.assertFalse((self.box.home / "BARE-RAN").exists())
+
+    def test_if_hc_cannot_be_asked_nothing_starts(self):
+        self.installed()
+        fake_hc(self.box, None)
+        done = self.box.launch("audio-engineer", terminal="t9")
+        self.assertEqual(done.returncode, 70)
+        self.assertIn("cannot read the labels", done.stderr)
+        (self.box.shims / "hc").unlink()
+        done = self.box.launch("audio-engineer", terminal="t9")
+        self.assertEqual(done.returncode, 127)
+        self.assertIn("hc is not on PATH", done.stderr)
+        self.assertEqual(self.box.log(), [])
+
+    def test_the_forbidden_folder_still_holds_for_a_chosen_launcher(self):
+        self.installed()
+        work = self.box.home / "Duel" / "project"
+        work.mkdir(parents=True)
+        fake_hc(self.box, {"launcher": "opus-max"})
+        self.assertEqual(self.box.launch("audio-engineer", cwd=work, terminal="t9").returncode, 78)
+        self.assertEqual(self.box.log(), [])
+
+
 class FailClosedTest(Base):
     zshrc = "# no wrappers here\n"
 
@@ -345,18 +523,25 @@ class AdaptationTest(Base):
         guide = (copy / "agent.md").read_text()
         self.assertIn("cp roles/gameplay-engineer.md roles/web-engineer.md", guide)
         self.assertIn("web-engineer = fable-high", guide)
+        self.assertIn(WEB_ROW, guide)
         shutil.copy(copy / "roles" / "gameplay-engineer.md", copy / "roles" / "web-engineer.md")
         profile = copy / "profiles" / "jme.conf"
         profile.write_text(profile.read_text() + "web-engineer = fable-high\n")
         done = self.box.install("install", "--profile", "profiles/jme.conf", src=copy)
+        self.assertEqual(done.returncode, 1)  # the guide's third step is not optional
+        self.assertIn("role 'web-engineer' has no line", done.stderr)
+        routing = copy / "routing.md"
+        routing.write_text(routing.read_text().replace(LAST_ROW, LAST_ROW + "\n" + WEB_ROW))
+        done = self.box.install("install", "--profile", "profiles/jme.conf", src=copy)
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertTrue(self.box.command("web-engineer").endswith(FABLE_HIGH))
+        self.assertIn(WEB_ROW, (self.box.data / "routing.md").read_text())
 
 
-def fenced(language: str) -> list[str]:
-    """The lines of every ```<language> block in the guide."""
+def fenced(language: str, page: str = "agent.md") -> list[str]:
+    """The lines of every ```<language> block in the guide, or in another page of it."""
     lines, inside = [], False
-    for line in (SRC / "agent.md").read_text().splitlines():
+    for line in (SRC / page).read_text().splitlines():
         stripped = line.strip()
         if stripped.startswith("```"):
             inside = stripped == f"```{language}" if not inside else False
@@ -367,8 +552,8 @@ def fenced(language: str) -> list[str]:
 
 class GuideTest(unittest.TestCase):
     def test_every_hc_run_in_the_guide_is_a_safe_named_dispatch(self):
-        runs = [l for l in fenced("sh") if l.startswith("hc run")]
-        self.assertGreaterEqual(len(runs), 3)
+        runs = [l for l in fenced("sh") + fenced("sh", "routing.md") if l.startswith("hc run")]
+        self.assertGreaterEqual(len(runs), 4)
         for line in runs:
             words = shlex.split(line)
             self.assertIn("--bg", words, line)
@@ -391,7 +576,11 @@ class GuideTest(unittest.TestCase):
         if not (SRC.parent / "agent.md").is_file():
             self.skipTest("this folder is on its own, outside the agent repo")
         text = readme.read_text()
-        for needed in ROLES + ["](agent.md)", "](gamedev-agent/agent.md)", "0 fault(s)", "profiles/jme.conf"]:
+        for needed in ROLES + ["](agent.md)", "](gamedev-agent/agent.md)", "0 fault(s)", "profiles/jme.conf",
+                               "](gamedev-agent/routing.md)", "](gamedev-agent/examples/project-context.md)",
+                               "](gamedev-agent/model-outcomes.md)", "--label launcher=<name>", "no silent fallback",
+                               "`passed`, `insufficient`, `excessive`, `no result`", "Downstream work",
+                               "Nothing is collected\n  automatically"]:
             self.assertIn(needed, text)
         tested = set(fenced("sh")) | {"python3 install.py snippet"}  # snippet: test_verify_and_snippet
         commands = [l.strip() for l in text.splitlines() if l.strip().startswith("python3 install.py")]
@@ -399,22 +588,74 @@ class GuideTest(unittest.TestCase):
         for command in commands:
             self.assertIn(command, tested)
 
+    def test_the_routing_page_covers_each_decision_the_root_makes(self):
+        routing = (SRC / "routing.md").read_text()
+        for needed in (
+                "## 1. Discussion or action", "A question about work is not an instruction to do it",
+                "## 2. The record first", "project context index", "It is not asked again",
+                "## 3. An existing worker first", "A stale ID is never authoritative", "`state` is `live`",
+                "`parent` is your own address", "**Reuse it,**", "**New dispatch,**", "There is no inbox",
+                "## 4. The directory", "## 5. Model and effort for this task", "The person said",
+                "simplest model **and** the lowest effort", "No evidence: the role's usual launcher",
+                "effort before model", "--label launcher=opus-high", "There is no silent fallback",
+                "`foreground.argv`", "the session must show the version you expect", "`no result: launch`",
+                "An example is not evidence", "### Trials", "The same brief, base commit and gates",
+                "The root cannot change the model", "it must not say that it has",
+                "never edit the profile's `[roles]` for a constraint that will lift",
+                "## 6. Downstream work", "nothing is updated automatically across worktrees",
+                "**Defer it, explicitly:**", "## 7. Adopting it in a project", "**Not a game?**",
+                "## 8. A worked scenario"):
+            self.assertIn(needed, routing)
+        guide = (SRC / "agent.md").read_text()
+        for needed in ("**Route first.**", "`routing.md`", "--label launcher=<name>", "`--fallback-model`",
+                       "`opus-high` and `opus-max`", "6. **Downstream.**", "7. **The outcome.**", "`source_repo`",
+                       "You cannot change your own model", "context index"):
+            self.assertIn(needed, guide)
+
+    def test_the_four_verdicts_mean_what_the_routing_page_says(self):
+        routing = (SRC / "routing.md").read_text()
+        verdicts = re.findall(r"^\| `([a-z ]+)` \| ", routing, re.M)
+        self.assertEqual(verdicts, ["passed", "insufficient", "excessive", "no result"])
+        outcomes = (SRC / "model-outcomes.md").read_text()
+        entry = re.compile(r"- \*\*.+?\*\* · .+? · [a-z-]+ · [a-z0-9-]+: .+? · (?:gates: .+?|same gates)"
+                           r"(?: · retries \d+)?(?: · [^·*]+)? · \*\*(.+?)\*\*: .+\. \*Evidence:\* .+")
+        shown = [entry.fullmatch(l.strip()) for l in outcomes.splitlines() if l.strip().startswith("- **") and "·" in l and "<" not in l]
+        self.assertGreaterEqual(len(shown), 4)
+        self.assertTrue(all(shown), "an outcome line is not in the format the page gives")
+        self.assertEqual({m.group(1) for m in shown}, set(verdicts))  # one example of each, and no fifth word
+        for needed in ("They are made up, and they are not evidence", "nothing is collected automatically",
+                       "needs a simpler launcher that passed the same gates", "## Entries"):
+            self.assertIn(needed, outcomes)
+        logged = [l for l in fenced("text", "routing.md") if " outcome · " in l]
+        self.assertTrue(logged and all(re.search(r" · (passed|insufficient|excessive|no result): ", l) for l in logged))
+
+    def test_the_example_index_has_subjects_records_and_downstream_for_a_game_and_for_another_project(self):
+        example = (SRC / "examples" / "project-context.md").read_text()
+        for needed in ("## Subjects", "| Subject | Read first | Decisions | Earlier work | Paths | Usual role |",
+                       "audio-engineer", "web-engineer", "## Where this run's records are", "**Run log:**",
+                       "## Downstream: when this changes, these need a look", "The model viewer", "wheel checks",
+                       "No worker edits a consumer outside its own scope"):
+            self.assertIn(needed, example)
+        roles = set(re.findall(r"\| ([a-z-]+) \|$", example, re.M))
+        self.assertTrue(roles and roles <= set(ROLES) | {"web-engineer"}, roles)
+
     def test_root_agent_md_points_here_without_repeating_it(self):
         root = SRC.parent / "agent.md"
         if not root.is_file():
             self.skipTest("this folder is on its own, outside the agent repo")
         text = root.read_text()
         self.assertIn("gamedev-agent/agent.md", text)
+        self.assertIn("gamedev-agent/routing.md", text)
         self.assertLess(len(text.splitlines()), 40)
 
 
-@unittest.skipUnless(shutil.which("hc") and shutil.which("zsh"), "hc and zsh are needed")
-class HcTest(unittest.TestCase):
+class HcCase(unittest.TestCase):
     """The real hc, in a private session with its own folders. Never the user's core."""
+    zshrc = FAKE_ZSHRC
 
     @classmethod
     def setUpClass(cls):
-        cls.box = Sandbox(path=os.environ["PATH"])
+        cls.box = Sandbox(cls.zshrc, path=os.environ["PATH"])
         run_dir = cls.box.root / "r"
         if len(str(run_dir)) > 60:  # a unix socket path has to stay short
             run_dir = Path(tempfile.mkdtemp(prefix="gd", dir="/tmp"))
@@ -439,7 +680,20 @@ class HcTest(unittest.TestCase):
         return subprocess.run(["hc", *args], env=env, capture_output=True, text=True, timeout=120,
                               stdin=subprocess.DEVNULL)
 
-    def test_hc_itself_lists_the_seven_roles_with_their_commands(self):
+    @classmethod
+    def started(cls, *args: str) -> dict:
+        done = cls.hc("run", "--bg", "--no-parent", *args)
+        assert done.returncode == 0, done.stderr
+        return json.loads(done.stdout)
+
+    @classmethod
+    def got(cls, terminal: str) -> dict:
+        return json.loads(cls.hc("get", terminal).stdout)
+
+
+@unittest.skipUnless(shutil.which("hc") and shutil.which("zsh"), "hc and zsh are needed")
+class HcTest(HcCase):
+    def test_hc_itself_lists_the_eight_roles_with_their_commands(self):
         listed = {t["name"]: t for t in json.loads(self.hc("templates", "--json").stdout)["templates"]}
         for role, expected in EXPECTED.items():
             self.assertIn(role, listed)
@@ -466,7 +720,7 @@ class HcTest(unittest.TestCase):
         self.assertEqual(self.box.files(), before)
 
     def test_guide_hc_commands_use_options_hc_has(self):
-        for line in [l for l in fenced("sh") if l.startswith("hc ")]:
+        for line in [l for l in fenced("sh") + fenced("sh", "routing.md") if l.startswith("hc ")]:
             words = shlex.split(line)
             usage = self.hc(words[1], "--help").stdout
             self.assertIn("Usage: hc " + words[1], usage, line)
@@ -482,14 +736,106 @@ class HcTest(unittest.TestCase):
         self.hc("run", "--bg", "--no-parent", "--name", "gd-guard", "--cwd", str(self.box.work), "gd-guard")
         self.hc("wait", "gd-guard", "--timeout", "30")
         self.assertIn(f"GUARD={self.box.home}", self.hc("read", "gd-guard").stdout)
+        before = len(self.box.log())
         for name, role in (("j1-car", "vehicle-artist"), ("j2-sim", "simulation-engineer")):
             done = self.hc("run", "--bg", "--no-parent", "--name", name, "--label", "job=J1",
                            "--cwd", str(self.box.work), role, "J1. Mock task. Report with hc send t0.")
             started = json.loads(done.stdout)
             self.assertEqual((started["name"], started["template"]), (name, role), done.stderr)
             self.assertEqual(json.loads(self.hc("wait", name, "--timeout", "30").stdout)["exit_code"], 0)
-        self.assertEqual(self.box.log(), [f"codexjj|{self.box.work}|{ASTRA.split(' ', 1)[1]}",
-                                          f"claudejj|{self.box.work}|{FABLE_MAX.split(' ', 1)[1]}"])
+        self.assertEqual(self.box.log()[before:], [f"codexjj|{self.box.work}|{ASTRA.split(' ', 1)[1]}",
+                                                   f"claudejj|{self.box.work}|{FABLE_MAX.split(' ', 1)[1]}"])
+
+    def test_a_launcher_label_on_hc_run_reaches_the_launcher_and_only_that_terminal(self):
+        before = len(self.box.log())
+        installed = lambda: {n: c for n, c in self.box.files().items() if n.startswith((".config/", ".local/"))}
+        files = installed()
+        one = self.started("--name", "j6-loops", "--label", "job=J6", "--label", "launcher=opus-high",
+                           "--cwd", str(self.box.work), "audio-engineer", "J6. Mock task. Report with hc send t0.")
+        self.assertEqual(json.loads(self.hc("wait", "j6-loops", "--timeout", "30").stdout)["exit_code"], 0)
+        asked = self.got(one["address"])
+        self.assertEqual((asked["labels"]["launcher"], asked["template"]), ("opus-high", "audio-engineer"))
+        self.assertIn(f"launcher opus-high, asked for by this terminal: {OPUS_HIGH}", self.hc("read", "j6-loops").stdout)
+        self.started("--name", "j7-usual", "--label", "job=J7", "--cwd", str(self.box.work), "audio-engineer", "J7. Mock task.")
+        self.assertEqual(json.loads(self.hc("wait", "j7-usual", "--timeout", "30").stdout)["exit_code"], 0)
+        self.started("--name", "j8-typo", "--label", "launcher=opus-hgih", "--cwd", str(self.box.work),
+                     "audio-engineer", "J8. Mock task.")
+        self.assertEqual(json.loads(self.hc("wait", "j8-typo", "--timeout", "30").stdout)["exit_code"], 78)
+        self.assertIn("usual launcher was not used in its place", self.hc("read", "j8-typo").stdout)
+        self.assertEqual(self.box.log()[before:], [f"claudejj|{self.box.work}|{OPUS_HIGH.split(' ', 1)[1]}",
+                                                   f"claudejj|{self.box.work}|{FABLE_MAX.split(' ', 1)[1]}"])
+        self.assertEqual(installed(), files)  # nothing installed was rewritten
+
+
+@unittest.skipUnless(shutil.which("hc") and shutil.which("zsh"), "hc and zsh are needed")
+class RoutingScenarioTest(HcCase):
+    """Section 8 of routing.md against the real hc: what a root may trust before it reuses or dispatches."""
+    zshrc = 'claudejj() { print -r -- "claudejj|$PWD|$*" >> "$HOME/launch.log"; sleep 300 }\n'
+
+    def worker(self, *args: str) -> dict:
+        """A stand-in worker that stays alive. It is started by the audio-engineer template's own command and
+        not by the template's name, because hc waits a minute for a template's program to say it is ready,
+        and a stand-in never does. The launcher, its label and hc's own records are the real ones."""
+        return self.started(*args, "sh", "-c", self.box.command("audio-engineer"))
+
+    def launched(self, count: int) -> list[str]:
+        for _ in range(150):  # the wrappers start in their own time
+            if len(self.box.log()) >= count:
+                break
+            time.sleep(0.2)
+        return self.box.log()
+
+    def live(self, job: str, *more: str) -> list[dict]:
+        return json.loads(self.hc("ls", *more, "--label", f"job={job}").stdout)["terminals"]
+
+    def test_reuse_the_live_worker_distrust_the_stale_id_and_choose_a_launcher_for_the_new_job(self):
+        engine, music = self.box.work / "j2-engine-audio", self.box.work / "j6-menu-music"
+        engine.mkdir()
+        music.mkdir()
+        first = self.worker("--name", "j2-engine-audio", "--label", "job=J2", "--cwd", str(engine))
+        self.addCleanup(self.hc, "kill", "j2-engine-audio")
+        self.addCleanup(self.hc, "kill", "j6-menu-music")
+        self.assertEqual(self.launched(1), [f"claudejj|{engine}|{FABLE_MAX.split(' ', 1)[1]}"])
+
+        # "Make the Gorse's idle 2 dB louder." The log says J2 owns audio/engine/ at first["address"]. Is that so now?
+        self.assertEqual([(t["name"], t["state"], t["cwd"]) for t in self.live("J2")],
+                         [("j2-engine-audio", "live", str(engine))])
+        seen = self.got("j2-engine-audio")
+        self.assertEqual((seen["address"], seen["state"], seen["cwd"], seen["labels"]["job"]),
+                         (first["address"], "live", str(engine), "J2"))
+        for _ in range(50):  # hc fills in what is really running a moment after the start: the guide's check
+            if "foreground" in seen:
+                break
+            time.sleep(0.2)
+            seen = self.got("j2-engine-audio")
+        self.assertIn("sleep", seen["foreground"]["argv"])
+        # It is live, in its own worktree, on that job: reuse it, by name, with hc send. No second terminal.
+        self.assertEqual(self.hc("send", "j2-engine-audio", "J2, a follow-up: the Gorse's idle 2 dB louder.").returncode, 0)
+        self.assertEqual(len(self.live("J2")), 1)
+
+        # The next morning the worker is gone. The address and the name in the log still answer, as history.
+        self.hc("kill", "j2-engine-audio")
+        self.assertEqual(self.got(first["address"])["state"], "finished")
+        self.assertEqual(self.got("j2-engine-audio")["state"], "finished")
+        self.assertEqual(self.live("J2"), [])
+        self.assertEqual([t["state"] for t in self.live("J2", "--all")], ["finished"])
+
+        # Music for the menu: the same role, other paths, so a new job and a new terminal. Fable is near its
+        # limit today, so this one dispatch asks for the stand-in. The role's usual launcher is untouched.
+        second = self.worker("--name", "j6-menu-music", "--label", "job=J6", "--label", "launcher=opus-max",
+                             "--cwd", str(music))
+        self.assertNotEqual(second["address"], first["address"])
+        self.assertEqual(self.launched(2)[1], f"claudejj|{music}|{OPUS_MAX.split(' ', 1)[1]}")
+        asked = self.got("j6-menu-music")
+        self.assertEqual((asked["labels"]["launcher"], asked["state"], asked["cwd"]), ("opus-max", "live", str(music)))
+
+        # Even the old name proves nothing: hc gives it to a new terminal, with a new address and another job.
+        third = self.worker("--name", "j2-engine-audio", "--label", "job=J9", "--cwd", str(engine))
+        again = self.got("j2-engine-audio")
+        self.assertEqual((again["address"], again["state"], again["labels"]["job"]), (third["address"], "live", "J9"))
+        self.assertNotIn(first["address"], (second["address"], third["address"]))
+        self.assertEqual(self.launched(3)[2], f"claudejj|{engine}|{FABLE_MAX.split(' ', 1)[1]}")  # no label: the usual one
+        self.assertEqual(self.live("J2"), [])
 
 
 if __name__ == "__main__":

@@ -1,0 +1,206 @@
+# Routing: what the root does with each message
+
+The root goes through this page when a message arrives from the person, before it answers and before it dispatches. It prevents four failures: starting work nobody asked for, answering from memory what the project has already written down, starting a second worker on paths a live one owns, and spending the most capable model on a job a simpler one does well.
+
+Section numbers such as 7.5 mean the guide, `agent.md`, beside this file. This page uses only the run log, `hc` and `git`. There is no inbox.
+
+**Contents:** 1 discussion or action · 2 the record first · 3 an existing worker first · 4 the directory · 5 model and effort for this task · 6 downstream work · 7 adopting it in a project · 8 a worked scenario
+
+## 1. Discussion or action
+
+Decide which the message is before doing anything else, and say which you took it as in one line, so the person can correct you.
+
+| The message | It is | The root |
+|---|---|---|
+| Asks what, why, whether or how much. Thinks aloud. "What do you think", "could we", "is it worth" | **Discussion** | Answers from the project's record (section 2). Dispatches nothing and changes nothing |
+| Names a change and tells you to make it. "Fix", "add", "make", "go". A yes to a job you proposed | **Action** | Routes it to a worker (sections 2 to 5) |
+| Could be either. "The lamps look wrong in the rain" | **Unclear** | Treats it as discussion: says what the record shows and what job it would propose, and asks |
+
+- **A question about work is not an instruction to do it.** Neither is agreement with an idea.
+- **A yes covers the job that was proposed,** not the next one.
+- **If the answer is in the record, it is discussion.** If finding the answer needs something run, measured, rendered or studied at length, that is work: propose it as a job, even when nothing will be edited.
+- **Discussion may end in an action.** Wait for the person to say so.
+
+## 2. The record first
+
+Before answering or dispatching, read what the project already knows about the subject. Start at the **project context index**: one page, kept by the project, that says for each subject where its documents, decisions and earlier work are, and which paths belong to it (`examples/project-context.md` beside this file is one to copy).
+
+1. **The project's instructions,** and the index's line for this subject.
+2. **The documents that line names.**
+3. **The decisions:** the decision list (7.8) and the run log (7.9). A decision already made is quoted, in the person's words with its date. It is not asked again.
+4. **Earlier work:** the branches, worktrees and handoffs the line names. `git worktree list` and `git log` on those paths show what is really there.
+
+Answer a discussion from these, and say where each point comes from. If the record does not answer it, say so. Do not fill the gap from memory.
+
+For an action, the brief carries what you found: the decision that applies, the document to read first, and the branch or commit to start from.
+
+If the project has no index yet, use its instruction file, and propose the index as a small job (section 7).
+
+## 3. An existing worker first
+
+Before starting a terminal, find out whether a worker already has this. Check three things, now, in this order:
+
+1. **The run log:** which jobs are open, and the paths each one owns.
+2. **hc:** what is live at this moment.
+3. **Path ownership:** no two running jobs own the same path (7.4).
+
+```sh
+hc ls --label job=J2
+hc get j2-engine-audio
+git -C /path/to/project worktree list
+```
+
+**A stale ID is never authoritative.** A terminal address (`t4d`), a name or a job ID read from a log, a handoff, a summary or your own memory says what was true when it was written. Before you send to it, wait on it or close it, `hc get` it now and check four things: `state` is `live`, `parent` is your own address, `cwd` is the worktree the log names, and its `job` label is the job you mean. A finished terminal keeps its address in `hc ls --all`, and a name can be given again to a new terminal. Where the log and hc differ, hc is right about what is running, git is right about what is committed, and you correct the log.
+
+| What you find | What to do |
+|---|---|
+| A live worker of yours owns the paths and is waiting after a handoff | **Reuse it,** if the follow-up is inside its job and scope: `hc send` the follow-up with the same job ID |
+| A live worker of yours owns the paths and is working | Do not start a second one on those paths. Send it the addition, or wait for its handoff |
+| The paths belong to a live worker on another job | Its job owns them. Ask through that worker, or wait until it is closed |
+| The worker is finished or gone, and its branch and worktree remain | **New dispatch,** with a new job ID, from the last commit on that branch. Check the old worktree for uncommitted work first (7.13) |
+| Nobody owns the paths | **New dispatch:** a role from the directory (section 4), a new job ID, a new worktree (7.3 to 7.5) |
+| A live terminal on those paths is not yours | Leave it alone and tell the person |
+
+**Reuse or fresh?** Reuse a worker when its context helps and the work is the same job. Start a fresh one for a blind review (always), after the same thing has failed twice (7.13), when another role is needed, when the worker would be reviewing its own work, or when the paths differ. The same role is not the same worker: two jobs for one role on different paths are two terminals.
+
+## 4. The directory
+
+Which role takes which subject, and the skills that role reads. `install` checks this table against the role files and stops if a role is missing or its skills differ, so the table can be trusted.
+
+| The subject, in the person's words | Role | Skills it reads |
+|---|---|---|
+| A car or other vehicle: its model, textures, paint, and how it looks in the engine | `vehicle-artist` | reference-match, rendered-review, mesh-checks, blind-review, handoff |
+| A place: stages, scenery, terrain, light, weather | `environment-artist` | rendered-review, reference-match, mesh-checks, blind-review, measure-first, handoff |
+| "Does this look right?": an outside look at a picture | `visual-reviewer` | none |
+| What the player does and what the game does back: input, rules, game flow, menus, saves | `gameplay-engineer` | measure-first, rendered-review, handoff |
+| What the game computes: physics, handling, AI, generation, determinism, performance | `simulation-engineer` | measure-first, rendered-review, handoff |
+| What the player hears: engine and effect sounds, the mix, loudness, music and its rights | `audio-engineer` | sampled-engine-sound, loudness-listening-qa, music-sourcing, audio-sources, measure-first, handoff |
+| Rules, progression, economy, tuning proposals, briefs, a decision to be written up | `game-designer` | measure-first, handoff |
+| Builds, release notes, checklists, joining accepted work, anything up to the approval line | `release-manager` | release-check, handoff |
+
+- **Two subjects in one message are two jobs.**
+- **A subject between two roles** goes to the role whose paths it changes. The other is asked for a review or a measurement, as a job of its own.
+- **A subject with no line** needs a new role first (section 9 of the guide). Do not stretch the nearest role over it without saying so.
+- **The role says who. It does not say which model.** That is section 5.
+
+## 5. Model and effort for this task
+
+A **launcher** is one line of the profile: the account wrapper, the model, the effort and the approval mode an agent starts with. Each role has a usual launcher. That is the default for a task nobody has evidence about. For one dispatch you may pick another launcher from the same profile. Pick the simplest model **and** the lowest effort that earlier evidence says is adequate for a comparable task.
+
+The launchers you may pick from are the `[launcher:…]` sections of `profile.conf`, beside this file. `install.py verify` lists them. They are the person's own accounts. There are no others.
+
+### Choosing
+
+Take these in order and stop at the first that settles it.
+
+1. **The person said.** An explicit choice ("use Opus for the audio jobs today") wins. Apply it to exactly what they named, write it in the log in their words, and stop when its scope ends. You may say once what the evidence shows. Then do as asked.
+2. **What is available and allowed now.** A model near its usage limit, an outage, a budget the person set. These are temporary. Log the constraint, its date and when to look again, and choose among the launchers that remain. Never use another account to get round a limit, and never edit the profile's `[roles]` for a constraint that will lift: the profile holds the usual choice, not today's.
+3. **Evidence from comparable tasks.** Reviewed outcomes (below): the project's own first, then `model-outcomes.md` beside this file. Comparable means the same kind of task, similar difficulty and risk, and the same gates.
+    - The simplest launcher that `passed` a comparable task: use it.
+    - One that was `insufficient`: go one step above it.
+    - One that was `excessive`: use the simpler launcher that was shown to do.
+4. **No evidence: the role's usual launcher.** Go one step up if the task is unusually risky or hard to undo. Go down only as a trial (below).
+
+A **step** is one change: the effort one level, or the model one tier. Change one thing at a time, effort before model, so that the outcome says what made the difference.
+
+### Launching with the choice
+
+Add one label to the dispatch. It applies to that terminal only. Nothing installed is rewritten, and the next dispatch without the label gets the role's usual launcher.
+
+```sh
+hc run --bg --name j6-gorse-loops --label job=J6 --label launcher=opus-high --cwd /path/to/worktrees/j6-gorse-loops audio-engineer "J6. Goal: a loop set for the Gorse from the approved voice. Scope: audio/engine/gorse/ only. Done when: the test drive through the loops passes the rev and loudness checks. Send back: the tables and a handoff. The root is $HC_TERMINAL_ID: report with hc send $HC_TERMINAL_ID when done or stuck."
+hc get j6-gorse-loops
+hc read j6-gorse-loops
+```
+
+**There is no silent fallback.** If the label names a launcher the installed profile does not have, or the label cannot be read, the launcher starts nothing. It does not start the role's usual launcher in its place.
+
+**Check what started, every time you chose.** Asked for: `labels.launcher` in `hc get`, and that launcher's `args` in `profile.conf`. Running: `foreground.argv` in `hc get` shows the flags the agent really started with (model, effort, approval mode), and `hc read` shows what the session says of itself (the model's full name and version, and its mode line). A name such as `opus` is an alias for the newest of its kind, so the session must show the version you expect. If the CLI does not display one of the three, write "not shown". Do not assume it. If what is running differs from what was asked for, or the session says it changed model by itself, close the worker, record `no result: launch`, and tell the person. Never carry on with a model nobody chose.
+
+Write both in the dispatch line of the log: `launcher opus-high (the person, 28 Dec: "Fable is near its limit", until Friday) · running claude --model opus --effort high --permission-mode auto, session shows Opus 5.6, auto mode on`.
+
+### Outcomes
+
+When you have reviewed a handoff (7.14), add one line to the run log. Keep it short and scoped: it is evidence about one kind of task, not about a model in general.
+
+```text
+J6 outcome · task: engine loop set for one car · medium, reversible · audio-engineer · opus-high · gates: revs within 1%, loudness target, tables opened by root · retries 0 · 50 min · passed: every gate at the first handoff
+```
+
+The fields: the kind of task, its difficulty and risk, the role, the launcher (model and effort), the quality gates it had to pass, how many retries with the same launcher, time or cost if known, and a verdict with its reason. The verdict is one of four words.
+
+| Verdict | Means | Does not mean |
+|---|---|---|
+| `passed` | It met its gates | That a simpler launcher would have failed. A pass is not evidence of anything cheaper or dearer |
+| `insufficient` | It failed a gate on quality, with a clear brief and everything working. Name the gate | A quota, permission or tool failure |
+| `excessive` | A simpler launcher passed the same gates on the same or a comparable task: a trial, or an earlier outcome. Name it | "It was easy", or "it passed quickly". Without the simpler pass, write `passed` |
+| `no result` | It never got a fair run: a usage limit, a refused permission, a tool or launch failure, a wrong model in the session, a brief that was wrong. Name the cause | Anything about the model. It counts neither for nor against it, and it is never a reason to step up |
+
+- **A pass on the third try** is `passed` with `retries 2`. Whoever reads it treats that as weak.
+- **After `no result`,** fix the cause or wait, then run the same launcher again.
+- **An example is not evidence.** "Sonnet was insufficient, Opus was good, Fable was excessive" describes one task in one project on one day. It moves the choice for comparable tasks there and for nothing else.
+- **A project with many runs** collects these lines into one file, named in its context index. That is a worker's job. An outcome that holds beyond the project is proposed as a shared entry for `model-outcomes.md`, by the same path as a shared lesson (section 10 of the guide).
+
+### Trials
+
+The only way to learn that less would do is to try less, under control.
+
+- **The same brief, base commit and gates,** in a worktree of its own, with one step changed.
+- **Only where a second run is cheap and can be undone,** and the kind of task will come again.
+- **A trial costs a second run.** Ask the person when it is more than small.
+- **Write an outcome for both runs.** The dearer one becomes `excessive` only if the simpler one passed the same gates.
+
+### The root's own model
+
+All of this is about the workers the root dispatches. The root cannot change the model, the effort or the account it is itself running on, and it must not say that it has. If the root's own model is the trouble (a limit, a cost), it tells the person, who switches or restarts it. After a restart, 7.12 applies.
+
+## 6. Downstream work
+
+Finishing one thing can leave another out of date: a new car model that the model viewer does not list yet, a changed interface whose reference page is now wrong. Which things depend on which is the project's to say. It keeps a short **downstream table** in its context index: when this changes, these consumers need a look.
+
+- **The producer reports.** Its handoff lists, for each thing it made that the table names: the artifact, its commit, each consumer, and that consumer's status (`not started`, `done in this job`, or `not needed` and why).
+- **The producer does not reach across.** A worker never edits a consumer outside its own scope to bring it up to date, and nothing is updated automatically across worktrees.
+- **The root owns the rest:** scheduling, proof and closure. For each consumer line it does one of three things and writes it in the log.
+    1. **Route it to an existing eligible worker:** one that is live, is yours and owns the consumer's paths (section 3).
+    2. **Dispatch a separate scoped job,** from the producer's commit, with only the consumer's paths in scope.
+    3. **Defer it, explicitly:** an item under Pending/excluded in the decision list (7.8), with the reason and who said so.
+- **Proof is the same as for any work** (7.14): the consumer's commit, and the evidence opened by the root.
+- **The producing job is finished for the person** only when each consumer line is done with proof, or deferred in writing. Closing the producer's terminal (7.16) does not wait for that. Telling the person "it is done" does.
+
+```text
+J3 downstream · nettle model 9f8e7d6 → model viewer (catalogue, data, wheel checks): J7 dispatched
+J3 downstream · nettle model 9f8e7d6 → handbook picture: deferred, "after 0.14" (the person, 28 Dec) · P/E item 12
+```
+
+## 7. Adopting it in a project
+
+For a game or anything else, the steps are the same.
+
+1. **Install and hook up** as in sections 3 and 5 of the guide. `python3 install.py snippet` prints the lines for the project's instruction file, with this page's path in them.
+2. **Make the context index.** Copy `examples/project-context.md` into the project, where it keeps such pages, and name it in the instruction file. Fill in one line for each subject the project really has, from what exists: its documents, where decisions are written, branches and handoffs worth knowing, and the paths. Keep it an index: it points, and holds no content of its own. The root does not edit project files, so making it is a worker's small first job.
+3. **Add the downstream table** to the same page, only for dependencies people have actually been caught out by. Three true lines beat thirty guesses.
+4. **Keep it current through handoffs.** When a job adds a document, a decision place or a consumer, its brief says to update the index line in the same commit. The index is a shared file with one owner at a time (7.4).
+5. **Not a game?** Add your own roles (section 9 of the guide), give each a line in the directory above, and write the index's subjects in your project's words. Everything on this page is the same: discussion or action, the record, the existing worker, the launcher, downstream.
+
+A documentation site, for example, might have the subjects "landing page", "API reference" and "build", the roles `web-engineer` and `release-manager`, and one downstream line: when a public interface changes, the reference page for it needs a look.
+
+## 8. A worked scenario
+
+A racing game. The run log holds this line from yesterday:
+
+```text
+J2 dispatched · j2-engine-audio (t4d) · audio-engineer · /path/to/worktrees/j2-engine-audio · branch j2-engine-audio from 1a2b3c4 · scope audio/engine/, docs/audio/
+```
+
+1. **"Why is the Gorse quieter than the Nettle at idle?"** A question: discussion. The index's line for engine sound names `docs/audio/engine-sounds.md` and decision D4. The root reads both and answers from them: the Gorse was left under the loudness target on purpose, D4, in the person's words and with its date. Nothing is dispatched.
+2. **"Make the Gorse's idle 2 dB louder."** An action. The directory gives `audio-engineer`. The log says J2 owns `audio/engine/`, at `t4d`. That address is yesterday's, so the root looks now, with the three commands of section 3. `j2-engine-audio` is live, its parent is the root, its folder is the J2 worktree, and it is waiting after its handoff. The work is inside J2's scope, so the root reuses it:
+
+    ```sh
+    hc send j2-engine-audio "J2, a follow-up in the person's words: make the Gorse's idle 2 dB louder. Same scope. Done when the part-by-part loudness table shows it and nothing else moved. Hand off again and report with hc send $HC_TERMINAL_ID."
+    ```
+
+3. **The next morning the root has restarted.** The log still says `t4d`. `hc get j2-engine-audio` shows `state` `finished`, and `hc ls` no longer lists it. The address is history, and so is the name: a new terminal could be given it. The work is in git: the J2 worktree is clean and its branch ends at the handoff's commit. A further change is a new job, J5, in a new worktree from that commit.
+4. **"Find three free tracks for the menu and put the best in on a branch."** An action, and music: `audio-engineer` again. But J5 owns `audio/engine/`, not `audio/music/`. The same role is not the same worker, so this is a new dispatch, J6, with `audio/music/` and the licence record in scope. Downloading a track is an outward action: the brief carries the person's approval for it, or the job stops at a list.
+5. **Which launcher for J6?** The person said that morning that Fable is near its limit. `audio-engineer` usually starts on `fable-max`. That is a temporary constraint (step 2 of section 5), so the root picks `opus-max` for now, logs it with the date and "look again Friday", adds `--label launcher=opus-max` to the dispatch, and checks with `hc get` and `hc read` that the session shows the Opus version expected, at max effort, in auto mode. The profile is not edited.
+6. **J6 hands off and passes review.** The root logs `J6 outcome · task: music shortlist with licence table · low, reversible · audio-engineer · opus-max · gates: every source page read and dated, root opened three · retries 0 · passed`. That is not `excessive`: nothing simpler was tried. If shortlists come round again, a trial on `opus-high` with the same brief would say.
+7. **J5 hands off a new Gorse loop set.** Its handoff lists one downstream line: the project's table says a changed engine sound needs the sound test page regenerated, status `not started`. No live worker owns `tools/sound-test/`, so the root dispatches J7 with only that path in scope, from J5's commit, and logs it. J5's terminal is closed after review. The person is told the Gorse is done when J7's commit and its page have been opened too.

@@ -1,6 +1,6 @@
 # gamedev-agent: a worker system for Herdr
 
-One controller (the **root**) talks with the person and coordinates. The work is done by **workers**: agents in named Herdr terminals, each started from a role template, each in a git worktree of its own. This file is the whole guide. It was written for games, and section 9 shows it running a project that is not one.
+One controller (the **root**) talks with the person and coordinates. The work is done by **workers**: agents in named Herdr terminals, each started from a role template, each in a git worktree of its own. This file is the guide. `routing.md` beside it is the one page the root goes through at every message: discussion or action, the project's record, the workers already live, which role, which model and effort, and what a finished job leaves for others. It was written for games, and section 9 shows it running a project that is not one.
 
 This folder is self-contained: copy it anywhere, install from it, and it works. Nothing in it holds a personal path. Paths are worked out from `$HOME` when you install.
 
@@ -14,7 +14,7 @@ This folder is self-contained: copy it anywhere, install from it, and it works. 
 | **Skill** | How to do one kind of step, the same for every role and every agent CLI. | `skills/<name>/SKILL.md` | On demand: the role lists each skill with the moment to read it |
 | **Curated experience** | Short lessons from real jobs, each with a scope and evidence. | `lessons/` | Before starting: the role lists the files in its scope |
 
-The seven roles: `vehicle-artist`, `environment-artist`, `visual-reviewer` (blind: it is given a picture and one question, nothing else), `gameplay-engineer`, `simulation-engineer`, `game-designer`, `release-manager`.
+The eight roles: `vehicle-artist`, `environment-artist`, `visual-reviewer` (blind: it is given a picture and one question, nothing else), `gameplay-engineer`, `simulation-engineer`, `audio-engineer`, `game-designer`, `release-manager`. The directory in `routing.md` (section 4) says which subject goes to which, and the skills each reads.
 
 ## 2. What you need
 
@@ -35,7 +35,7 @@ The seven roles: `vehicle-artist`, `environment-artist`, `visual-reviewer` (blin
     python3 install.py verify
     ```
 
-    `verify` must end with `0 fault(s)`. It checks every installed file, that each wrapper really is a function in your interactive zsh, and that `hc` itself lists each role.
+    `verify` must end with `0 fault(s)`. It checks every installed file, that each wrapper really is a function in your interactive zsh, and that `hc` itself lists each role. It also lists the launchers you can choose from, and says whether the checkout you installed from is still there.
 4. Look at the roles as hc sees them: `hc templates`.
 5. Print the lines for your project's instructions file and paste them in (section 5): `python3 install.py snippet`.
 6. Open your agent in a Herdr terminal in the project and paste the prompt from section 6.
@@ -68,12 +68,14 @@ Things to know when writing `args`:
 - Codex needs `--no-daemon`, or its commands run outside the hc terminal.
 - Choose the approval mode on purpose (section 7.10). The profile is the only place it is set.
 - If your agent CLI does not report status to hc, add `ready = quiet` to its launcher section (see hc's own template documentation).
+- Leave out any option that lets the CLI change model by itself (Claude Code's `--fallback-model`). A worker runs on the model that was chosen, or it does not run.
+- **A profile may hold more launchers than its roles use.** `[roles]` gives each role its usual launcher. The others can be asked for by one dispatch at a time, with a label (`routing.md`, section 5). That is how a stand-in is used while a model is near its limit: Jamie's profile has `opus-high` and `opus-max` beside `fable-high` and `fable-max` for that, and `[roles]` is left alone. A model name such as `opus` is an alias for the newest of its kind: check the version the session shows.
 
-**There are no fallbacks.** `install` has no default profile. A role with no launcher, or a launcher that is not defined, stops the install. At start-up, `bin/launch` runs the wrapper only if it is a function in interactive zsh; if it is missing it prints why and exits, and it never tries a bare `claude` or `codex` in its place. It also refuses to start in any folder under `forbid_cwd`.
+**There are no fallbacks.** `install` has no default profile. A role with no launcher, or a launcher that is not defined, stops the install. At start-up, `bin/launch` runs the wrapper only if it is a function in interactive zsh; if it is missing it prints why and exits, and it never tries a bare `claude` or `codex` in its place. It also refuses to start in any folder under `forbid_cwd`. A dispatch that asks by label for a launcher the profile does not have starts nothing: the role's usual launcher is not used in its place.
 
 ## 5. Loading it in a project
 
-`python3 install.py snippet` prints a few lines that name the installed copy of this guide. Paste them into the project's `AGENTS.md` or `CLAUDE.md` (whichever your agent reads; both if you use both kinds). That is the whole hookup: a root started in that project then knows to read this guide.
+`python3 install.py snippet` prints a few lines that name the installed copies of this guide and of `routing.md`. Paste them into the project's `AGENTS.md` or `CLAUDE.md` (whichever your agent reads; both if you use both kinds). That is the whole hookup: a root started in that project then knows to read this guide.
 
 **The project's own rules always win.** This system brings the working pattern. The project's file should say what only the project knows:
 
@@ -81,6 +83,7 @@ Things to know when writing `args`:
 - where review pictures, logs, handoffs and the run log are kept
 - what needs the person's approval, beyond the list in 7.10
 - its own design guides, budgets, test commands and release rules
+- its **context index**: one page that says, for each subject, where the documents, decisions and earlier work are and which paths belong to it, and which things need a look when another changes. `examples/project-context.md` is one to copy, and `routing.md` (sections 2, 6 and 7) says how it is used
 
 ## 6. Starting a root
 
@@ -90,6 +93,8 @@ Open your agent in a Herdr terminal in the project's main checkout and paste thi
 You are the root for this project, in this Herdr terminal. Read <path to agent.md> and this project's AGENTS.md or CLAUDE.md now, and follow both. The project's rules win.
 
 You coordinate and discuss. You do not edit project files yourself. Every piece of work goes to a named worker terminal started from an hc template, in a git worktree of its own.
+
+Route every message of mine with routing.md, beside that guide, before you act on it. If I am asking or thinking aloud, answer from the project's record and dispatch nothing. Before a new terminal, check the run log, hc and path ownership for a worker that already has the work. Choose each worker's launcher (model and effort) by that page. You cannot change your own model: if yours should change, tell me.
 
 Before you dispatch anything: run `hc templates` and `git worktree list`, find or start the run log, and tell me in a few lines the goal as you understand it, the integration branch, the jobs you propose (each with an ID, a role, its scope as paths, and what done means), and what needs my decision. Then wait for my go.
 
@@ -101,6 +106,8 @@ Goal: <one concrete goal, and what must be left alone>
 ### 7.1 The root coordinates and discusses, and nothing else
 
 The root talks with the person, splits the goal into jobs, dispatches, answers workers, reviews what comes back and keeps the record. It does not write code, art, documents or builds, and it does not merge. Its only writes are the run log and the decision list. If a job is too small for a worker, it is still a worker's job: small jobs get short briefs.
+
+**Route first.** Every message from the person goes through `routing.md` before anything else happens: is it discussion or action, what does the project's record already say, does a live worker already own those paths, which role, which launcher, and what does the finished work leave for others. A question gets an answer from the record. It does not get a worker.
 
 ### 7.2 Real named Herdr terminals only
 
@@ -134,6 +141,8 @@ hc get j3-nettle-lamps
 ```
 
 Use double quotes, so that your shell puts your own address in place of `$HC_TERMINAL_ID`. The `run` output and `hc get` both show `first_message`: if `sent` is false the task did **not** arrive (7.13). Write the dispatch in the log: ID, name, address, role, worktree, branch, base commit, scope.
+
+To start one worker on another launcher of your profile (a simpler model for a simple job, a stand-in while a model is near its limit), add `--label launcher=<name>` to the same command, then check what started. `routing.md`, section 5, has the choosing, the check and the record. Nothing installed changes, and the label holds for that terminal only.
 
 A blind review is dispatched differently, on purpose. Copy the picture into an empty folder outside the project and give only its path and a neutral question (the `blind-review` skill has the wording):
 
@@ -175,7 +184,7 @@ The log is what lets a fresh root carry on (7.12). If it is not in the log, the 
 
 ### 7.10 Permissions, trust and the automatic reviewer
 
-- **Accounts.** A worker runs on the account its wrapper gives it. The root never swaps in another launcher or account to get past a failure.
+- **Accounts.** A worker runs on the account its wrapper gives it. The root never swaps in another account. Another launcher of the same profile is a choice made before a dispatch and written in the log (`routing.md`, section 5). It is never a quiet retry after a failure.
 - **The automatic reviewer** (Codex's `--approve-for-me`, Claude Code's auto permission mode) approves routine tool calls inside its own rules, so that a worker is not stopped at every command. It is not the person. It does not decide product questions, it does not approve anything outward-facing, and it does not watch idle terminals.
 - **Blocked means a person is needed.** When `hc ls` shows a worker as `blocked`, read its screen and ask the person. Never use `hc send --force` or key presses to get past a permission question. A folder-trust question on a worktree you just made from the project's own repository may be answered yes only if the person has said so for this project. Write that in the log.
 - **Only the person approves these,** for one exact action at a time: pushing, merging into a protected branch, publishing, deploying, uploading, spending money, deleting work, changing accounts or any agent configuration outside the project, and messages to other people. The root passes the approval on in the task, in the person's words. Approval for one action does not cover the next.
@@ -198,7 +207,7 @@ Before an unattended stretch, agree with the person: the stop time, what may be 
 A root whose conversation was cut down or restarted knows nothing it did not write down. In order:
 
 1. Read the project's instructions, this guide and the run log.
-2. Match the log to what is live: `hc ls`, then `hc get <name>` and `hc read <name>` for each worker in the log, and `git worktree list`.
+2. Match the log to what is live: `hc ls`, then `hc get <name>` and `hc read <name>` for each worker in the log, and `git worktree list`. Every address and name in the log is history until hc confirms it now (`routing.md`, section 3).
 3. If the root's terminal address changed, tell each live worker: `hc send <name> "The root is now <address>. Report there."`
 4. For each job the log shows open: is the worker live, is there a handoff, is the commit there? Carry on from the first unfinished step. Do not dispatch a job twice: check the worktree for commits first.
 
@@ -216,7 +225,9 @@ Workers end when the root's program ends, unless they were started with `--outli
 | "Done" but no report came | Read the screen and ask for the handoff. |
 | The same thing fails twice | Give a fresh worker only that one problem and the evidence, in a new terminal. Do not keep pushing the same one. |
 | A terminal was lost | The work is in the worktree: `git -C <worktree> status` and `git -C <worktree> log`. Dispatch a fresh worker from the last commit, with what the log says was done. |
-| A usage limit was reached | Write where the job stopped. Carry on when the limit lifts, or ask the person. |
+| A usage limit was reached | Write where the job stopped, and record `no result: usage limit`: it says nothing about the model's quality. Carry on when the limit lifts, or ask the person. With their say, the next dispatch may use a stand-in launcher by label (`routing.md`, section 5). |
+| The terminal finished at once and the message names a launcher label | The label asked for a launcher the profile does not have, or hc could not be asked. Nothing started. Correct the label, or add the launcher to the profile and install, and dispatch again. |
+| The session shows another model, effort or mode than you asked for | Close it, record `no result: launch`, and tell the person. Do not carry on with a model nobody chose. |
 
 ### 7.14 Review: evidence, and blind eyes
 
@@ -227,6 +238,8 @@ The root reviews every handoff itself before it accepts anything.
 3. **Anything that is seen: open the pictures yourself.** A worker's word is not the review, and passing tests say nothing about looks. If the pictures cannot be opened, the work is visually unverified, and you say so.
 4. **Blind eyes.** For art that must match a reference, and wherever everybody involved already knows what they hope to see, dispatch a `visual-reviewer` in a fresh terminal (7.5). It gets the image and a neutral question. No brief, no history, no hint of which side is the target. Use a new terminal for every review, and close it after its one answer.
 5. **QA files.** Check that the diff did not edit, move or delete tests, baselines, reference pictures or recorded answers to get a pass.
+6. **Downstream.** For each consumer the handoff lists, route it to a live worker that owns those paths, dispatch a separate scoped job, or defer it in writing. Write which in the log (`routing.md`, section 6). The work is not finished for the person until each line is done with proof or deferred.
+7. **The outcome.** One line in the log: the kind of task, the launcher, the gates, the retries and a verdict (`routing.md`, section 5).
 
 What the root has not seen, it reports as unseen. Whether something looks, feels or sounds right is the person's to judge. The review is so that nothing reaches them unchecked.
 
@@ -279,17 +292,24 @@ The pattern is the same for any project: a root that only coordinates, named ter
 
 Example: a documentation site that needs a new landing page and a faster build.
 
-1. **Add the roles you need** beside the seven. Copy the nearest one: `cp roles/gameplay-engineer.md roles/web-engineer.md`. Rewrite its description and its bullets for the new job. Keep its `protocol: worker` line, and list the skills and lessons that fit (`rendered-review`, `measure-first`, `handoff`; lessons `all`).
+1. **Add the roles you need** beside the eight. Copy the nearest one: `cp roles/gameplay-engineer.md roles/web-engineer.md`. Rewrite its description and its bullets for the new job. Keep its `protocol: worker` line, and list the skills and lessons that fit (`rendered-review`, `measure-first`, `handoff`; lessons `all`).
 2. **Give each new role a launcher** under `[roles]` in your profile: `web-engineer = fable-high`.
-3. **Install and verify** as in section 3. `hc templates` now lists `web-engineer`.
-4. **Run it the same way:**
+3. **Give it a line in the directory** in `routing.md` (section 4): the subject in your own words, the role, and the same skills as its header. `install` stops if the two differ.
+
+    ```text
+    | The site's pages, styles and build | `web-engineer` | measure-first, rendered-review, handoff |
+    ```
+
+4. **Install and verify** as in section 3. `hc templates` now lists `web-engineer`.
+5. **Give the project its context index** (`routing.md`, section 7): its subjects, where its decisions are kept, and what depends on what.
+6. **Run it the same way:**
 
     ```sh
     git -C /path/to/site worktree add -b j1-landing /path/to/worktrees/j1-landing <base-commit>
     hc run --bg --name j1-landing --label job=J1 --cwd /path/to/worktrees/j1-landing web-engineer "J1. Goal: a new landing page from the approved mock-up. Scope: src/pages/index and its styles. Done when: screenshots at phone and desktop width match the mock-up. Send back: the screenshots and a handoff. The root is $HC_TERMINAL_ID: report with hc send $HC_TERMINAL_ID when done or stuck."
     ```
 
-What carries over unchanged: `handoff`, `rendered-review` (screenshots of the page), `reference-match` (the mock-up is the reference), `blind-review` with `visual-reviewer`, `measure-first` (build time, page weight), `release-check` and `release-manager` (deploying is an outward action). What does not: `vehicle-artist`, `environment-artist`, `mesh-checks` and the art lessons. Unused roles do no harm, or delete their files before installing.
+What carries over unchanged: `handoff`, `rendered-review` (screenshots of the page), `reference-match` (the mock-up is the reference), `blind-review` with `visual-reviewer`, `measure-first` (build time, page weight), `release-check` and `release-manager` (deploying is an outward action). What does not: `vehicle-artist`, `environment-artist`, `audio-engineer`, `mesh-checks` and the art and audio lessons. Unused roles do no harm, or delete their files and their directory lines before installing.
 
 ## 10. Lessons: the feedback loop
 
@@ -298,7 +318,7 @@ A worker ends its handoff with proposed lessons and never edits the lesson files
 - **No change.** Not general, already covered, or its evidence does not open. One line in the log, with the reason.
 - **Project-only.** True for this project. It goes into the project's own documents, as a job for one of this project's workers.
 - **Shared.** It holds beyond this project, so it goes into this system's source:
-    1. **Find the source.** `manifest.json`, beside the installed copy of this guide, names the checkout the install came from (`source`), its commit (`source_commit`), its remote (`source_remote`) and the profile used (`profile`). If that folder is gone, use another checkout of the same remote, or ask the person. Never guess, and never edit the installed copies.
+    1. **Find the source.** `manifest.json`, beside the installed copy of this guide, names the checkout the install came from (`source`), its commit (`source_commit`), its branch (`source_branch`), its remote (`source_remote`), the repository that checkout belongs to (`source_repo`) and the profile used (`profile`). `verify` says whether `source` is still there. If it was a worktree that has since been removed, `source_repo` is the repository to make a new worktree from. Failing that, use another checkout of the same remote, or ask the person. Never guess, and never edit the installed copies.
     2. **Review the evidence.** Open it yourself and pick the narrowest scope. A lesson that changes how the person wants work done needs their say first.
     3. **Send a worker.** Dispatch one in a worktree of the source repository, under that repository's own rules, with the entry to add and its evidence. It commits. Review that commit like any other handoff (7.14).
     4. **Reinstall and verify.** Once the commit is on the source checkout's branch, run `install` with the same profile from that checkout, then `verify`. Name this exact step in a worker's task.
@@ -310,15 +330,17 @@ An ordinary worker never edits this system's source, or any other repository, on
 
 Edit the source folder, never the installed copies, then run `install` again. If you are reading the installed copy of this guide, `manifest.json` beside it names the source folder (`source`). `verify` reports any installed file that was changed by hand, and `install` refuses to overwrite it.
 
-- **A role:** a file in `roles/` with a header (`description`, `protocol`, `skills`, `lessons`) and a short body, plus one line under `[roles]` in each profile.
-- **A skill:** `skills/<name>/SKILL.md` with `name` and `description` in its header. The description is the line workers see, so make it say when to read the skill. Add the name to the `skills:` line of each role that should have it.
+- **A role:** a file in `roles/` with a header (`description`, `protocol`, `skills`, `lessons`) and a short body, plus one line under `[roles]` in each profile and one line in the directory in `routing.md`.
+- **A skill:** `skills/<name>/SKILL.md` with `name` and `description` in its header. The description is the line workers see, so make it say when to read the skill. Add the name to the `skills:` line of each role that should have it, and to that role's line in the directory.
+- **A launcher:** a `[launcher:<name>]` section in your profile. Give it to a role under `[roles]` only if it is that role's usual choice. Otherwise it is there to be asked for by label.
+- **A model outcome:** `routing.md`, section 5. Shared ones go in `model-outcomes.md`, by the same path as a shared lesson.
 - **A lesson:** section 10.
 - **This guide:** after a real miss, add one short rule where it would have prevented the problem. Keep project-specific decisions in the project.
 - **Tests:** `python3 tests/test_gamedev_agent.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
 
 ## 12. What install touches, and limits
 
-`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/gamedev-agent/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them). It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
+`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/gamedev-agent/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the example context index, the skills, the lessons, the launcher script, one small file for each launcher, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
 
 `python3 install.py uninstall` removes exactly the files in the manifest that are unchanged since install, leaves anything you edited where it is and tells you, and removes only folders that are then empty. Add `--dry-run` to see the list first.
 
@@ -328,3 +350,4 @@ Limits to know:
 - On another machine (`hc run --on …`), install there too: that machine resolves the template and runs the wrapper.
 - Windows is not covered: the launcher needs `sh` and `zsh`.
 - The launcher checks that the wrapper is a function. It cannot check which account that function uses. That is yours to get right, once, in your zsh startup file.
+- A launcher label is read by asking hc about the terminal being started, so `hc` and `python3` must be on the PATH that hc gives its terminals. If they are not, the launcher says so and starts nothing.

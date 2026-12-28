@@ -5,13 +5,35 @@
 # account boundary. It fails closed: if the function is missing, or the folder
 # is on the installed forbid list, nothing starts. It never falls back to a
 # bare agent binary or to another account.
+#
+# One dispatch may ask for another launcher of the installed profile with an hc
+# label: hc run --label launcher=<name> ... That holds for that terminal only,
+# and it fails closed too: an unknown name, or a label that cannot be read,
+# starts nothing, and the role's usual launcher is not used in its place.
 set -u
 die() { printf 'gamedev-agent launch: %s\n' "$1" >&2; exit "${2:-78}"; }
 
 [ $# -ge 1 ] || die "usage: launch <wrapper-function> [args...]" 64
+here=$(cd "$(dirname "$0")/.." && pwd -P) || die "cannot find my own folder" 70
+
+if [ -n "${HC_TERMINAL_ID:-}" ]; then
+  command -v hc >/dev/null 2>&1 || die "this is hc terminal $HC_TERMINAL_ID but hc is not on PATH, so its launcher label cannot be read. Nothing was started." 127
+  command -v python3 >/dev/null 2>&1 || die "python3 not found, so this terminal's launcher label cannot be read. Nothing was started." 127
+  picked=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null |
+    python3 -I -B -c 'import json, sys; print((json.load(sys.stdin).get("labels") or {}).get("launcher", ""))' 2>/dev/null) ||
+    die "cannot read the labels of terminal $HC_TERMINAL_ID from hc. Nothing was started." 70
+  if [ -n "$picked" ]; then
+    case $picked in *[!A-Za-z0-9_-]*) die "bad launcher label: $picked" 64 ;; esac
+    [ -f "$here/launchers/$picked" ] || die "this terminal's label asks for launcher \"$picked\", which the installed profile does not have. Nothing was started, and the role's usual launcher was not used in its place." 78
+    set --
+    while IFS= read -r word || [ -n "$word" ]; do set -- "$@" "$word"; done < "$here/launchers/$picked"
+    [ $# -ge 1 ] || die "launcher file $here/launchers/$picked is empty" 70
+    printf 'gamedev-agent launch: launcher %s, asked for by this terminal: %s\n' "$picked" "$*" >&2
+  fi
+fi
+
 case $1 in '' | *[!A-Za-z0-9_-]*) die "bad wrapper name: $1" 64 ;; esac
 
-here=$(cd "$(dirname "$0")/.." && pwd -P) || die "cannot find my own folder" 70
 cwd=$(pwd -P) || die "cannot read the current folder" 70
 if [ -f "$here/forbid-cwd" ]; then
   while IFS= read -r dir; do

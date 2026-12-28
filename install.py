@@ -26,11 +26,21 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parent
 MARK = "managed_by: gamedev-agent"
 PASS_THROUGH = ("ready", "submit", "stop", "paste_gap_ms")
+PAGES = ("agent.md", "routing.md", "model-outcomes.md")
 SNIPPET = """## Workers
 
 This project uses the gamedev-agent worker system. Before dispatching or closing
 a worker, read `{guide}` and follow it.
 This file's own rules win wherever the two differ.
+
+Route every message first, with `{routing}`: answer a discussion from this
+project's record and dispatch nothing. For an action, check the run log, `hc ls`
+and path ownership for a worker that already has it, choose the launcher (model
+and effort) by that page, and schedule or defer each downstream consumer a
+handoff lists.
+
+The project context index is `<its path in this project>`. To make one, copy
+`{example}`.
 
 At each handoff, class every lesson a worker proposes as project-only (it goes
 into this project's documents), shared (section 10 of that guide: a worker
@@ -90,8 +100,13 @@ def load_profile(path: Path, home: Path) -> dict:
             args = shlex.split(item.get("args", ""))
         except ValueError as err:
             raise Problem(f"{path}: [{section}] args: {err}")
+        if any("\n" in arg for arg in args):
+            raise Problem(f"{path}: [{section}] args: a line break inside an argument is not supported")
+        name = section[len("launcher:"):]
+        if not name or not name.replace("-", "").replace("_", "").isalnum():
+            raise Problem(f"{path}: [{section}]: a launcher's name may hold only letters, digits, - and _")
         extra = {k: item[k].strip() for k in PASS_THROUGH if k in item}
-        launchers[section[len("launcher:"):]] = {"wrapper": wrapper, "args": args, "extra": extra}
+        launchers[name] = {"wrapper": wrapper, "args": args, "extra": extra}
     forbid = []
     for entry in conf.get("settings", "forbid_cwd", fallback="").split(":"):
         entry = entry.strip()
@@ -145,6 +160,25 @@ def render_role(source: Path, profile: dict, data: Path) -> str:
     return "\n".join(out)
 
 
+def check_directory(roles: dict[str, list[str]]) -> None:
+    """routing.md's directory must give every role one line, with the skills its header lists."""
+    rows, inside = {}, False
+    for line in (SRC / "routing.md").read_text().splitlines():
+        if line.startswith("## "):
+            inside = "directory" in line.lower()
+        cells = [cell.strip() for cell in line.strip().strip("|").split("|")]
+        if inside and line.lstrip().startswith("|") and len(cells) == 3 and cells[1].startswith("`"):
+            rows[cells[1].strip("`")] = [] if cells[2] == "none" else names(cells[2])
+    wrong = [f"role '{role}' has no line" for role in roles if role not in rows]
+    wrong += [f"it lists '{role}', but there is no roles/{role}.md" for role in rows if role not in roles]
+    wrong += [f"role '{role}': it lists skills {', '.join(rows[role]) or 'none'}, the role file has "
+              f"{', '.join(skills) or 'none'}" for role, skills in roles.items()
+              if role in rows and sorted(rows[role]) != sorted(skills)]
+    if wrong:
+        raise Problem("the directory in routing.md does not match roles/: " + "; ".join(wrong)
+                      + ". Correct the table (routing.md, section 4) and install again")
+
+
 def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
     """Every file an install writes: path -> (content, mode)."""
     templates, data = targets(env)
@@ -154,11 +188,15 @@ def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
     for role in profile["roles"]:
         if role not in known:
             raise Problem(f"the profile names role '{role}', but there is no roles/{role}.md")
+    check_directory({s.stem: names(split_header(s.read_text(), str(s))[0].get("skills", "")) for s in sources})
     plan = {}
     for source in sources:
         plan[templates / source.name] = (render_role(source, profile, data).encode(), 0o644)
     plan[data / "bin" / "launch"] = ((SRC / "bin" / "launch").read_bytes(), 0o755)
-    for kept in [SRC / "agent.md"] + sorted((SRC / "skills").glob("*/SKILL.md")) + sorted((SRC / "lessons").glob("*.md")):
+    for name, launcher in profile["launchers"].items():  # one word a line: what launch reads for a launcher label
+        plan[data / "launchers" / name] = (("\n".join([launcher["wrapper"]] + launcher["args"]) + "\n").encode(), 0o644)
+    for kept in ([SRC / page for page in PAGES] + sorted((SRC / "examples").glob("*.md"))
+                 + sorted((SRC / "skills").glob("*/SKILL.md")) + sorted((SRC / "lessons").glob("*.md"))):
         plan[data / kept.relative_to(SRC)] = (kept.read_bytes(), 0o644)
     plan[data / "profile.conf"] = (profile_path.read_bytes(), 0o644)
     if profile["forbid"]:
@@ -198,6 +236,15 @@ def source_git(*args: str) -> str | None:
     except (OSError, subprocess.SubprocessError):
         return None
     return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
+
+
+def source_repo() -> str | None:
+    """The repository this checkout belongs to: where to look if a worktree it was installed from is removed."""
+    common = source_git("rev-parse", "--git-common-dir")
+    if not common:
+        return None
+    common_dir = (SRC / common).resolve()
+    return str(common_dir.parent if common_dir.name == ".git" else common_dir)
 
 
 def install(args, env: dict) -> int:
@@ -246,6 +293,8 @@ def install(args, env: dict) -> int:
         "source": str(SRC),
         "source_commit": source_git("rev-parse", "HEAD"),
         "source_remote": source_git("remote", "get-url", "origin"),
+        "source_branch": source_git("branch", "--show-current"),
+        "source_repo": source_repo(),
         "profile": str(Path(args.profile).resolve()),
         "created_dirs": sorted(created),
         "files": {str(path): digest(content) for path, (content, _mode) in plan.items()},
@@ -309,7 +358,21 @@ def verify(args, env: dict) -> int:
         now = state(Path(name), manifest)
         if now != "ours":
             faults.append(f"{'missing' if now == 'absent' else 'changed since install'}: {name}")
+    source = manifest.get("source")
+    if source and (Path(source) / "install.py").is_file():
+        print(f"ok: source checkout {source}")
+    else:
+        repo = manifest.get("source_repo")
+        print(f"warning: the source checkout {source} is gone."
+              + (f" Its repository is {repo}." if repo and Path(repo).exists() else "")
+              + " Install again from a checkout that will stay (the guide, section 10)")
     profile = load_profile(data / "profile.conf", Path(env["HOME"]))
+    usual = {}
+    for role, launcher in profile["roles"].items():
+        usual.setdefault(launcher, []).append(role)
+    for name, launcher in profile["launchers"].items():
+        print(f"launcher {name}: {shlex.join([launcher['wrapper']] + launcher['args'])}"
+              f" (usual for: {', '.join(sorted(usual.get(name, []))) or 'no role; by label only'})")
     for wrapper in sorted({l["wrapper"] for l in profile["launchers"].values()}):
         if wrapper_is_function(wrapper, env):
             print(f"ok: {wrapper} is a function in interactive zsh")
@@ -345,7 +408,8 @@ def snippet(args, env: dict) -> int:
     data = targets(env)[1]
     if not (data / "agent.md").is_file():
         raise Problem(f"not installed: {data / 'agent.md'} is missing")
-    print(SNIPPET.format(guide=data / "agent.md"))
+    print(SNIPPET.format(guide=data / "agent.md", routing=data / "routing.md",
+                         example=data / "examples" / "project-context.md"))
     return 0
 
 
