@@ -386,6 +386,19 @@ class GuideTest(unittest.TestCase):
                        "**Project-only.**", "**Shared.**", "**No change.**", "`source_remote`"):
             self.assertIn(needed, guide)
 
+    def test_root_readme_shows_the_roles_and_only_commands_the_guide_has(self):
+        readme = SRC.parent / "README.md"
+        if not (SRC.parent / "agent.md").is_file():
+            self.skipTest("this folder is on its own, outside the agent repo")
+        text = readme.read_text()
+        for needed in ROLES + ["](agent.md)", "](gamedev-agent/agent.md)", "0 fault(s)", "profiles/jme.conf"]:
+            self.assertIn(needed, text)
+        tested = set(fenced("sh")) | {"python3 install.py snippet"}  # snippet: test_verify_and_snippet
+        commands = [l.strip() for l in text.splitlines() if l.strip().startswith("python3 install.py")]
+        self.assertGreaterEqual(len(commands), 4)
+        for command in commands:
+            self.assertIn(command, tested)
+
     def test_root_agent_md_points_here_without_repeating_it(self):
         root = SRC.parent / "agent.md"
         if not root.is_file():
