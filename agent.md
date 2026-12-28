@@ -143,7 +143,7 @@ hc run --bg --name j3-nettle-lamps --label job=J3 --cwd /path/to/worktrees/j3-ne
 hc get j3-nettle-lamps
 ```
 
-Use double quotes, so that your shell puts your own address in place of `$HC_TERMINAL_ID`. The `run` output and `hc get` both show `first_message`: if `sent` is false the task did **not** arrive (7.13). Write the dispatch in the log: ID, name, address, role, worktree, branch, base commit, scope.
+Use double quotes, so that your shell puts your own address in place of `$HC_TERMINAL_ID`. The `run` output shows `first_message`: if `sent` is false the task did **not** arrive (7.10). Write the dispatch in the log: ID, name, address, role, worktree, branch, base commit, scope.
 
 To start one worker on another launcher of your profile (a simpler model for a simple job, a stand-in while a model is near its limit), add `--label launcher=<name>` to the same command, then check what started. `routing.md`, section 5, has the choosing, the check and the record. Nothing installed changes, and the label holds for that terminal only.
 
@@ -226,7 +226,33 @@ It reads the logs in the order of their names, so date them `2026-12-28`, give e
 - **The automatic reviewer** (Codex's `--approve-for-me`, Claude Code's auto permission mode) approves routine tool calls inside its own rules, so that a worker is not stopped at every command. It is not the person. It does not decide product questions, it does not approve anything outward-facing, and it does not watch idle terminals.
 - **Blocked means a person is needed.** When `hc ls` shows a worker as `blocked`, read its screen and ask the person. Never use `hc send --force` or key presses to get past a permission question. A folder-trust question on a worktree you just made from the project's own repository may be answered yes only if the person has said so for this project. Write that in the log.
 - **Only the person approves these,** for one exact action at a time: pushing, merging into a protected branch, publishing, deploying, uploading, spending money, deleting work, changing accounts or any agent configuration outside the project, and messages to other people. The root passes the approval on in the task, in the person's words. Approval for one action does not cover the next.
-- **A refusal is an answer.** A denied permission or a sandbox block is reported and not worked around, by workers and by the root.
+- **A refusal is an answer,** and this binds the root as much as its workers. A denied permission or a sandbox block is reported, never worked around: not with another tool, a wrapper, smaller steps, a looser mode or another worker.
+- **Make approving easy.** The root and its workers run simple commands with one plain purpose each, keep temporary files and evidence inside folders they may use, and write output straight to a log there. Nobody reads an agent program's own session files (Claude's, Codex's or any other) to get output back.
+
+#### A worker that stops on a permission question
+
+1. **Notice.** hc types a note into your terminal by itself, because the worker cannot send while the question is on its screen: `<hc>t4d j3-nettle-lamps is blocked (permission). See: hc read t4d</hc>`. It does so only for your own children, so never dispatch a worker with `--no-parent` or `--no-notify`, or with `notes = false` in hc's settings. The note arrives when your tool call ends. Do not rely on it alone: read `first_message` in the output of every `hc run`, and run `hc ls` at every check-in.
+2. **Ask at once.** Read the screen. Tell the person which worker it is, the exact question, what you recommend, and that `hc attach <name>` opens it. Write it in the log: `J3 blocked · asks to trust its worktree · asked the person 17:02`.
+3. **Check that it resumed.** Approved is not resumed. With `hc get <name>` and `hc read <name>`:
+    - **Who:** the same live worker, by its address, `parent`, `cwd` and `job` label (`routing.md`, section 3), on the model and mode you chose (section 5 there).
+    - **Did the task arrive?** Use the table below. hc does not send it later by itself.
+    - **Is it moving?** Its status is `working` on your task now, and at the next check-in the screen, `turn` or its commits have changed.
+
+| `first_message` in `hc get` | Status and `turn` | So | Do |
+|---|---|---|---|
+| not shown, or `sent: true` | any | It arrived | Never send it again. If the worker sits idle with the job unfinished, tell it only to carry on |
+| `sent: false` | `blocked` | The question is still open | Step 2 |
+| `sent: false` | `idle`, `turn` 0, no task on the screen or in the log as sent by hand | It never arrived | Send role and brief, exactly once, as below |
+| `sent: false` | `working`, or `turn` 1 or more, or the log says it was sent by hand | It was sent by hand. hc never corrects this field | Do not send it |
+
+The first message holds the role as well as the brief, and a worker without its role has no rules. Put both in one file in your temporary folder: the role from its template, then the brief as you dispatched it, with your address written out.
+
+```sh
+sed '1,/^---$/d' ~/.config/herdr-core/templates/vehicle-artist.md > j3-first-message.md
+hc send --if idle j3-nettle-lamps "$(cat j3-first-message.md)"
+```
+
+`--if idle` types nothing while the worker is blocked or working. If the send fails, read the screen before anything else: it may have arrived. Then log `J3 first message sent by hand 17:09`. A blind reviewer gets the same: its role, the image and the question, and not a word about the delay.
 
 ### 7.11 Waiting, and watching overnight
 
@@ -256,9 +282,9 @@ Workers end when the root's program ends, unless they were started with `--outli
 
 | What you see | What to do |
 |---|---|
-| `first_message` has `sent: false` | `hc read <name>`. Clear what is in the way (7.10 for a trust question), then send the task with `hc send`. Do not resend blind: it may have arrived. |
+| `first_message` has `sent: false` | Follow "A worker that stops on a permission question" in 7.10: settle the question, check whether the task arrived, and send role and brief once if it did not. |
 | The terminal finished at once with a `hivemind launch:` message | The launcher refused: the wrapper is missing, or the folder is forbidden. Fix the wrapper or the profile, run `install` and `verify`, and dispatch again. Do not start the agent some other way. |
-| A worker is `blocked` | Read its screen and ask the person (7.10). |
+| A worker is `blocked` | Read its screen, ask the person at once, and check that it resumed (7.10). |
 | A worker is in `error` | Read why. Send a correction, or close it and dispatch a fresh one from its last commit. |
 | A worker is heading the wrong way | `hc interrupt <name>`, then send the correction. |
 | "Done" but no report came | Read the screen and ask for the handoff. |

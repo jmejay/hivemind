@@ -181,6 +181,22 @@ class InstallTest(Base):
             self.assertIn("There is no inbox", text, role)
             self.assertIn("Do not close your terminal", text, role)
 
+    def test_every_worker_works_so_that_a_person_can_approve_it_and_never_gets_round_a_refusal(self):
+        self.installed()
+        for role in ROLES:
+            text = (self.box.templates / f"{role}.md").read_text()
+            self.assertIn("Never look for another way", text, role)  # the blind role too
+            worker = ("one plain purpose each", "inside your own folder or the temporary folder you were given",
+                      "never read it back from the agent program's own session files", "hc tells the root by itself")
+            for needed in worker:
+                (self.assertNotIn if role == "visual-reviewer" else self.assertIn)(needed, text, role)
+
+    def test_a_handoff_says_what_blocked_the_job_and_how_it_was_settled(self):
+        handoff = (SRC / "skills" / "handoff" / "SKILL.md").read_text()
+        line = next(l for l in handoff.splitlines() if l.startswith("- **Blocked on the way:**"))
+        for needed in ('or "none"', "who settled it", "proposed lesson"):
+            self.assertIn(needed, line)
+
     def test_visual_reviewer_is_blind(self):
         self.installed()
         text = (self.box.templates / "visual-reviewer.md").read_text()
@@ -809,6 +825,18 @@ class GuideTest(unittest.TestCase):
                        "**Project-only.**", "**Shared.**", "**No change.**", "`source_remote`"):
             self.assertIn(needed, guide)
 
+    def test_the_guide_says_how_a_blocked_worker_is_noticed_settled_and_checked(self):
+        guide = (SRC / "agent.md").read_text()
+        part = guide.split("#### A worker that stops on a permission question")[1].split("\n### ")[0]
+        for needed in ("is blocked (permission)", "`--no-parent`", "`--no-notify`", "`notes = false`", "at once",
+                       "`turn` 0", "exactly once", "never corrects", "not shown, or `sent: true`", "Approved is not resumed", "blind reviewer"):
+            self.assertIn(needed, part)
+        for line in [l for l in fenced("sh") + fenced("sh", "routing.md") if l.startswith("hc run")]:
+            self.assertNotRegex(line, "--no-parent|--no-notify|--force")  # the root would never be told
+        rules = guide.split("### 7.10")[1].split("\n### ")[0]
+        for needed in ("binds the root as much as its workers", "one plain purpose each", "session files"):
+            self.assertIn(needed, rules)
+
     def test_the_routing_page_covers_each_decision_the_root_makes(self):
         routing = (SRC / "routing.md").read_text()
         for needed in (
@@ -1097,6 +1125,135 @@ class HcTest(HcCase):
         self.assertEqual(self.box.log()[before:], [f"claudejj|{self.box.work}|{OPUS_HIGH.split(' ', 1)[1]}",
                                                    f"claudejj|{self.box.work}|{FABLE_MAX.split(' ', 1)[1]}"])
         self.assertEqual(installed(), files)  # nothing installed was rewritten
+
+
+STAND_IN = r"""
+import json, os, sys, termios, tty
+out = os.path.join(os.environ["HOME"], "got-" + os.path.basename(os.getcwd()) + ".jsonl")
+def say(text): sys.stdout.write(text); sys.stdout.flush()
+def status(words): say("\x1b]7501;state=" + words + ":app=stand-in\x1b\\")
+def key(): return os.read(0, 1)
+def ask():
+    say("May I? (y)\r\n"); status("blocked:kind=permission")
+    while key() != b"y": pass
+    say("allowed\r\n")
+tty.setraw(0); say("\x1b[?2004h")
+if os.path.exists("asks-first"): ask()
+status("idle"); say("ready> ")
+got = b""
+while True:
+    got += key()
+    if got == b"b": got = b""; ask(); status("working")        # a permission question in the middle of the job
+    elif got == b"d": got = b""; status("done"); say("ready> ")  # the turn ends
+    elif got.endswith(b"\r") and (b"\x1b[200~" not in got or b"\x1b[201~" in got):
+        text = got.replace(b"\x1b[200~", b"").replace(b"\x1b[201~", b"").decode().strip(); got = b""
+        if text:
+            with open(out, "a") as log: log.write(json.dumps(text) + "\n")
+            status("working"); say("\r\non it\r\n")
+"""
+
+
+@unittest.skipUnless(shutil.which("hc") and shutil.which("zsh"), "hc and zsh are needed")
+class BlockedLaunchTest(HcCase):
+    """A worker that stops on a permission question, with the real hc and a stand-in agent that reports its status
+    the way agent programs do. `hc keys` here is the person's hand at the keyboard: a root never does that."""
+    zshrc = "codexjj() { claudejj }\nclaudejj() { %s \"$HOME/stand-in.py\" }\n" % shlex.quote(sys.executable)
+    task = "J3. Goal: the rear lamps, \"as the sheet\". Report with hc send t1."
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        (cls.box.home / "stand-in.py").write_text(STAND_IN)
+        (cls.box.work / "root").mkdir()
+        cls.root = cls.started("--name", "root", "--cwd", str(cls.box.work / "root"),
+                               sys.executable, str(cls.box.home / "stand-in.py"))["address"]
+
+    def dispatch(self, name: str, role: str, asks_first: bool, task: str | None = None) -> dict:
+        folder = self.box.work / name
+        folder.mkdir()
+        if asks_first:
+            (folder / "asks-first").touch()
+        self.addCleanup(self.hc, "kill", name)
+        done = self.hc("run", "--bg", "--parent", "root", "--name", name, "--cwd", str(folder), role, task or self.task)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return json.loads(done.stdout)
+
+    def inbox(self, name: str) -> list[str]:
+        path = self.box.home / f"got-{name}.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def until(self, check, what: str) -> None:
+        for _ in range(75):
+            if check():
+                return
+            time.sleep(0.2)
+        self.fail(f"never happened: {what}")
+
+    def status(self, name: str) -> str:
+        return (self.got(name).get("status") or {}).get("state", "")
+
+    def root_was_told(self, address: str, name: str) -> None:
+        self.until(lambda: any(f"{address} {name} is blocked (permission)" in m for m in self.inbox("root")), "hc's note to the root")
+
+    def recover(self, name: str, role: str, task: str) -> subprocess.CompletedProcess:
+        """The guide's two commands as written, with this worker's name and role, and the brief added between them."""
+        lines = fenced("sh")
+        cut = next(l for l in lines if l.startswith("sed ")).replace("vehicle-artist", role)
+        send = next(l for l in lines if l.startswith("hc send --if idle")).replace("j3-nettle-lamps", name)
+        run = lambda line: subprocess.run(["sh", "-c", line], cwd=self.box.root, env=self.box.env, capture_output=True,
+                                          text=True, timeout=60, stdin=subprocess.DEVNULL)
+        self.assertEqual(run(cut).returncode, 0)
+        with (self.box.root / "j3-first-message.md").open("a") as message:
+            message.write("\n" + task + "\n")
+        return run(send)
+
+    def test_a_task_that_never_arrived_is_sent_once_with_its_role(self):
+        started = self.dispatch("j3-lamps", "vehicle-artist", asks_first=True)
+        self.assertFalse(started["first_message"]["sent"])  # the run output already says so
+        self.root_was_told(started["address"], "j3-lamps")  # and the worker sent nothing itself
+        self.assertEqual(self.recover("j3-lamps", "vehicle-artist", self.task).returncode, 9)  # blocked: nothing is typed
+        self.hc("keys", "j3-lamps", "y")
+        self.until(lambda: self.status("j3-lamps") == "idle", "idle after the answer")
+        seen = self.got("j3-lamps")
+        self.assertEqual((seen["first_message"]["sent"], seen["turn"], self.inbox("j3-lamps")), (False, 0, []))  # approved is not resumed
+
+        self.assertEqual(self.recover("j3-lamps", "vehicle-artist", self.task).returncode, 0)
+        self.until(lambda: self.status("j3-lamps") == "working", "working on the brief")
+        self.dispatch("j4-usual", "vehicle-artist", asks_first=False)  # what hc sends when nothing is in the way
+        self.until(lambda: self.inbox("j4-usual"), "the usual first message")
+        clean = lambda text: re.sub(r"\s+", " ", text)
+        self.assertEqual([clean(m) for m in self.inbox("j3-lamps")],
+                         [clean(re.sub(r"^<hc [^>]*>|</hc>$", "", m)) for m in self.inbox("j4-usual")])
+
+        self.assertEqual(self.recover("j3-lamps", "vehicle-artist", self.task).returncode, 10)  # working: nothing is typed
+        self.hc("keys", "j3-lamps", "d")
+        self.until(lambda: self.got("j3-lamps")["turn"] >= 1, "the end of the turn")
+        self.assertFalse(self.got("j3-lamps")["first_message"]["sent"])  # hc never corrects this, so turn is what tells
+        self.assertEqual(len(self.inbox("j3-lamps")), 1)
+
+    def test_a_task_that_did_arrive_is_not_sent_again_after_a_question_in_the_middle(self):
+        started = self.dispatch("j5-menu", "gameplay-engineer", asks_first=False)
+        self.assertTrue(started["first_message"]["sent"])
+        self.until(lambda: self.status("j5-menu") == "working", "working")
+        self.hc("keys", "j5-menu", "b")
+        self.root_was_told(started["address"], "j5-menu")
+        self.hc("keys", "j5-menu", "y")
+        self.until(lambda: self.status("j5-menu") == "working", "working again")
+        seen = self.got("j5-menu")
+        self.assertNotIn("first_message", seen)  # hc get shows it only for a task that did not arrive
+        self.assertGreaterEqual(seen["turn"], 1)
+        self.assertEqual(self.recover("j5-menu", "gameplay-engineer", self.task).returncode, 10)
+        self.assertEqual(len(self.inbox("j5-menu")), 1)
+
+    def test_a_blind_reviewer_gets_its_role_and_question_and_no_word_about_the_delay(self):
+        question = "Image: /x/pair-1.png. List every visible difference. Report with hc send t1."
+        self.dispatch("j6-blind", "visual-reviewer", asks_first=True, task=question)
+        self.hc("keys", "j6-blind", "y")
+        self.until(lambda: self.status("j6-blind") == "idle", "idle after the answer")
+        self.assertEqual(self.recover("j6-blind", "visual-reviewer", question).returncode, 0)
+        self.until(lambda: self.inbox("j6-blind"), "the question")
+        body = (self.box.templates / "visual-reviewer.md").read_text().split("\n---\n", 1)[1]
+        self.assertEqual(self.inbox("j6-blind")[0].split(), (body + question).split())
 
 
 @unittest.skipUnless(shutil.which("hc") and shutil.which("zsh"), "hc and zsh are needed")
