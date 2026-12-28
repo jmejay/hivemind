@@ -16,7 +16,7 @@ A worker proposes a lesson in its handoff, with its scope and evidence, and neve
 
 ## A file stays short
 
-A worker reads every entry in its files before it starts, so a file holds at most 12. `install` stops when one holds more. A full file takes a new lesson only when two entries are merged or one is removed in the same commit. `python3 install.py lessons` lists each file, how full it is and its entries.
+A worker reads every entry in its files before it starts, so a file holds at most 30. `install` warns from 24 and stops when one holds more than 30. A full file takes a new lesson only when two entries are merged or one is removed in the same commit. `python3 install.py lessons` lists each file, how full it is and its entries.
 
 What goes first, in this order: an entry a worker reported wrong and the root agreed; an entry marked **not yet located**; an entry now enforced by a test, a check or a skill's own steps, which no longer needs reading; an entry no handoff has listed under **Lessons used** for longest. Two entries that say nearly the same thing are merged before anything is removed. Section 10 of `agent.md` has the steps.
 

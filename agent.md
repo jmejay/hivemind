@@ -325,7 +325,7 @@ A worker ends its handoff with proposed lessons and never edits the lesson files
     4. **Reinstall and verify.** Once the commit is on the source checkout's branch, run `install` with the same profile from that checkout, then `verify`. Name this exact step in a worker's task.
     5. **Log it:** the commit, or the deferral and why.
 
-**Pruning is part of the loop.** A worker reads every entry in its lessons files before it starts, so a file holds at most 12 entries and `install` stops when one holds more. Two things keep it honest:
+**Pruning is part of the loop.** A worker reads every entry in its lessons files before it starts, so a file holds at most 30 entries. `install` warns from 24, so that pruning starts early, and stops when one holds more than 30. Two things keep it honest:
 
 - **Every handoff says which lessons were used.** It lists the lessons that changed what the worker did and the ones that were wrong or in its way. Log each in the run log (7.9): `lesson used · vehicle-art "Match the camera" · J3`, or `lesson wrong · audio "Peaks run out" · J5: <what happened>`. A lesson reported wrong is reviewed at that handoff like a proposed one: correct it, remove it, or keep it and log why.
 - **A full file takes a new lesson only when one goes.** In the same commit, merge two entries that say nearly the same thing, or remove one. What goes first: an entry a worker reported wrong and you agreed; an entry marked **not yet located**; an entry now enforced by a test, a check or a skill's own steps; an entry no handoff has listed as used for longest. `python3 install.py lessons`, run in the source checkout, lists each file, how full it is and its entries. Put the reason for a removal in the commit.

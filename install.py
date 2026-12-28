@@ -34,7 +34,8 @@ LEGACY = "gamedev-agent"  # this system's name before it held more than games
 MARK = f"managed_by: {NAME}"
 PASS_THROUGH = ("ready", "submit", "stop", "paste_gap_ms")
 PAGES = ("agent.md", "routing.md", "model-outcomes.md")
-LESSON_LIMIT = 12  # entries in one lessons file. A worker reads every one before it starts, so the list stays short
+LESSON_LIMIT = 30  # entries in one lessons file. A worker reads every one before it starts, so the list stays short
+LESSON_WARN = 24   # from here install says so, to start pruning before the limit stops an install
 UNPROVEN = "not yet located"  # an entry whose evidence is someone's word: the first to go when a file is full
 SNIPPET = """## Workers
 
@@ -168,6 +169,12 @@ def check_lessons() -> None:
         raise Problem(f"a lessons file holds at most {LESSON_LIMIT} entries: " + "; ".join(over)
                       + f". Merge two entries or remove one in the same commit ('{Path(__file__).name} lessons' "
                         "lists them; the guide, section 10, says which goes first)")
+
+
+def lesson_warnings() -> list[str]:
+    return [f"warning: {path.relative_to(SRC)} has {len(lesson_entries(path))} of {LESSON_LIMIT} entries. "
+            f"Prune it before it is full ('{Path(__file__).name} lessons' lists them)"
+            for path in lesson_files().values() if len(lesson_entries(path)) >= LESSON_WARN]
 
 
 def render_role(source: Path, profile: dict, data: Path) -> str:
@@ -328,6 +335,8 @@ def install(args, env: dict) -> int:
     for verb, path in actions:
         if verb != "same":
             print(f"{'would ' if args.dry_run else ''}{verb}: {path}")
+    for warning in lesson_warnings():
+        print(warning)
     if args.dry_run:
         print("dry run: nothing was written")
         return 0
@@ -473,7 +482,8 @@ def lessons(args, env: dict) -> int:
     """Every lessons file in the source: how full it is, and its entries, newest first."""
     for name, path in lesson_files().items():
         entries = lesson_entries(path)
-        full = "  FULL: the next lesson needs one merged or removed" if len(entries) >= LESSON_LIMIT else ""
+        full = ("  FULL: the next lesson needs one merged or removed" if len(entries) >= LESSON_LIMIT
+                else "  NEARLY FULL: prune it now" if len(entries) >= LESSON_WARN else "")
         print(f"{name}: {len(entries)} of {LESSON_LIMIT} ({path.relative_to(SRC)}){full}")
         for number, rule in enumerate(entries, 1):
             print(f"  {number}. {rule}")
