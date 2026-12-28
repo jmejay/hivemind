@@ -23,7 +23,9 @@ SRC = Path(__file__).resolve().parents[1]
 JME = SRC / "profiles" / "jme.conf"
 GAMEDEV = SRC / "packs" / "gamedev"
 ROLES = ["audio-engineer", "environment-artist", "game-designer", "gameplay-engineer", "playtester", "release-manager",
-         "simulation-engineer", "test-reviewer", "vehicle-artist", "visual-reviewer"]
+         "simulation-engineer", "test-reviewer", "ui-ux-designer", "vehicle-artist", "visual-reviewer"]
+CORE_ROLES = ["release-manager", "test-reviewer", "ui-ux-designer", "visual-reviewer"]
+DESIGN_SKILLS = ["visual-consistency", "interaction-design", "design-system", "visual-regression"]
 AUDIO_SKILLS = ["sampled-engine-sound", "loudness-listening-qa", "music-sourcing", "audio-sources"]
 ASTRA = "codexjj --approve-for-me --no-daemon --model gpt-6.3-astra -c model_reasoning_effort=high"
 FABLE_HIGH = "claudejj --model fable --effort high --permission-mode auto"
@@ -32,6 +34,7 @@ OPUS_HIGH = "claudejj --model opus --effort high --permission-mode auto"
 OPUS_MAX = "claudejj --model opus --effort max --permission-mode auto"
 EXPECTED = {
     "vehicle-artist": ASTRA, "environment-artist": ASTRA, "visual-reviewer": ASTRA, "test-reviewer": ASTRA,
+    "ui-ux-designer": ASTRA,
     "gameplay-engineer": FABLE_HIGH, "release-manager": FABLE_HIGH, "playtester": FABLE_HIGH,
     "simulation-engineer": FABLE_MAX, "game-designer": FABLE_MAX, "audio-engineer": FABLE_MAX,
 }
@@ -143,7 +146,7 @@ class InstallTest(Base):
         self.assertIn("would create", done.stdout)
         self.assertEqual(self.box.files(), before)
 
-    def test_writes_ten_templates_and_stays_in_its_two_folders(self):
+    def test_writes_eleven_templates_and_stays_in_its_two_folders(self):
         self.installed()
         self.assertEqual(sorted(p.stem for p in self.box.templates.glob("*.md")), ROLES)
         for name in self.box.files():
@@ -392,6 +395,50 @@ class InstallTest(Base):
         self.assertIn("dispatch a `test-reviewer` in a worktree of its own", guide)
         self.assertIn("a different model from the one that wrote the change", guide)
 
+    def test_the_ui_ux_designer_follows_the_authority_and_never_approves_its_own_work(self):
+        self.installed()
+        text = (self.box.templates / "ui-ux-designer.md").read_text()
+        for skill in DESIGN_SKILLS + ["rendered-review", "blind-review", "handoff"]:
+            self.assertIn(f"skills/{skill}/SKILL.md", text)
+        for needed in ("Find the style authority first", "Evidence before proposals", "Never approve your own work",
+                       "in their words, with the date", "neither designed nor built it", "You design, an engineer builds",
+                       "Protect QA files", "Stop at the approval line", "hc send <root>"):
+            self.assertIn(needed, text)
+        for role in ROLES:  # the design skills are the designer's alone: no other role changed
+            if role != "ui-ux-designer":
+                other = (self.box.templates / f"{role}.md").read_text()
+                for skill in DESIGN_SKILLS:
+                    self.assertNotIn(f"skills/{skill}/", other, role)
+
+    def test_the_design_skills_show_evidence_first_and_leave_approval_to_the_person(self):
+        self.installed()
+        for skill, needed in {
+                "visual-consistency": ("Name the authority", "is a fact, not an approval", "Only now propose",
+                                       "`breaks the authority`", "`authority is silent`", "`agreed exception`"),
+                "interaction-design": ("Walk it as it is", "**State table.**", "Every input the project supports",
+                                       "empty, loading, error", "**Write the acceptance checks**", "untested with people"),
+                "design-system": ("It belongs to this project", "`approved`", "`proposed`", "`in use, not approved`",
+                                  "Only the person moves an entry to `approved`", "**Approved screenshots.**",
+                                  "**Reuse before you add.**", "The root releases it", "never overwritten"),
+                "visual-regression": ("neither designed nor built", "screens, states, inputs and resolutions",
+                                      "the way a person reaches it", "the running product", "Never update a baseline to pass",
+                                      "`no baseline`", "`regression`", "`not seen`", "never the previous build")}.items():
+            text = (self.box.data / "skills" / skill / "SKILL.md").read_text()
+            for words in needed:
+                self.assertIn(words, text, skill)
+
+    def test_the_designer_needs_nothing_from_a_pack_and_names_no_kind_of_project_as_its_own(self):
+        header = (SRC / "roles" / "ui-ux-designer.md").read_text().split("---")[1]
+        listed = {k.strip(): [n.strip() for n in v.split(",")] for k, _, v in
+                  (line.partition(":") for line in header.strip().splitlines())}
+        for skill in listed["skills"]:
+            self.assertTrue((SRC / "skills" / skill / "SKILL.md").is_file(), skill)
+        for lesson in listed["lessons"]:
+            self.assertTrue((SRC / "lessons" / f"{lesson}.md").is_file(), lesson)
+        for path in [SRC / "roles" / "ui-ux-designer.md"] + [SRC / "skills" / s / "SKILL.md" for s in DESIGN_SKILLS]:
+            for word in ("gameplay", "vehicle", "the player", "opus", "astra"):
+                self.assertNotIn(word, path.read_text().lower(), path)
+
     def test_a_handoff_reports_downstream_consumers_without_touching_them(self):
         handoff = (SRC / "skills" / "handoff" / "SKILL.md").read_text()
         for needed in ("**Downstream:**", "its commit, each consumer", "The root schedules it",
@@ -408,9 +455,9 @@ class InstallTest(Base):
 
 class PackTest(Base):
     def test_the_core_holds_what_every_project_uses_and_the_pack_holds_the_game(self):
-        self.assertEqual(sorted(p.stem for p in (SRC / "roles").glob("*.md")), ["release-manager", "test-reviewer", "visual-reviewer"])
+        self.assertEqual(sorted(p.stem for p in (SRC / "roles").glob("*.md")), CORE_ROLES)
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "roles").glob("*.md")),
-                         sorted(set(ROLES) - {"release-manager", "test-reviewer", "visual-reviewer"}))
+                         sorted(set(ROLES) - set(CORE_ROLES)))
         self.assertEqual(sorted(p.parent.name for p in (GAMEDEV / "skills").glob("*/SKILL.md")),
                          sorted(AUDIO_SKILLS + ["mesh-checks", "playtest-run"]))
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "vehicle-art"])
@@ -786,6 +833,27 @@ class GuideTest(unittest.TestCase):
                        "You cannot change your own model", "context index"):
             self.assertIn(needed, guide)
 
+    def test_a_screen_goes_from_design_to_approval_to_build_to_an_independent_check(self):
+        routing = (SRC / "routing.md").read_text()
+        section = routing.split("### A screen, from design to check")[1].split("\n## ")[0]
+        steps = re.findall(r"^\| (\d)\. ([A-Za-z ]+) \| (.+?) \|", section, re.M)
+        self.assertEqual([(n, name) for n, name, _who in steps],
+                         [("1", "Design"), ("2", "Approve"), ("3", "Release"), ("4", "Build"), ("5", "Check"), ("6", "Accept")])
+        who = {name: people for _n, name, people in steps}
+        self.assertIn("`ui-ux-designer`", who["Design"])
+        self.assertEqual((who["Approve"], who["Accept"]), ("The person", "The person"))
+        self.assertIn("`gameplay-engineer`", who["Build"])
+        for reviewer in ("fresh `ui-ux-designer`", "`visual-reviewer`", "`test-reviewer`"):
+            self.assertIn(reviewer, who["Check"])
+        for needed in ("neither designed nor built", "Nobody in this table approves their own work",
+                       "needs no design job", "`[roles]` stays as it is"):
+            self.assertIn(needed, section)
+        build = [shlex.split(l) for l in fenced("sh", "routing.md") if l.startswith("hc run") and "launcher=opus-high" in l
+                 and shlex.split(l)[-2] == "gameplay-engineer"]
+        self.assertEqual(len(build), 1)  # the build runs on Opus by label, through the role that is there already
+        self.assertIn("ui-ux-designer", [shlex.split(l)[-2] for l in fenced("sh", "routing.md") if l.startswith("hc run")])
+        self.assertIn("No worker approves its own design", (SRC / "agent.md").read_text())
+
     def test_the_four_verdicts_mean_what_the_routing_page_says(self):
         routing = (SRC / "routing.md").read_text()
         verdicts = re.findall(r"^\| `([a-z ]+)` \| ", routing, re.M)
@@ -858,7 +926,7 @@ class HcCase(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("hc") and shutil.which("zsh"), "hc and zsh are needed")
 class HcTest(HcCase):
-    def test_hc_itself_lists_the_ten_roles_with_their_commands(self):
+    def test_hc_itself_lists_the_eleven_roles_with_their_commands(self):
         listed = {t["name"]: t for t in json.loads(self.hc("templates", "--json").stdout)["templates"]}
         for role, expected in EXPECTED.items():
             self.assertIn(role, listed)

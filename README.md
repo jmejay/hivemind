@@ -21,7 +21,8 @@ and checks that keeps that team honest, and the loop that feeds what it learns b
 - **Nothing is "done" on a worker's word.** A handoff carries evidence: pictures, measurements, the commit.
   The root opens it. Visual work can also go to a blind reviewer, who sees only the picture and one
   neutral question and has no history to be polite about. Code can go to a test reviewer, who breaks the
-  change on purpose to see whether its tests notice.
+  change on purpose to see whether its tests notice. A designer never approves its own design: you do, and
+  someone who neither designed nor built the screen checks it.
 - **A question does not start work.** The root decides first whether a message is discussion or action,
   answers from the project's record when it can, and reuses a live worker before starting another.
 - **Parallel work without collisions.** One worktree for each worker, scope stated as paths, and work that
@@ -52,7 +53,7 @@ It is built on Herdr and its `hc` command, which gives each worker its terminal.
 |---|---|
 | [`agent.md`](agent.md) | the guide: quickstart, starting a root, how the root works, a worked example |
 | [`routing.md`](routing.md) | discussion or action, the record first, reuse a worker, which role, which model, downstream work |
-| `roles/`, `skills/`, `lessons/` | what every project uses: the release manager, the blind visual reviewer and the test reviewer, handoff, review, measuring and release skills, and lessons from real jobs |
+| `roles/`, `skills/`, `lessons/` | what every project uses: the release manager, the blind visual reviewer, the test reviewer and the UI/UX designer, handoff, review, design, measuring and release skills, and lessons from real jobs |
 | `packs/gamedev/` | what a game uses: vehicle and environment artists, gameplay, simulation and audio engineers, a game designer, a playtester, and their skills and lessons |
 | `protocol/` | the rules every worker gets with its role |
 | `profiles/` | which account, model and options each role starts with |

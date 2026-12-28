@@ -11,6 +11,7 @@ It is an index. Each line points at where something is kept. It holds no content
 | Engine sound | `docs/audio/engine-sounds.md` | D4, D7 in `docs/decisions.md` | branch `j2-engine-audio`; `docs/handoffs/j2-engine-audio.md` | `audio/engine/`, `docs/audio/` | audio-engineer |
 | Music | `docs/research/music.md` | D9: not decided | branch `music-spike`: research only, nothing in the game | `audio/music/`, `docs/licences/` | audio-engineer |
 | Cars | `docs/car-design.md`, `docs/car-remodel-workflow.md` | in the design page, car by car | `docs/pictures/<car>/` | `art/<car>/` | vehicle-artist |
+| Menus and screens | `docs/design/system.md`: style authority, components, approved screenshots | D8 in `docs/decisions.md` | `docs/pictures/screens/` | `docs/design/`; the code is `game/menu/` (gameplay-engineer) | ui-ux-designer |
 | Releases | `docs/release-rules.md` | `docs/releases/<version>.md` | the last release page | `build/`, `docs/releases/` | release-manager |
 
 A project that is not a game has lines of the same shape:
@@ -38,5 +39,6 @@ List only what has really been missed before. The producer reports each line in 
 | A vehicle model or its textures, under `art/<car>/` | The model viewer | Its catalogue entry, the exported data, the wheel checks | `tools/model-viewer/` |
 | An engine's released specification, under `docs/engines/` | The engine sound | The voice, clips and tests checked against the new version, and redone where it differs | `audio/engine/` |
 | An engine sound, under `audio/engine/` | The sound test page | The page regenerated from the new clips | `tools/sound-test/` |
+| The design system's released version, under `docs/design/` | The screens it says it touches | Built to the new version, then checked against its approved screenshots | `game/menu/` |
 | A licensed file added or removed | The licences screen | The credit line, and the test that checks it | `game/menu/licences/` |
 | A public interface (not a game) | The API reference | The page for that interface | `reference/` |

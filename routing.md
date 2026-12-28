@@ -77,6 +77,7 @@ Which role takes which subject, and the skills that role reads. `install` checks
 | What the player hears: engine and effect sounds, the mix, loudness, music and its rights | `audio-engineer` | sampled-engine-sound, loudness-listening-qa, music-sourcing, audio-sources, measure-first, handoff |
 | Playing it without the person: a scripted or recorded run, reproducing a report, checking an earlier run still plays the same | `playtester` | playtest-run, measure-first, rendered-review, handoff |
 | Rules, progression, economy, tuning proposals, briefs, a decision to be written up | `game-designer` | measure-first, handoff |
+| How a screen should look and work: layout, style, components, steps, focus and input, and whether built screens still match what was approved | `ui-ux-designer` | visual-consistency, interaction-design, design-system, visual-regression, rendered-review, blind-review, handoff |
 | "Would these tests catch it?": an independent check of the tests a change rests on | `test-reviewer` | test-review, handoff |
 | Builds, release notes, checklists, joining accepted work, anything up to the approval line | `release-manager` | release-check, handoff |
 
@@ -84,6 +85,7 @@ Which role takes which subject, and the skills that role reads. `install` checks
 - **A subject between two roles** goes to the role whose paths it changes. The other is asked for a review or a measurement, as a job of its own.
 - **A subject with no line** needs a new role first (section 9 of the guide). Do not stretch the nearest role over it without saying so.
 - **The role says who. It does not say which model.** That is section 5.
+- **How a screen looks and works is designed first and built second,** by two roles, with the person's approval between them (section 6). A broken menu is still the engineer's.
 
 ## 5. Model and effort for this task
 
@@ -208,6 +210,34 @@ J8 released v2 · docs/engines/kestrel.md v2 at 3e2d1c0 · changed: limiter 6800
 
 ```text
 J4 waits for J3 · decision: D2, how results are paged (the person) · source: api/schema.yaml · needs: D2 answered, J3 built it, its contract tests pass, real replies saved · released by: root, here and by hc send · now: page template, list of questions · held: endpoint pages, sample replies
+```
+
+### A screen, from design to check
+
+A menu, a page or a panel passes through several hands. Nobody in this table approves their own work.
+
+| Step | Who | Ends with |
+|---|---|---|
+| 1. Design | `ui-ux-designer` | Pictures of what is there, what is wrong with it, then numbered options, the state table and acceptance checks |
+| 2. Approve | The person | Their words and the date beside the decision (7.8). A yes to one screen is not a yes to the style of the rest |
+| 3. Release | The root | The designer writes the approval and the approved pictures into the design system. The root releases that version and commit to the builder, as above |
+| 4. Build | The engineer who owns the code: `gameplay-engineer` in a game | The commit, its tests, and pictures of the running screens |
+| 5. Check | A fresh `ui-ux-designer` for the visual-regression matrix, a `visual-reviewer` for a blind look, and a `test-reviewer` where the tests are the proof (7.14) | A result for each screen, state, input and size. Faults go back to step 4 |
+| 6. Accept | The person | Their words and the date. A new baseline is approved here, never in step 4 or 5 |
+
+- **The checker neither designed nor built it.** The same role is fine, the same terminal is not. Where being wrong would be costly, start the check on a launcher with another model than the designer's.
+- **Putting back an approved look needs no design job.** If the approved picture already says what is right, start at step 4 and check it as in step 5.
+- **The build waits for the approval,** in parts:
+
+```text
+J12 waits for J11 · decision: D8, which pause menu (the person) · source: docs/design/system.md · needs: D8 answered, J11 wrote its state table and approved pictures into the source, evidence opened by root · released by: root, here and by hc send · now: list of components in the code, tests for opening and closing the menu · held: layout, styles, new components
+```
+
+- **The builder can run on another launcher,** by label, as for any dispatch (section 5). `[roles]` stays as it is. When the person has asked for Opus to build the screens:
+
+```sh
+hc run --bg --name j11-pause-design --label job=J11 --cwd /path/to/worktrees/j11-pause-design ui-ux-designer "J11. Goal: a pause menu that can be used with every input the game supports. Style authority: docs/design/system.md and the pictures it names. Scope: docs/design/ only. Not in scope: game code. Done when: today's menu is pictured and its faults listed, and each open choice has numbered options with pictures. Send back: the options, the state table and a handoff. The root is $HC_TERMINAL_ID: report with hc send $HC_TERMINAL_ID when done or stuck."
+hc run --bg --name j12-pause-build --label job=J12 --label launcher=opus-high --cwd /path/to/worktrees/j12-pause-build gameplay-engineer "J12. Goal: build the pause menu as released: docs/design/system.md v3 at 5d4c3b2, option 2 of D8. Scope: game/menu/pause/ and its tests. Not in scope: docs/design/, approved pictures. Done when: every acceptance check passes and each state is pictured from the running game. Send back: the pictures and a handoff. The root is $HC_TERMINAL_ID: report with hc send $HC_TERMINAL_ID when done or stuck."
 ```
 
 ## 7. Adopting it in a project
