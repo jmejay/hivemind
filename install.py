@@ -4,6 +4,7 @@
     install.py install --profile profiles/<you>.conf [--dry-run]
     install.py verify [--skip-hc]
     install.py snippet
+    install.py lessons
     install.py uninstall [--dry-run] [--legacy]
 
 It writes only the role templates in hc's template folder and one folder of its
@@ -33,6 +34,8 @@ LEGACY = "gamedev-agent"  # this system's name before it held more than games
 MARK = f"managed_by: {NAME}"
 PASS_THROUGH = ("ready", "submit", "stop", "paste_gap_ms")
 PAGES = ("agent.md", "routing.md", "model-outcomes.md")
+LESSON_LIMIT = 12  # entries in one lessons file. A worker reads every one before it starts, so the list stays short
+UNPROVEN = "not yet located"  # an entry whose evidence is someone's word: the first to go when a file is full
 SNIPPET = """## Workers
 
 This project uses the hivemind worker system. Before dispatching or closing
@@ -143,6 +146,30 @@ def load_profile(path: Path, home: Path) -> dict:
     return {"launchers": launchers, "roles": roles, "forbid": forbid}
 
 
+def lesson_entries(path: Path) -> list[str]:
+    """The rule of each entry in a lessons file, with ' (unproven)' after one whose evidence was never found."""
+    out = []
+    for line in path.read_text().splitlines():
+        if line.startswith("- **"):
+            rule = line[4:].partition("**")[0].strip()
+            out.append(rule + (" (unproven)" if UNPROVEN in line else ""))
+    return out
+
+
+def lesson_files() -> dict[str, Path]:
+    return {name: path for name, path in sorted(found("lessons").items()) if name != "README"}
+
+
+def check_lessons() -> None:
+    """A full file takes a new lesson only when one is merged or removed: that is what keeps the list pruned."""
+    over = [f"{path.relative_to(SRC)} has {len(lesson_entries(path))}" for path in lesson_files().values()
+            if len(lesson_entries(path)) > LESSON_LIMIT]
+    if over:
+        raise Problem(f"a lessons file holds at most {LESSON_LIMIT} entries: " + "; ".join(over)
+                      + f". Merge two entries or remove one in the same commit ('{Path(__file__).name} lessons' "
+                        "lists them; the guide, section 10, says which goes first)")
+
+
 def render_role(source: Path, profile: dict, data: Path) -> str:
     role = source.stem
     header, body = split_header(source.read_text(), str(source))
@@ -210,6 +237,7 @@ def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
     for role in profile["roles"]:
         if role not in known:
             raise Problem(f"the profile names role '{role}', but there is no role file {role}.md")
+    check_lessons()
     check_directory({s.stem: names(split_header(s.read_text(), str(s))[0].get("skills", "")) for s in sources})
     plan = {}
     for source in sources:
@@ -441,6 +469,17 @@ def snippet(args, env: dict) -> int:
     return 0
 
 
+def lessons(args, env: dict) -> int:
+    """Every lessons file in the source: how full it is, and its entries, newest first."""
+    for name, path in lesson_files().items():
+        entries = lesson_entries(path)
+        full = "  FULL: the next lesson needs one merged or removed" if len(entries) >= LESSON_LIMIT else ""
+        print(f"{name}: {len(entries)} of {LESSON_LIMIT} ({path.relative_to(SRC)}){full}")
+        for number, rule in enumerate(entries, 1):
+            print(f"  {number}. {rule}")
+    return 0
+
+
 def main(argv: list[str] | None = None, env: dict | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     sub = parser.add_subparsers(dest="action", required=True)
@@ -450,12 +489,13 @@ def main(argv: list[str] | None = None, env: dict | None = None) -> int:
     two = sub.add_parser("verify", help="check the installed files, the wrappers and hc's own listing")
     two.add_argument("--skip-hc", action="store_true", help="do not ask hc for its template list")
     sub.add_parser("snippet", help="print the lines to add to a project's AGENTS.md or CLAUDE.md")
+    sub.add_parser("lessons", help="list every lessons file in the source, how full it is and its entries")
     four = sub.add_parser("uninstall", help="remove exactly what install wrote")
     four.add_argument("--dry-run", action="store_true", help="say what would be removed; remove nothing")
     four.add_argument("--legacy", action="store_true", help=f"remove an install made under the old name, {LEGACY}")
     args = parser.parse_args(argv)
     try:
-        return {"install": install, "verify": verify, "snippet": snippet,
+        return {"install": install, "verify": verify, "snippet": snippet, "lessons": lessons,
                 "uninstall": uninstall}[args.action](args, dict(os.environ if env is None else env))
     except Problem as problem:
         print(f"{NAME}: {problem}", file=sys.stderr)

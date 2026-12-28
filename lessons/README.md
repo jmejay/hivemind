@@ -14,4 +14,10 @@ The file an entry lives in is its scope. Here, for every project: `all.md` (ever
 
 A worker proposes a lesson in its handoff, with its scope and evidence, and never edits these files. The root classes each proposal as no change, project-only or shared. A shared lesson is added to the source by a worker sent for that, reviewed, installed again and logged. The steps are in section 10 of `agent.md`. An entry that proves wrong or stale is removed the same way, with the reason in the commit.
 
+## A file stays short
+
+A worker reads every entry in its files before it starts, so a file holds at most 12. `install` stops when one holds more. A full file takes a new lesson only when two entries are merged or one is removed in the same commit. `python3 install.py lessons` lists each file, how full it is and its entries.
+
+What goes first, in this order: an entry a worker reported wrong and the root agreed; an entry marked **not yet located**; an entry now enforced by a test, a check or a skill's own steps, which no longer needs reading; an entry no handoff has listed under **Lessons used** for longest. Two entries that say nearly the same thing are merged before anything is removed. Section 10 of `agent.md` has the steps.
+
 An entry whose evidence is marked **not yet located** came from someone's word rather than a record. Treat it as a hint, and replace the mark with the commit or picture when it is found.

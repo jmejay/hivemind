@@ -422,6 +422,47 @@ class PackTest(Base):
         self.assertEqual(self.box.install("verify", "--skip-hc").returncode, 0)
 
 
+class LessonPruningTest(Base):
+    def copy_with(self, extra: int) -> Path:
+        copy = Path(tempfile.mkdtemp(dir=self.box.root)) / "src"
+        shutil.copytree(SRC, copy)
+        path = copy / "lessons" / "all.md"
+        have = sum(1 for line in path.read_text().splitlines() if line.startswith("- **"))
+        path.write_text(path.read_text() + "".join(
+            f"- **Made-up rule {n}.** Why. *Evidence:* nowhere, not yet located.\n" for n in range(12 + extra - have)))
+        return copy
+
+    def test_no_lessons_file_is_over_the_limit_and_a_full_one_still_installs(self):
+        done = self.box.install("lessons")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        counts = dict(re.findall(r"^([a-z-]+): (\d+) of 12 ", done.stdout, re.M))
+        self.assertEqual(sorted(counts), ["all", "art", "audio", "engineering", "release", "vehicle-art"])
+        self.assertTrue(all(int(n) <= 12 for n in counts.values()), counts)
+        copy = self.copy_with(0)
+        self.assertEqual(self.box.install("install", "--profile", "profiles/jme.conf", src=copy).returncode, 0)
+        listed = self.box.install("lessons", src=copy).stdout
+        self.assertIn("all: 12 of 12 (lessons/all.md)  FULL: the next lesson needs one merged or removed", listed)
+        self.assertIn("Made-up rule 0. (unproven)", listed)
+
+    def test_one_lesson_too_many_stops_the_install_until_one_goes(self):
+        copy = self.copy_with(1)
+        done = self.box.install("install", "--profile", "profiles/jme.conf", src=copy)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("at most 12 entries: lessons/all.md has 13", done.stderr)
+        self.assertIn("Merge two entries or remove one", done.stderr)
+        self.assertEqual(list(self.box.files()), [".zshrc"])
+
+    def test_a_handoff_says_which_lessons_were_used_and_the_guide_says_what_goes_first(self):
+        handoff = (SRC / "skills" / "handoff" / "SKILL.md").read_text()
+        self.assertLess(handoff.index("**Lessons used:**"), handoff.index("**Proposed lessons:**"))
+        self.assertIn("do not list one out of politeness", handoff)
+        for page in ("agent.md", "lessons/README.md"):
+            text = (SRC / page).read_text()
+            for needed in ("at most 12", "install.py lessons", "reported wrong", "**not yet located**",
+                           "now enforced by a test", "merge"):
+                self.assertIn(needed, text.replace("Merge", "merge") if needed == "merge" else text, f"{page}: {needed}")
+
+
 class DependentWorkTest(Base):
     """Free parts run at once; what builds on another job waits for its release. Read from the installed
     copies, by the paths each role's own template gives, because that is all a worker sees."""

@@ -12,6 +12,9 @@ and checks that keeps that team honest, and the loop that feeds what it learns b
   you can open. The root reviews them. The ones that hold beyond the project are committed here and
   installed again, so the next worker in that role reads them before it starts. A mistake made once is a
   rule the whole team has from then on.
+- **The lessons prune themselves.** A lessons file holds at most 12 entries, and the installer enforces
+  it. Every handoff says which lessons the worker used and which were wrong, so when a file is full the
+  weakest entry goes to make room for the new one.
 - **It learns which model is enough.** Each job's outcome is logged as `passed`, `insufficient`,
   `excessive` or `no result`. The root picks the simplest model and effort that the evidence says will do,
   job by job, instead of running everything on the most expensive one.
