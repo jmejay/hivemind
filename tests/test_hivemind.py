@@ -882,6 +882,105 @@ class GuideTest(unittest.TestCase):
         self.assertTrue(roles and roles <= set(ROLES) | {"web-engineer"}, roles)
 
 
+class ResultsTest(unittest.TestCase):
+    """What finished reaches the person once. The guide's own command, run as written on the logs of the
+    worked example (and on small ones), because that command is what a root goes by after it lost its context."""
+
+    def setUp(self):
+        self.project = Path(tempfile.mkdtemp(prefix="gd"))
+        self.addCleanup(shutil.rmtree, self.project, ignore_errors=True)
+        self.runs = self.project / "docs" / "runs"
+        self.runs.mkdir(parents=True)
+        self.command = re.search(r"```sh\n(awk .+?)```", (SRC / "agent.md").read_text(), re.S).group(1)
+
+    def log(self, date: str, *lines: str) -> None:
+        with (self.runs / f"worker-log-{date}.md").open("a") as log:
+            log.write("".join(line + "\n" for line in lines))
+
+    def missing(self) -> list[str]:
+        before = {p.name: p.read_bytes() for p in self.runs.iterdir()}
+        done = subprocess.run(["sh", "-c", self.command], cwd=self.project, capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertEqual({p.name: p.read_bytes() for p in self.runs.iterdir()}, before)  # it only reads
+        return done.stdout.splitlines()
+
+    def keys(self) -> list[str]:
+        """PENDING J3 r1, or NO RESULT J5: what is missing, without the log line it quotes."""
+        return [re.match(r"(PENDING|NO RESULT) \S+: (J\d+(?: r\d+)?)", line).expand(r"\1 \2") for line in self.missing()]
+
+    def test_the_worked_example_is_what_the_command_really_prints(self):
+        text = (SRC / "examples" / "what-finished.md").read_text()
+        logs = re.findall(r"`docs/runs/worker-log-([0-9-]+)\.md`:\n\n```text\n(.+?)```", text, re.S)
+        self.assertEqual([date for date, _ in logs], ["2026-12-27", "2026-12-28", "2026-12-28", "2026-12-28"])
+        for date, lines in logs[:2]:
+            self.log(date, *lines.splitlines())
+        printed = re.search(r"prints:\n\n```text\n(.+?)```", text, re.S).group(1).splitlines()
+        self.assertEqual(self.missing(), printed)
+        self.assertEqual(self.keys(), ["NO RESULT J5", "PENDING J3 r2", "PENDING J8 r1"])
+        self.log(logs[2][0], *logs[2][1].splitlines())  # the dropped result is written down, still not reported
+        self.assertEqual(self.keys(), ["PENDING J3 r2", "PENDING J5 r1", "PENDING J8 r1"])
+        self.log(logs[3][0], *logs[3][1].splitlines())  # the message is posted, and only then the reported lines
+        self.assertEqual(self.missing(), [])
+        said = " ".join(l[1:].strip() for l in text.splitlines() if l.startswith(">"))
+        for needed in ("1. ", "2. ", "3. ", "J3 r2", "J5 r1", "J8 r1", "Still open", "P4", "D6", "27 December", "worker-log-2026-12-27.md"):
+            self.assertIn(needed, said)
+        self.assertLess(text.index("> 1. "), text.index("J3 r2 reported"))
+
+    def test_a_result_stays_pending_after_its_terminal_is_closed_and_the_date_has_changed(self):
+        self.log("2026-12-27", "J3 handoff · commit 9f8e7d6", "J3 r1 result · stage: branch · what: lamps", "J3 closed · t4d removed")
+        self.log("2026-12-28", "J9 dispatched · j9-other (t8a)")
+        self.assertEqual(self.keys(), ["PENDING J3 r1"])
+        self.assertIn("docs/runs/worker-log-2026-12-27.md", self.missing()[0])
+
+    def test_a_job_closed_or_handed_off_without_a_result_line_is_found(self):
+        self.log("2026-12-27", "J3 handoff · commit 9f8e7d6", "J3 closed · t4d removed", "J4 closed · t4e removed")
+        self.assertEqual(self.keys(), ["NO RESULT J3", "NO RESULT J4"])
+        self.log("2026-12-28", "J4 no result · test review, part of J3 r1", "J3 r1 result · stage: branch · what: lamps")
+        self.assertEqual(self.keys(), ["PENDING J3 r1"])
+
+    def test_a_reported_result_is_never_listed_again(self):
+        self.log("2026-12-27", "J3 handoff · commit 9f8e7d6", "J3 r1 result · stage: branch · what: lamps")
+        self.log("2026-12-28", "J3 r1 reported · 28 Dec 09:10", "J3 closed · t4d removed")
+        self.assertEqual(self.keys(), [])
+        self.log("2026-12-29", "J30 r1 result · stage: built · what: another job whose ID only starts the same")
+        self.assertEqual(self.keys(), ["PENDING J30 r1"])
+
+    def test_the_rest_of_a_partial_result_is_a_new_one_and_does_not_replay_the_first(self):
+        self.log("2026-12-27", "J3 handoff · partly done", "J3 r1 result · stage: partial · what: front lamps", "J3 r1 reported · 27 Dec 18:05")
+        self.assertEqual(self.keys(), [])
+        self.log("2026-12-28", "J3 handoff · commit 7c6b5a4", "J3 closed · t4d removed")  # the second result was dropped
+        self.assertEqual(self.keys(), ["NO RESULT J3"])
+        self.log("2026-12-28", "J3 r2 result · stage: branch · what: rear lamps, the rest of r1")
+        self.assertEqual(self.keys(), ["PENDING J3 r2"])
+        self.log("2026-12-28", "J3 r2 reported · 28 Dec 11:00")
+        self.assertEqual(self.keys(), [])
+
+    def test_every_result_line_shown_has_every_field_and_a_real_stage(self):
+        shown = [l for page in ("agent.md", "examples/what-finished.md") for l in fenced("text", page)
+                 if re.match(r"J\d+ r\d+ result · ", l)]
+        self.assertGreaterEqual(len(shown), 5)
+        for line in shown:
+            fields = dict(part.split(": ", 1) for part in line.split(" · ")[1:])
+            self.assertEqual(list(fields), ["stage", "what", "see", "needs you", "next"], line)
+            self.assertIn(fields["stage"].split(" ")[0].rstrip(","), ("partial", "branch", "integrated", "built", "live"), line)
+
+    def test_the_rule_is_where_the_root_meets_it(self):
+        guide = (SRC / "agent.md").read_text()
+        rule = guide.split("#### Results: what the person is told")[1].split("\n### ")[0]
+        for needed in ("Before you close a worker", "until a `reported` line", "Post first, then write `reported`",
+                       "posted, not read and not approved", "Finish the discussion first", "in one message",
+                       "Do not ask the person to confirm", "Still open", "every dated log", "no inbox"):
+            self.assertIn(needed, rule)
+        part = lambda title: guide.split(f"### {title}")[1].split("\n### ")[0]
+        self.assertIn("`result` line", part("7.16 Closing workers"))
+        self.assertIn("Catch the person up", part("7.12 Starting again"))
+        self.assertIn("post it here", guide.split("## 6. Starting a root")[1].split("\n## ")[0])
+        discussion = (SRC / "routing.md").read_text().split("## 1. Discussion or action")[1].split("\n## ")[0]
+        self.assertIn("What finished since I was away?", discussion)
+        self.assertIn("**In plain words:**", (SRC / "skills" / "handoff" / "SKILL.md").read_text())
+        self.assertIn("reported to the person", (SRC / "install.py").read_text())
+
+
 class HcCase(unittest.TestCase):
     """The real hc, in a private session with its own folders. Never the user's core."""
     zshrc = FAKE_ZSHRC

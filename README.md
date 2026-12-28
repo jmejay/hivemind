@@ -25,6 +25,9 @@ and checks that keeps that team honest, and the loop that feeds what it learns b
   someone who neither designed nor built the screen checks it.
 - **A question does not start work.** The root decides first whether a message is discussion or action,
   answers from the project's record when it can, and reuses a live worker before starting another.
+- **You hear what finished.** Each finished job is written in the dated run log and posted to you in plain
+  words, with the proof or how to try it. What you have not been told stays pending across restarts and days,
+  and open decisions come back until you answer.
 - **Parallel work without collisions.** One worktree for each worker, scope stated as paths, and work that
   builds on another job waits until that job's result is released.
 - **Nothing goes out without your say.** Publishing, deploying, tagging and pushing stop at an approval
@@ -58,7 +61,7 @@ It is built on Herdr and its `hc` command, which gives each worker its terminal.
 | `protocol/` | the rules every worker gets with its role |
 | `profiles/` | which account, model and options each role starts with |
 | `install.py`, `bin/launch` | the installer and the launcher it installs |
-| [`model-outcomes.md`](model-outcomes.md), [`examples/`](examples/project-context.md) | how well each model did on which job, and a project context index to copy |
+| [`model-outcomes.md`](model-outcomes.md), [`examples/`](examples/project-context.md) | how well each model did on which job, a project context index to copy, and how "what finished since I was away?" is answered |
 
 A **pack** holds the roles, skills and lessons for one kind of project. `gamedev` is the only one so far.
 The guide's section 9 shows how to add one for another kind of work, such as a website.

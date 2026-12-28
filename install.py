@@ -53,6 +53,10 @@ on an open decision or on another job's unreleased result (section 6 there).
 The project context index is `<its path in this project>`. To make one, copy
 `{example}`.
 
+When a job finishes, write its result in the run log and post it here for the
+person, then log it as reported to the person. After a restart, a compaction or
+a break, first catch them up from every dated log (section 7.9 of that guide).
+
 At each handoff, class every lesson a worker proposes as project-only (it goes
 into this project's documents), shared (section 10 of that guide: a worker
 changes the system's source, then install again and verify) or no change, and

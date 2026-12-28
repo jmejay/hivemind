@@ -14,6 +14,7 @@ One file, one message, then wait.
 ## What the file says
 
 - **Result:** done, partly done or blocked, in one line. Stopping at a hold your task set is `partly done`: say what is ready and what is still held, and for which release.
+- **In plain words:** one or two sentences the root can pass on to the person: what they can now do or see, how far it has got (`partial`, `branch`, `integrated`, `built` or `live`), the picture that shows it or how to try it, and what you need from them.
 - **Commit:** your branch, the full commit to review, and the commit you started from.
 - **Changed:** each file or area, one line each.
 - **Checks run:** the command and what it printed, as you saw it. Then the checks you did not run, and why.

@@ -96,6 +96,8 @@ You coordinate and discuss. You do not edit project files yourself. Every piece 
 
 Route every message of mine with routing.md, beside that guide, before you act on it. If I am asking or thinking aloud, answer from the project's record and dispatch nothing. Before a new terminal, check the run log, hc and path ownership for a worker that already has the work. Choose each worker's launcher (model and effort) by that page. You cannot change your own model: if yours should change, tell me.
 
+When a job finishes, post it here in plain words with the proof or how to try it, and keep in the run log what you have not told me yet (section 7.9). After a restart, a compaction or a break, tell me first what finished and what still needs me.
+
 Before you dispatch anything: run `hc templates` and `git worktree list`, find or start the run log, and tell me in a few lines the goal as you understand it, the integration branch, the jobs you propose (each with an ID, a role, its scope as paths, what done means, and what it waits for, if anything), and what needs my decision. Then wait for my go.
 
 Goal: <one concrete goal, and what must be left alone>
@@ -178,10 +180,45 @@ One dated note for the run, where the project keeps such notes. If the project n
 J3 dispatched · j3-nettle-lamps (t4d) · vehicle-artist · /path/to/worktrees/j3-nettle-lamps · branch j3-nettle-lamps from 1a2b3c4 · scope art/nettle/, docs/pictures/nettle/
 J3 handoff · commit 9f8e7d6 · compare_4.png opened by root · blind review j3-blind-1: 2 of first 5 open
 D2 decided · "keep the amber band" (the person, 28 Dec)
+J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main once P1 is a yes
 J3 closed · t4d killed and removed · branch kept, not merged
+J3 r1 reported · 28 Dec 17:40
 ```
 
 The log is what lets a fresh root carry on (7.12). If it is not in the log, the next root does not know it.
+
+#### Results: what the person is told
+
+A closed worker is not a told person. The log keeps the two apart, and it is the only place that does: there is no inbox, no second list and no message to anyone else.
+
+1. **Before you close a worker,** and as soon as a handoff is reviewed (7.14), write one `result` line in today's log, with the fields shown above. `r1` is the job's first result, `r2` its next, and a number is never reused.
+    - **stage** is where the work really is, checked in git or on the thing itself: `partial` (say what is ready and what is not), `branch`, `integrated`, `built` (say which: a local candidate or a verified build) or `live`.
+    - **what** is what the person can now do or see, in plain words. **see** is the proof, or how to try it. **needs you** is a decision, a playtest or a blocker, by its number in the decision list (7.8), or `nothing`. **next** is the step you recommend.
+    - Work that failed or was stopped is a result too: `partial`, with what is left and why. A job that only served another, such as a review, gets `J4 no result · test review, part of J3 r1`.
+2. **The result is pending until a `reported` line** with the same job and number is in the log. Closing the terminal, a new day and a new root change nothing about that.
+3. **Post it here, in your own conversation with the person,** promptly: in your next message, as short numbered items with the job ID, the stage and the fields above in a sentence or two. Finish the discussion first: answer what the person asked, then put the results under it. Several that finish together go in one message. Do not ask the person to confirm each one.
+4. **Post first, then write `reported`,** never the other way round. If you cannot tell whether a message went out, post it again and say it may be a repeat. A repeat costs a moment, a dropped result costs the work.
+5. **`reported` means posted, not read and not approved.** The person's answer goes in the decision list, in their words, with the date. Until it does, the decision or playtest is still open.
+6. **More on the same job is a new result.** A later part, or a later stage (joined, built, live), gets the next number and says only what is new. If two results of one job are both pending, post the latest, and write a `reported` line for each.
+
+**Catch the person up** when you resume, after a compaction, when the person comes back after a while, and whenever they ask for status. Run this over every dated log, not only today's (use your project's log folder):
+
+```sh
+awk '/^J[0-9]+ r[0-9]+ result /{line[$1" "$2]=FILENAME": "$0; has[$1]; delete owed[$1]}
+     /^J[0-9]+ no result /{has[$1]; delete owed[$1]}
+     /^J[0-9]+ r[0-9]+ reported /{told[$1" "$2]}
+     /^J[0-9]+ handoff /{owed[$1]=FILENAME": "$0}
+     /^J[0-9]+ closed /{if (!($1 in has) && !($1 in owed)) owed[$1]=FILENAME": "$0}
+     END{for (k in line) if (!(k in told)) print "PENDING " line[k]
+         for (j in owed) print "NO RESULT " owed[j]}' docs/runs/worker-log-*.md | sort
+```
+
+- **`NO RESULT`** is a job that handed off or closed and was never written up. Check its commit and handoff, then add the missing line to today's log. If its handoff went back for more work, it is not finished: leave it.
+- **`PENDING`** is a result the person has not been given. Post them all in one message, then write the `reported` lines.
+- **Still open:** end with the decisions and playtests in the decision list that have no answer yet, by number, a few words each. They come back at every catch-up until the person answers.
+- **Do not replay.** What has a `reported` line is not posted again. If the person asks what happened earlier, give one line for each, with the date and a link to that day's log.
+
+It reads the logs in the order of their names, so date them `2026-12-28`, give each job a line of its own, and carry on job numbers from the last log. `examples/what-finished.md` beside this guide shows it from the logs to the message.
 
 ### 7.10 Permissions, trust and the automatic reviewer
 
@@ -210,7 +247,8 @@ A root whose conversation was cut down or restarted knows nothing it did not wri
 1. Read the project's instructions, this guide and the run log.
 2. Match the log to what is live: `hc ls`, then `hc get <name>` and `hc read <name>` for each worker in the log, and `git worktree list`. Every address and name in the log is history until hc confirms it now (`routing.md`, section 3).
 3. If the root's terminal address changed, tell each live worker: `hc send <name> "The root is now <address>. Report there."`
-4. For each job the log shows open: is the worker live, is there a handoff, is the commit there? Carry on from the first unfinished step. Do not dispatch a job twice: check the worktree for commits first.
+4. **Catch the person up** (7.9): what finished and was never reported, across every dated log.
+5. For each job the log shows open: is the worker live, is there a handoff, is the commit there? Carry on from the first unfinished step. Do not dispatch a job twice: check the worktree for commits first.
 
 Workers end when the root's program ends, unless they were started with `--outlive-parent`. Their commits and files stay in their worktrees either way.
 
@@ -257,7 +295,7 @@ Close a finished worker as soon as its handoff is reviewed: at every check on th
 
 1. **The work is safe.** The handoff's commit is on its branch. `git -C <worktree> status --short` is empty, or every leftover file is committed, kept somewhere, or written in the log as left on purpose.
 2. **Nothing is still running** that the worker started.
-3. **The handoff and the decision are in the log.**
+3. **The handoff, the decision and the `result` line are in the log** (7.9). The person need not have been told yet: the line stays pending without the terminal.
 4. **It is the right terminal.** `hc get <name>`: it is yours (`parent` is your address), it is not `working`, and it is the job you mean.
 5. **Close it and check:**
 
@@ -284,7 +322,7 @@ The person says: "The Nettle's rear lamps look wrong in the rain. Fix them, and 
 7. **Second pass.** J1 fixes both and hands off again. A fresh `j1-blind-2` finds nothing new in its first five. The root sends J1's commit to J2, which reports frame times before and after, with the spread.
 8. **For the person.** The root adds P1 (where to drive to see the lamps in rain, and what right looks like) and shows the comparison image. The person drives it and says yes. The root records their words and the date.
 9. **Integrate.** J3 `release-manager` gets an integration worktree and J1's commit, runs the project's full tests and builds a local candidate. Nothing is pushed or published: nobody approved that.
-10. **Close.** After each review the root closes that worker (7.16). The branches stay until the person agrees to remove them.
+10. **Close.** After each review the root closes that worker (7.16). The branches stay until the person agrees to remove them. Each job's `result` line is written first, and the person is told what finished in the root's next message (7.9).
 11. **Lesson.** The root opens the evidence for J1's proposed lesson and classes it as shared (section 10). `manifest.json` names the source checkout. J4, a worker in a worktree of that repository, adds the entry to `packs/gamedev/lessons/vehicle-art.md` and commits. The root reviews the commit, has `install` and `verify` run from the source checkout, and writes the commit in the log.
 
 ## 9. A project that is not a game
