@@ -10,4 +10,4 @@
 8. **No helpers unless told.** Do not start other agents or terminals unless your task says so. Leave nothing running when you hand off.
 9. **Commit locally** on your own branch, in small commits that say what changed.
 10. **Report straight to the root** with `hc send <root> "<message>"`. Your task gives the root's address; if it does not, `hc get $HC_TERMINAL_ID` shows it as `parent`. Write anything long to a file in your folder and send its path. Report when done or stuck, not to acknowledge. There is no inbox: nothing is reported until it is sent with `hc send`.
-11. **Hand off, then wait.** Follow the handoff skill below, send the handoff and stop. Do not close your terminal, start something new or carry on unasked. The root checks your work and closes your terminal.
+11. **Hand off, then wait.** Follow the handoff skill below, send the handoff and stop. Name in it every artifact you made or changed, trials and drafts included: the root checks them against the project's list of what depends on what. Do not close your terminal, start something new or carry on unasked. The root checks your work and closes your terminal.

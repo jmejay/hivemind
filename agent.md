@@ -311,7 +311,7 @@ The root reviews every handoff itself before it accepts anything.
 3. **Anything that is seen: open the pictures yourself.** A worker's word is not the review, and passing tests say nothing about looks. If the pictures cannot be opened, the work is visually unverified, and you say so.
 4. **Blind eyes.** For art that must match a reference, and wherever everybody involved already knows what they hope to see, dispatch a `visual-reviewer` in a fresh terminal (7.5). It gets the image and a neutral question. No brief, no history, no hint of which side is the target. Use a new terminal for every review, and close it after its one answer. **No worker approves its own design:** built screens are checked by a fresh `ui-ux-designer` that neither designed nor built them, and only the person approves a style or a baseline (`routing.md`, section 6).
 5. **QA files.** Check that the diff did not edit, move or delete tests, baselines, reference pictures or recorded answers to get a pass. Where the proof of a change is its tests, and being wrong would be costly, dispatch a `test-reviewer` in a worktree of its own at the handoff's commit, with that commit, the commit it started from and the claim in one line. It breaks the change on purpose and reports whether the tests noticed. Prefer a launcher on a different model from the one that wrote the change.
-6. **Downstream.** For each consumer the handoff lists, route it to a live worker that owns those paths, dispatch a separate scoped job, or defer it in writing. Write which in the log (`routing.md`, section 6). The work is not finished for the person until each line is done with proof or deferred. If a job is held for this result, release it now, or say what is still missing.
+6. **Downstream.** Compare the paths that really changed with the project's downstream table yourself, whatever the handoff says, trials included (`routing.md`, section 6). For each consumer you or the handoff find, route it to a live worker that owns those paths, dispatch a separate scoped job, or defer it in writing. Write which in the log (`routing.md`, section 6). The work is not finished for the person until each line is done with proof or deferred. If a job is held for this result, release it now, or say what is still missing.
 7. **The outcome.** One line in the log: the kind of task, the launcher, the gates, the retries and a verdict (`routing.md`, section 5).
 
 What the root has not seen, it reports as unseen. Whether something looks, feels or sounds right is the person's to judge. The review is so that nothing reaches them unchecked.
@@ -329,7 +329,7 @@ Close a finished worker as soon as its handoff is reviewed: at every check on th
 
 1. **The work is safe.** The handoff's commit is on its branch. `git -C <worktree> status --short` is empty, or every leftover file is committed, kept somewhere, or written in the log as left on purpose.
 2. **Nothing is still running** that the worker started.
-3. **The handoff, the decision and the `result` line are in the log** (7.9). The person need not have been told yet: the line stays pending without the terminal.
+3. **The handoff, the decision, the downstream check and the `result` line are in the log** (7.9). Each downstream consumer has its follow-up job or its deferral there. The person need not have been told yet: the line stays pending without the terminal.
 4. **It is the right terminal.** `hc get <name>`: it is yours (`parent` is your address), it is not `working`, and it is the job you mean.
 5. **Close it and check:**
 

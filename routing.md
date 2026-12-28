@@ -166,16 +166,40 @@ Finishing one thing can leave another out of date: a new car model that the mode
 
 - **The producer reports.** Its handoff lists, for each thing it made that the table names: the artifact, its commit, each consumer, and that consumer's status (`not started`, `done in this job`, or `not needed` and why).
 - **The producer does not reach across.** A worker never edits a consumer outside its own scope to bring it up to date, and nothing is updated automatically across worktrees.
-- **The root owns the rest:** scheduling, proof and closure. For each consumer line it does one of three things and writes it in the log.
+- **The root owns the rest:** checking, scheduling, proof and closure. For each consumer it does one of three things and writes it in the log.
     1. **Route it to an existing eligible worker:** one that is live, is yours and owns the consumer's paths (section 3).
     2. **Dispatch a separate scoped job,** from the producer's commit, with only the consumer's paths in scope.
     3. **Defer it, explicitly:** an item under Pending/excluded in the decision list (7.8), with the reason and who said so.
 - **Proof is the same as for any work** (7.14): the consumer's commit, and the evidence opened by the root.
-- **The producing job is finished for the person** only when each consumer line is done with proof, or deferred in writing. Closing the producer's terminal (7.16) does not wait for that. Telling the person "it is done" does.
+- **The producing job is finished for the person** only when each consumer line is done with proof, or deferred in writing. Closing the producer's terminal (7.16) waits only for the log line that says which. Telling the person "it is done" waits for all of it.
 
 ```text
 J3 downstream · nettle model 9f8e7d6 → model viewer (catalogue, data, wheel checks): J7 dispatched
 J3 downstream · nettle model 9f8e7d6 → handbook picture: deferred, "after 0.14" (the person, 28 Dec) · P/E item 12
+```
+
+### The root checks for itself
+
+A handoff that says "none" is a claim, like any other. Before you close the worker, compare what really changed with the downstream table, even when the producer reports none and even when the work was isolated.
+
+1. **What changed:** the paths in git, from the job's base commit to its handoff commit, and whatever was left uncommitted.
+2. **The table:** in the project's context index. No table in that worktree? Its branch may be older than the index. Look where the project's instruction file or the brief says it is kept: the integration branch, or a named sibling worktree or repository. There you only read it. If there is none anywhere, write `no table found` and name the consumers you can see from the project's documents. In that case never write `none`.
+3. **Compare every path** with the "When this changes" column.
+4. **Open the consumer** for each match, and see whether the new thing is really there. The evidence is what you saw in it, not the producer's word.
+5. **Write one log line** for the check, and one for each match: routed, dispatched, done with proof, or deferred with the reason and who said so.
+
+```sh
+git -C /path/to/worktrees/j17-nettle-trial diff --name-only 1a2b3c4 56d890f
+git -C /path/to/worktrees/j17-nettle-trial status --short --untracked-files=all
+git -C /path/to/project show main:docs/project-context.md
+```
+
+**A trial counts.** A trial model on its own branch, not approved and not in the game, still has to be seen to be judged. The preview tool needs an entry for it, marked as a trial, beside the approved one, never in its place. Listing it approves nothing.
+
+```text
+J17 downstream · checked 14 changed paths at 56d890f against main:docs/project-context.md at 2b3c4d5 · 1 match, the handoff said none (the worktree has no table)
+J17 downstream · nettle trial 56d890f → model viewer: not in its catalogue (opened) · J26 dispatched: an entry of its own, marked trial
+J18 downstream · checked 3 changed paths at 7c6b5a4 against docs/project-context.md at 7c6b5a4 · no match
 ```
 
 ### Work that waits for other work

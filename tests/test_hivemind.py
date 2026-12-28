@@ -910,6 +910,87 @@ class GuideTest(unittest.TestCase):
         self.assertTrue(roles and roles <= set(ROLES) | {"web-engineer"}, roles)
 
 
+class DownstreamCheckTest(unittest.TestCase):
+    """The root compares what really changed with the project's downstream table, whatever the producer reported."""
+
+    def section(self) -> str:
+        return (SRC / "routing.md").read_text().split("### The root checks for itself")[1].split("\n### ")[0]
+
+    def test_a_trial_reported_as_none_on_a_branch_older_than_the_table_is_still_found(self):
+        root = Path(os.path.realpath(tempfile.mkdtemp(prefix="gd")))
+        self.addCleanup(shutil.rmtree, root, ignore_errors=True)
+        env = {"HOME": str(root), "PATH": os.environ["PATH"], "GIT_CONFIG_NOSYSTEM": "1"}
+
+        def git(folder: Path, *args: str) -> str:
+            done = subprocess.run(["git", "-C", str(folder), "-c", "user.name=t", "-c", "user.email=t@example.invalid", *args],
+                                  env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            return done.stdout.strip()
+
+        def write(path: Path, text: str) -> None:
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text(text)
+
+        project, trial = root / "project", root / "j17-nettle-trial"
+        project.mkdir()
+        git(project, "init", "-q", "-b", "main")
+        write(project / "art/nettle/model.txt", "approved")
+        git(project, "add", ".")
+        git(project, "commit", "-qm", "base")
+        base = git(project, "rev-parse", "HEAD")
+        git(project, "worktree", "add", "-q", "-b", "j17-nettle-trial", str(trial), base)
+        write(project / "docs/project-context.md", (SRC / "examples" / "project-context.md").read_text())
+        git(project, "add", ".")
+        git(project, "commit", "-qm", "the index, after the trial had started")
+        write(trial / "art/nettle/trial-b/model.txt", "trial")
+        write(trial / "docs/notes.md", "Downstream: none listed, an isolated trial")  # what the producer says
+        git(trial, "add", ".")
+        git(trial, "commit", "-qm", "trial")
+        write(trial / "art/nettle/trial-b/paint.txt", "left uncommitted")
+
+        self.assertFalse((trial / "docs/project-context.md").exists())  # the worktree itself has no table
+        commands = [l for l in fenced("sh", "routing.md") if l.startswith("git -C") and "worktree list" not in l]
+        self.assertEqual(len(commands), 3)
+        printed = []
+        for command in commands:  # as the page gives them, with this project's folders and commits
+            for old, new in (("/path/to/worktrees/j17-nettle-trial", str(trial)), ("/path/to/project", str(project)),
+                             ("1a2b3c4", base), ("56d890f", git(trial, "rev-parse", "HEAD"))):
+                command = command.replace(old, new)
+            done = subprocess.run(["sh", "-c", command], env=env, capture_output=True, text=True, timeout=30)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            printed.append(done.stdout)
+        changed = printed[0].split() + [line[3:] for line in printed[1].splitlines()]
+        self.assertEqual(changed, ["art/nettle/trial-b/model.txt", "docs/notes.md", "art/nettle/trial-b/paint.txt"])
+        table = re.findall(r"^\| ([^|]+) \| ([^|]+) \| [^|]+ \| `([^`|]+)` \|$", printed[2].split("## Downstream")[1], re.M)
+        found = {(path, consumer) for path in changed for when, consumer, _paths in table
+                 for area in re.findall(r"`([^`]+/)`", when) if re.match(re.sub(r"<[^>]+>", "[^/]+", area), path)}
+        self.assertEqual(found, {(path, "The model viewer") for path in changed if path.startswith("art/")})
+
+    def test_the_root_needs_evidence_and_a_log_line_for_each_consumer_before_closing(self):
+        section = self.section()
+        for needed in ("even when the producer reports none", "A trial counts", "beside the approved one, never in its place",
+                       "No table in that worktree?", "named sibling", "only read it", "never write `none`", "Open the consumer",
+                       "Before you close the worker"):
+            self.assertIn(needed, section)
+        lines = [l for l in fenced("text", "routing.md") if re.match(r"J\d+ downstream · ", l)]
+        checked = [l for l in lines if " · checked " in l]
+        self.assertGreaterEqual(len(checked), 2)  # one with a match, one without
+        for line in checked:
+            self.assertRegex(line, r"checked \d+ changed paths? at [0-9a-f]{7} against \S+ at [0-9a-f]{7} · (no match|\d+ match)")
+        self.assertTrue(any("→" in l and "trial" in l and "dispatched" in l for l in lines))
+        self.assertTrue(any("deferred" in l for l in lines))
+        guide = (SRC / "agent.md").read_text()
+        self.assertIn("whatever the handoff says", guide.split("### 7.14")[1].split("\n### ")[0])
+        self.assertIn("downstream", guide.split("### 7.16")[1].split("\n## ")[0])
+
+    def test_the_producer_names_every_artifact_and_the_table_it_checked(self):
+        line = next(l for l in (SRC / "skills" / "handoff" / "SKILL.md").read_text().splitlines() if l.startswith("- **Downstream:**"))
+        for needed in ("trials and drafts included", "which table you checked", "no table found"):
+            self.assertIn(needed, line)
+        self.assertIn("trials and drafts included", (SRC / "protocol" / "worker.md").read_text())
+        self.assertNotIn("downstream", (SRC / "protocol" / "blind.md").read_text().lower())
+
+
 class ResultsTest(unittest.TestCase):
     """What finished reaches the person, and is listed until the person says it is read. The guide's own command, run as written on the logs of the
     worked example (and on small ones), because that command is what a root goes by after it lost its context."""
