@@ -13,12 +13,14 @@ One file, one message, then wait.
 
 ## What the file says
 
-- **Result:** done, partly done or blocked, in one line.
+- **Result:** done, partly done or blocked, in one line. Stopping at a hold your task set is `partly done`: say what is ready and what is still held, and for which release.
 - **Commit:** your branch, the full commit to review, and the commit you started from.
 - **Changed:** each file or area, one line each.
 - **Checks run:** the command and what it printed, as you saw it. Then the checks you did not run, and why.
 - **Evidence:** each picture, log or measurement by path, with what it shows. For anything that is seen, follow the rendered-review skill; what was not rendered or not looked at is listed as visually unverified.
 - **For the person to try,** if they will try it, in four short numbered sections: **Know** (what changed, what is safe to assume), **Play/test** (where to go, what to try, what success feels like), **Decide** (each open decision with your recommendation), **Pending/excluded** (what is not in, what waits).
+- **Built on:** or "nothing from another job". Each decision and released source your work was made from, with its number or its version and commit. Name anything you made before the release, and anything now stale because the source has changed.
+- **Published for other jobs:** or "none". If another job builds on your result: the specification's path, version and commit, the evidence that shows it works, what in it is not validated, and what changed since the last version. The root releases it after review; do not tell the other worker yourself.
 - **Downstream:** or "none listed". For each thing you made or changed that the project's context index lists consumers for: the artifact, its commit, each consumer, and that consumer's status (`not started`, `done in this job` only if its paths were in your scope, or `not needed` and why). You report it. The root schedules it. Never edit a consumer outside your scope to bring it up to date.
 - **Kept apart:** what was measured, the known gaps, and what is your own judgement.
 - **Left behind:** uncommitted files and anything still running. There should be nothing running.

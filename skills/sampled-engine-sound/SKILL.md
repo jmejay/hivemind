@@ -6,7 +6,18 @@ description: Use when making or changing an engine sound that the game plays fro
 
 A sampled voice is a set of short sounds that the game repitches and blends as the revs and the pedal move. The samples may be licensed recordings or renders from a synthetic source of the project's own. The method is the same. The paperwork is not (the audio-sources skill).
 
-1. **The person's words are the specification.** Write the brief in them: what kind of car, what it must and must not do. Take tickover and redline from the game's own data, and ask for any fact that changes the beat.
+## Which engine
+
+The engine is not yours to choose. The voice describes the engine the game really has: the released version, with the revs, load and gear changes measured on it. Write its version and commit in your brief and beside every clip.
+
+- **Free now:** tools for cutting, rendering and measuring, tried on any test signal, and the list of inputs you need. For example: cylinders and firing order, tickover, redline and limiter, load at each point of the revs, gear ratios, how long a change takes and what the revs do in it, how often the game reports them.
+- **Held until the release:** the voice, the clips and their tests. Not a "likely" engine, a preset or another car's voice to be going on with.
+- **An engine already settled in the game** needs no release. Record its commit and start.
+- **A new engine version** makes what was made from the old one stale. Compare the two, replay the new recorded drive, redo what is affected, and say what you checked and kept.
+
+## The method
+
+1. **The person's words are the specification for the character.** Write the brief in them: what kind of car, what it must and must not do. Take tickover and redline from the released engine, and ask for any fact that changes the beat.
 2. **Turn each word into something measured, and say which number stands for which word.** Then change one cause at a time.
 3. **Ask what the platform allows before choosing how to deliver.** A sound worked out live may need a native library on every system the game ships on. Samples need none. The way in can decide the design.
 4. **Write down what the game tells the sound** (revs, pedal, limiter, how often), record one drive of it, and replay that same record through every candidate. A comparison on two different drives says nothing.

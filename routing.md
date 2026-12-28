@@ -4,7 +4,7 @@ The root goes through this page when a message arrives from the person, before i
 
 Section numbers such as 7.5 mean the guide, `agent.md`, beside this file. This page uses only the run log, `hc` and `git`. There is no inbox.
 
-**Contents:** 1 discussion or action · 2 the record first · 3 an existing worker first · 4 the directory · 5 model and effort for this task · 6 downstream work · 7 adopting it in a project · 8 a worked scenario
+**Contents:** 1 discussion or action · 2 the record first · 3 an existing worker first · 4 the directory · 5 model and effort for this task · 6 downstream work, and work that waits · 7 adopting it in a project · 8 a worked scenario
 
 ## 1. Discussion or action
 
@@ -170,6 +170,42 @@ Finishing one thing can leave another out of date: a new car model that the mode
 ```text
 J3 downstream · nettle model 9f8e7d6 → model viewer (catalogue, data, wheel checks): J7 dispatched
 J3 downstream · nettle model 9f8e7d6 → handbook picture: deferred, "after 0.14" (the person, 28 Dec) · P/E item 12
+```
+
+### Work that waits for other work
+
+The same link seen from the other end: a job that builds on something not yet decided or not yet proven. Finding out can run side by side. Building on a result waits until that result is agreed, made and validated. Otherwise the second job quietly chooses for the first.
+
+Before you dispatch such a job, write one line in the log, and put the same facts in its brief:
+
+```text
+J9 waits for J8 · decision: D5, which engine the Kestrel has (the person) · source: docs/engines/kestrel.md · needs: D5 answered, J8 built it and measured revs, load and gear changes on it, evidence opened by root · released by: root, here and by hc send · now: loop cutter, loudness checks, the list of inputs it needs · held: voice, clips and their tests
+```
+
+| Field | Says |
+|---|---|
+| decision | What has to be settled, its number, and who settles it |
+| source | The one document the held work must be made from. Its version and commit come with the release |
+| needs | What must be true first: the decision made, the thing built, the evidence that shows it works |
+| released by | The root, after its review (7.14), in the log and to the worker, naming the version and commit. A draft, a worker's "done" or a quiet terminal is not a release |
+| now | What the job may do today, because no answer to the decision would change it |
+| held | What it must not start |
+
+- **Hold parts, not whole jobs.** Dispatch the free part now. At the hold the worker hands off as partly done and waits. The release goes to it, or to a new dispatch from its commit if it is gone (section 3).
+- **No line, no hold.** A job that takes nothing from another is dispatched as usual. The same subject, the same role or a tidier order is no reason to wait, and a source that is already settled and in use needs no new release: name its commit in the brief.
+- **When a released source changes,** it gets a new version. In the log, mark `stale` what each consumer made from the old one, and tell live workers to stop those parts. Each consumer checks its work against what changed, redoes only what is affected, and proves it again. Until then nothing stale is reported as done.
+
+**The engine example.** The person and the root choose the Kestrel's engine from written options (D5). Only then does a `simulation-engineer` build it, check it, and publish a versioned specification with the revs, load and gear changes measured on it. The `audio-engineer` has prepared tools and its list of inputs meanwhile, and makes the voice, clips and tests from that released engine, never from one it picked.
+
+```text
+J8 released v1 · docs/engines/kestrel.md v1 at 7c6b5a4 · evidence data/engines/kestrel/drive-v1.csv opened by root · told J9
+J8 released v2 · docs/engines/kestrel.md v2 at 3e2d1c0 · changed: limiter 6800 to 6500 · J9 stale: limiter clip and its test; the rest checked, unaffected
+```
+
+**An example that is not a game.** An interface is being redesigned, and its reference page has to follow. The writer can build the page template now. The endpoint pages and their sample replies come from the released interface and what it really returns, not from the proposal. The landing page needs nothing from it, so it has no line and is not held.
+
+```text
+J4 waits for J3 · decision: D2, how results are paged (the person) · source: api/schema.yaml · needs: D2 answered, J3 built it, its contract tests pass, real replies saved · released by: root, here and by hc send · now: page template, list of questions · held: endpoint pages, sample replies
 ```
 
 ## 7. Adopting it in a project

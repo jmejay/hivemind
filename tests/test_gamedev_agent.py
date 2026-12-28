@@ -374,6 +374,70 @@ class InstallTest(Base):
                     self.assertNotIn(personal, text, path)
 
 
+class DependentWorkTest(Base):
+    """Free parts run at once; what builds on another job waits for its release. Read from the installed
+    copies, by the paths each role's own template gives, because that is all a worker sees."""
+
+    def reads(self, role: str) -> tuple[str, dict[str, str]]:
+        """A role's template, and the text of every skill it points at."""
+        text = (self.box.templates / f"{role}.md").read_text()
+        paths = re.findall(r"`(/[^`]+/skills/([a-z-]+)/SKILL\.md)`", text)
+        return text, {name: Path(path).read_text() for path, name in paths}
+
+    def holds(self, text: str, *needed: str) -> None:
+        for words in needed:
+            self.assertIn(words, text)
+
+    def test_every_worker_is_told_what_to_hold_and_what_not_to(self):
+        self.installed()
+        for role in ROLES:
+            text, skills = self.reads(role)
+            if role == "visual-reviewer":  # blind: it must not learn that anything waits for anything
+                self.assertNotIn("Build only on what has been released", text)
+                continue
+            self.holds(text, "Build only on what has been released", "do the parts marked free now",
+                       "names the version and commit", "never a draft, a guess or a choice of your own",
+                       "Work that needs nothing from another job is not held")
+            self.holds(skills["handoff"], "**Built on:**", "**Published for other jobs:**", "still held",
+                       "`partly done`")
+
+    def test_the_engine_specialist_publishes_a_version_with_what_was_measured(self):
+        self.installed()
+        text, skills = self.reads("simulation-engineer")
+        self.assertIn("numbers another job will build on", text)  # the line that makes it open the skill
+        self.holds(skills["measure-first"], "Publish a version", "the decision it carries out",
+                   "measured on the running result, not the settings you meant", "is a new version",
+                   "The root releases it")
+
+    def test_the_audio_engineer_derives_from_the_released_engine_and_prepares_meanwhile(self):
+        self.installed()
+        _text, skills = self.reads("audio-engineer")
+        self.holds(skills["sampled-engine-sound"], "## Which engine", "The engine is not yours to choose",
+                   "revs, load and gear changes", "**Free now:**", "**Held until the release:**",
+                   "the voice, the clips and their tests", "already settled in the game", "stale")
+        self.assertIn("released version", skills["measure-first"])
+
+    def test_the_root_writes_each_wait_in_the_log_with_every_field(self):
+        self.installed()
+        routing = (self.box.data / "routing.md").read_text()
+        section = routing.split("### Work that waits for other work")[1].split("\n## ")[0]
+        self.holds(section, "The person and the root", "**No line, no hold.**", "is not a release", "`stale`",
+                   "simulation-engineer", "audio-engineer", "not a game", "Hold parts, not whole jobs")
+        lines = [l for l in fenced("text", "routing.md") if " waits for " in l]
+        self.assertGreaterEqual(len(lines), 2)  # the engine, and one that is not audio
+        self.assertTrue(any("audio" not in l and "voice" not in l for l in lines))
+        for line in lines:
+            fields = [part.split(":")[0] for part in line.split(" · ")[1:]]
+            self.assertEqual(fields, ["decision", "source", "needs", "released by", "now", "held"], line)
+        released = [l for l in fenced("text", "routing.md") if re.match(r"J\d+ released v\d", l)]
+        self.assertGreaterEqual(len(released), 2)  # a first release, and a changed one that names what is stale
+        for line in released:
+            self.assertRegex(line, r" at [0-9a-f]{7} · ")
+        self.assertTrue(any("stale" in l and "changed:" in l for l in released))
+        self.assertIn("what it waits for", (self.box.data / "agent.md").read_text())
+        self.assertIn("open decision", self.box.install("snippet").stdout)
+
+
 class OtherUserTest(Base):
     zshrc = 'my-claude() { print -r -- "my-claude|$PWD|$*" >> "$HOME/launch.log" }\n'
 

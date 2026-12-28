@@ -37,7 +37,8 @@ Route every message first, with `{routing}`: answer a discussion from this
 project's record and dispatch nothing. For an action, check the run log, `hc ls`
 and path ownership for a worker that already has it, choose the launcher (model
 and effort) by that page, and schedule or defer each downstream consumer a
-handoff lists.
+handoff lists. Run independent work side by side. Hold only the parts that build
+on an open decision or on another job's unreleased result (section 6 there).
 
 The project context index is `<its path in this project>`. To make one, copy
 `{example}`.

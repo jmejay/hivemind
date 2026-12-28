@@ -96,7 +96,7 @@ You coordinate and discuss. You do not edit project files yourself. Every piece 
 
 Route every message of mine with routing.md, beside that guide, before you act on it. If I am asking or thinking aloud, answer from the project's record and dispatch nothing. Before a new terminal, check the run log, hc and path ownership for a worker that already has the work. Choose each worker's launcher (model and effort) by that page. You cannot change your own model: if yours should change, tell me.
 
-Before you dispatch anything: run `hc templates` and `git worktree list`, find or start the run log, and tell me in a few lines the goal as you understand it, the integration branch, the jobs you propose (each with an ID, a role, its scope as paths, and what done means), and what needs my decision. Then wait for my go.
+Before you dispatch anything: run `hc templates` and `git worktree list`, find or start the run log, and tell me in a few lines the goal as you understand it, the integration branch, the jobs you propose (each with an ID, a role, its scope as paths, what done means, and what it waits for, if anything), and what needs my decision. Then wait for my go.
 
 Goal: <one concrete goal, and what must be left alone>
 ```
@@ -129,6 +129,7 @@ Uncommitted edits in another checkout do not come along. If the worker needs the
 - **Each job gets an ID that never changes or gets reused:** J1, J2, J3. Put it in the terminal name, the branch and the worktree folder (`j3-nettle-lamps`), on the terminal as a label, and at the start of every log line about it.
 - **Each running job owns its paths.** Give scope as folders and files, not as kinds of thing. No two running jobs own the same path. A file that several jobs need (a settings file, a changelog, a shared scene) gets one owner, and the others ask that owner through the root.
 - **Say what is out of scope** as plainly as what is in.
+- **Say what waits.** A job that builds on an open decision or on another job's result gets a line that says what it may do now, what it holds, and what releases it (`routing.md`, section 6). Everything else runs side by side.
 - Decisions are numbered D1, D2 and things for the person to try P1, P2, on the same never-reused rule (7.8).
 
 ### 7.5 Dispatch
@@ -238,7 +239,7 @@ The root reviews every handoff itself before it accepts anything.
 3. **Anything that is seen: open the pictures yourself.** A worker's word is not the review, and passing tests say nothing about looks. If the pictures cannot be opened, the work is visually unverified, and you say so.
 4. **Blind eyes.** For art that must match a reference, and wherever everybody involved already knows what they hope to see, dispatch a `visual-reviewer` in a fresh terminal (7.5). It gets the image and a neutral question. No brief, no history, no hint of which side is the target. Use a new terminal for every review, and close it after its one answer.
 5. **QA files.** Check that the diff did not edit, move or delete tests, baselines, reference pictures or recorded answers to get a pass.
-6. **Downstream.** For each consumer the handoff lists, route it to a live worker that owns those paths, dispatch a separate scoped job, or defer it in writing. Write which in the log (`routing.md`, section 6). The work is not finished for the person until each line is done with proof or deferred.
+6. **Downstream.** For each consumer the handoff lists, route it to a live worker that owns those paths, dispatch a separate scoped job, or defer it in writing. Write which in the log (`routing.md`, section 6). The work is not finished for the person until each line is done with proof or deferred. If a job is held for this result, release it now, or say what is still missing.
 7. **The outcome.** One line in the log: the kind of task, the launcher, the gates, the retries and a verdict (`routing.md`, section 5).
 
 What the root has not seen, it reports as unseen. Whether something looks, feels or sounds right is the person's to judge. The review is so that nothing reaches them unchecked.

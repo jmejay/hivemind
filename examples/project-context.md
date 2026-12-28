@@ -36,6 +36,7 @@ List only what has really been missed before. The producer reports each line in 
 | When this changes | Consumer | What the consumer needs | Consumer's paths |
 |---|---|---|---|
 | A vehicle model or its textures, under `art/<car>/` | The model viewer | Its catalogue entry, the exported data, the wheel checks | `tools/model-viewer/` |
+| An engine's released specification, under `docs/engines/` | The engine sound | The voice, clips and tests checked against the new version, and redone where it differs | `audio/engine/` |
 | An engine sound, under `audio/engine/` | The sound test page | The page regenerated from the new clips | `tools/sound-test/` |
 | A licensed file added or removed | The licences screen | The credit line, and the test that checks it | `game/menu/licences/` |
 | A public interface (not a game) | The API reference | The page for that interface | `reference/` |
