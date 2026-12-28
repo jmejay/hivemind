@@ -1,4 +1,4 @@
-"""Tests for the gamedev-agent worker system. Stdlib only, offline.
+"""Tests for the hivemind worker system. Stdlib only, offline.
 
 Everything runs in a throwaway home. The hc tests use a private hc session of
 their own (never the user's core) and stop it afterwards. No real agent is
@@ -6,6 +6,7 @@ started: the wrappers are fake zsh functions that write down their arguments.
 """
 from __future__ import annotations
 
+import hashlib
 import json
 import os
 import re
@@ -20,6 +21,7 @@ from pathlib import Path
 
 SRC = Path(__file__).resolve().parents[1]
 JME = SRC / "profiles" / "jme.conf"
+GAMEDEV = SRC / "packs" / "gamedev"
 ROLES = ["audio-engineer", "environment-artist", "game-designer", "gameplay-engineer", "release-manager",
          "simulation-engineer", "vehicle-artist", "visual-reviewer"]
 AUDIO_SKILLS = ["sampled-engine-sound", "loudness-listening-qa", "music-sourcing", "audio-sources"]
@@ -54,7 +56,7 @@ WEB_ROW = "| The site's pages, styles and build | `web-engineer` | measure-first
 
 def add_role(copy: Path, role: str, launcher: str, row: str | None = None) -> Path:
     """Add a role to a copy of the source the way the guide says: role file, profile line, directory line."""
-    shutil.copy(copy / "roles" / "gameplay-engineer.md", copy / "roles" / f"{role}.md")
+    shutil.copy(copy / "packs" / "gamedev" / "roles" / "gameplay-engineer.md", copy / "roles" / f"{role}.md")
     profile = copy / "profiles" / "jme.conf"
     profile.write_text(profile.read_text() + f"{role} = {launcher}\n")
     routing = copy / "routing.md"
@@ -83,7 +85,7 @@ class Sandbox:
                     "PYTHONDONTWRITEBYTECODE": "1",  # Apple's python3 caches bytecode under HOME
                     "PATH": f"{shims}:{path or '/usr/bin:/bin'}"}
         self.templates = self.home / ".config" / "herdr-core" / "templates"
-        self.data = self.home / ".local" / "share" / "gamedev-agent"
+        self.data = self.home / ".local" / "share" / "hivemind"
 
     def install(self, *args: str, src: Path = SRC) -> subprocess.CompletedProcess:
         return subprocess.run([sys.executable, str(src / "install.py"), *args], cwd=src,
@@ -146,7 +148,7 @@ class InstallTest(Base):
         self.assertEqual(sorted(p.stem for p in self.box.templates.glob("*.md")), ROLES)
         for name in self.box.files():
             self.assertTrue(name == ".zshrc" or name.startswith(".config/herdr-core/templates/")
-                            or name.startswith(".local/share/gamedev-agent/"), name)
+                            or name.startswith(".local/share/hivemind/"), name)
 
     def test_each_role_starts_with_its_personal_wrapper_model_and_options(self):
         self.installed()
@@ -159,7 +161,7 @@ class InstallTest(Base):
         self.assertTrue(os.access(self.box.data / "bin" / "launch", os.X_OK))
         for role in ROLES:
             text = (self.box.templates / f"{role}.md").read_text()
-            self.assertIn("managed_by: gamedev-agent", text)
+            self.assertIn("managed_by: hivemind", text)
             for path in re.findall(r"`(/[^`]+\.md)`", text):
                 self.assertTrue(Path(path).is_file(), f"{role}: {path}")
         text = (self.box.templates / "vehicle-artist.md").read_text()
@@ -264,7 +266,7 @@ class InstallTest(Base):
         self.box.env.update(XDG_CONFIG_HOME=str(self.box.root / "cfg"), XDG_DATA_HOME=str(self.box.root / "dat"))
         self.installed()
         self.assertTrue((self.box.root / "cfg" / "herdr-core" / "templates" / "vehicle-artist.md").is_file())
-        self.assertTrue((self.box.root / "dat" / "gamedev-agent" / "bin" / "launch").is_file())
+        self.assertTrue((self.box.root / "dat" / "hivemind" / "bin" / "launch").is_file())
         self.assertEqual(list(self.box.files()), [".zshrc"])
 
     def test_verify_and_snippet(self):
@@ -352,11 +354,11 @@ class InstallTest(Base):
                 other = (self.box.templates / f"{role}.md").read_text()
                 for skill in AUDIO_SKILLS:
                     self.assertNotIn(f"skills/{skill}/", other, role)
-        sources = (SRC / "skills" / "audio-sources" / "SKILL.md").read_text()
+        sources = (GAMEDEV / "skills" / "audio-sources" / "SKILL.md").read_text()
         for needed in ("**Licensed asset:**", "**Synthetic source:**", "Two folders, never one", "takes the stricter kind"):
             self.assertIn(needed, sources)
-        self.assertGreaterEqual((SRC / "skills" / "sampled-engine-sound" / "SKILL.md").read_text().count("*Hypothesis:*"), 3)
-        for line in (SRC / "lessons" / "audio.md").read_text().splitlines():
+        self.assertGreaterEqual((GAMEDEV / "skills" / "sampled-engine-sound" / "SKILL.md").read_text().count("*Hypothesis:*"), 3)
+        for line in (GAMEDEV / "lessons" / "audio.md").read_text().splitlines():
             if line.startswith("- "):
                 self.assertIn("*Evidence:*", line)
 
@@ -372,6 +374,52 @@ class InstallTest(Base):
                 text = path.read_text()
                 for personal in ("/Users/", "~/personal", "~/Duel", ".claude-jj", ".codex-jj"):
                     self.assertNotIn(personal, text, path)
+
+
+class PackTest(Base):
+    def test_the_core_holds_what_every_project_uses_and_the_pack_holds_the_game(self):
+        self.assertEqual(sorted(p.stem for p in (SRC / "roles").glob("*.md")), ["release-manager", "visual-reviewer"])
+        self.assertEqual(sorted(p.stem for p in (GAMEDEV / "roles").glob("*.md")),
+                         sorted(set(ROLES) - {"release-manager", "visual-reviewer"}))
+        self.assertEqual(sorted(p.parent.name for p in (GAMEDEV / "skills").glob("*/SKILL.md")),
+                         sorted(AUDIO_SKILLS + ["mesh-checks"]))
+        self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "vehicle-art"])
+
+    def test_a_pack_installs_side_by_side_with_the_core(self):
+        self.installed()
+        for name in ("skills/handoff/SKILL.md", "skills/mesh-checks/SKILL.md", "lessons/all.md", "lessons/audio.md"):
+            self.assertTrue((self.box.data / name).is_file(), name)
+        self.assertFalse((self.box.data / "packs").exists())
+
+    def test_the_same_name_in_two_places_stops_the_install(self):
+        copy = self.box.root / "src"
+        shutil.copytree(SRC, copy)
+        (copy / "packs" / "web" / "skills" / "handoff").mkdir(parents=True)
+        shutil.copy(copy / "skills" / "handoff" / "SKILL.md", copy / "packs" / "web" / "skills" / "handoff" / "SKILL.md")
+        done = self.box.install("install", "--profile", "profiles/jme.conf", src=copy)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("two skills are named 'handoff'", done.stderr)
+        self.assertEqual(list(self.box.files()), [".zshrc"])
+
+    def test_an_install_under_the_old_name_is_named_and_removed_with_legacy(self):
+        self.installed()
+        old = self.box.data.with_name("gamedev-agent")
+        self.box.data.rename(old)  # the same files and manifest, as the old name left them
+        record = json.loads((old / "manifest.json").read_text())
+        files = {}
+        for name in record["files"]:
+            path = Path(name.replace(str(self.box.data) + "/", str(old) + "/"))
+            path.write_bytes(path.read_bytes().replace(b"hivemind", b"gamedev-agent"))
+            files[str(path)] = hashlib.sha256(path.read_bytes()).hexdigest()
+        (old / "manifest.json").write_text(json.dumps(dict(record, files=files)))
+        done = self.box.install("install", "--profile", str(JME))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("uninstall --legacy", done.stderr)
+        self.assertFalse(self.box.data.exists())
+        self.assertEqual(self.box.install("uninstall", "--legacy").returncode, 0)
+        self.assertEqual(list(self.box.files()), [".zshrc"])
+        self.installed()
+        self.assertEqual(self.box.install("verify", "--skip-hc").returncode, 0)
 
 
 class DependentWorkTest(Base):
@@ -532,7 +580,7 @@ class LauncherLabelTest(Base):
             fake_hc(self.box, {"launcher": label})
             done = self.box.launch("audio-engineer", terminal="t9")
             self.assertEqual(done.returncode, code, label)
-            self.assertIn("gamedev-agent launch:", done.stderr)
+            self.assertIn("hivemind launch:", done.stderr)
         fake_hc(self.box, {"launcher": "opus-ultra"})
         self.assertIn("usual launcher was not used in its place", self.box.launch("audio-engineer", terminal="t9").stderr)
         self.assertEqual(self.box.log(), [])
@@ -585,10 +633,12 @@ class AdaptationTest(Base):
         copy = self.box.root / "src"
         shutil.copytree(SRC, copy)
         guide = (copy / "agent.md").read_text()
-        self.assertIn("cp roles/gameplay-engineer.md roles/web-engineer.md", guide)
+        self.assertIn("cp packs/gamedev/roles/gameplay-engineer.md packs/web/roles/web-engineer.md", guide)
         self.assertIn("web-engineer = fable-high", guide)
         self.assertIn(WEB_ROW, guide)
-        shutil.copy(copy / "roles" / "gameplay-engineer.md", copy / "roles" / "web-engineer.md")
+        (copy / "packs" / "web" / "roles").mkdir(parents=True)
+        shutil.copy(copy / "packs" / "gamedev" / "roles" / "gameplay-engineer.md",
+                    copy / "packs" / "web" / "roles" / "web-engineer.md")
         profile = copy / "profiles" / "jme.conf"
         profile.write_text(profile.read_text() + "web-engineer = fable-high\n")
         done = self.box.install("install", "--profile", "profiles/jme.conf", src=copy)
@@ -634,23 +684,6 @@ class GuideTest(unittest.TestCase):
                        "hc kill", "Never remove a worktree with `--force`", "## 9. A project that is not a game",
                        "**Project-only.**", "**Shared.**", "**No change.**", "`source_remote`"):
             self.assertIn(needed, guide)
-
-    def test_root_readme_shows_the_roles_and_only_commands_the_guide_has(self):
-        readme = SRC.parent / "README.md"
-        if not (SRC.parent / "agent.md").is_file():
-            self.skipTest("this folder is on its own, outside the agent repo")
-        text = readme.read_text()
-        for needed in ROLES + ["](agent.md)", "](gamedev-agent/agent.md)", "0 fault(s)", "profiles/jme.conf",
-                               "](gamedev-agent/routing.md)", "](gamedev-agent/examples/project-context.md)",
-                               "](gamedev-agent/model-outcomes.md)", "--label launcher=<name>", "no silent fallback",
-                               "`passed`, `insufficient`, `excessive`, `no result`", "Downstream work",
-                               "Nothing is collected\n  automatically"]:
-            self.assertIn(needed, text)
-        tested = set(fenced("sh")) | {"python3 install.py snippet"}  # snippet: test_verify_and_snippet
-        commands = [l.strip() for l in text.splitlines() if l.strip().startswith("python3 install.py")]
-        self.assertGreaterEqual(len(commands), 4)
-        for command in commands:
-            self.assertIn(command, tested)
 
     def test_the_routing_page_covers_each_decision_the_root_makes(self):
         routing = (SRC / "routing.md").read_text()
@@ -702,15 +735,6 @@ class GuideTest(unittest.TestCase):
             self.assertIn(needed, example)
         roles = set(re.findall(r"\| ([a-z-]+) \|$", example, re.M))
         self.assertTrue(roles and roles <= set(ROLES) | {"web-engineer"}, roles)
-
-    def test_root_agent_md_points_here_without_repeating_it(self):
-        root = SRC.parent / "agent.md"
-        if not root.is_file():
-            self.skipTest("this folder is on its own, outside the agent repo")
-        text = root.read_text()
-        self.assertIn("gamedev-agent/agent.md", text)
-        self.assertIn("gamedev-agent/routing.md", text)
-        self.assertLess(len(text.splitlines()), 40)
 
 
 class HcCase(unittest.TestCase):

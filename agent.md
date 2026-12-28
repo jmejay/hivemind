@@ -1,6 +1,6 @@
-# gamedev-agent: a worker system for Herdr
+# hivemind: a worker system for Herdr
 
-One controller (the **root**) talks with the person and coordinates. The work is done by **workers**: agents in named Herdr terminals, each started from a role template, each in a git worktree of its own. This file is the guide. `routing.md` beside it is the one page the root goes through at every message: discussion or action, the project's record, the workers already live, which role, which model and effort, and what a finished job leaves for others. It was written for games, and section 9 shows it running a project that is not one.
+One controller (the **root**) talks with the person and coordinates. The work is done by **workers**: agents in named Herdr terminals, each started from a role template, each in a git worktree of its own. This file is the guide. `routing.md` beside it is the one page the root goes through at every message: discussion or action, the project's record, the workers already live, which role, which model and effort, and what a finished job leaves for others. The parts every project uses are in this folder. The parts for one kind of project are a **pack** under `packs/`. `packs/gamedev/` is the first, and section 9 shows a project that is not a game.
 
 This folder is self-contained: copy it anywhere, install from it, and it works. Nothing in it holds a personal path. Paths are worked out from `$HOME` when you install.
 
@@ -10,11 +10,11 @@ This folder is self-contained: copy it anywhere, install from it, and it works. 
 
 | Part | What it is | Where | When it is read |
 |---|---|---|---|
-| **Role** | Who a worker is: its job, its habits, and the account and model it starts with. One hc template for each. | `roles/`, installed into hc's template folder | Sent to the worker as its first message, with the task |
-| **Skill** | How to do one kind of step, the same for every role and every agent CLI. | `skills/<name>/SKILL.md` | On demand: the role lists each skill with the moment to read it |
-| **Curated experience** | Short lessons from real jobs, each with a scope and evidence. | `lessons/` | Before starting: the role lists the files in its scope |
+| **Role** | Who a worker is: its job, its habits, and the account and model it starts with. One hc template for each. | `roles/` and `packs/<pack>/roles/`, installed into hc's template folder | Sent to the worker as its first message, with the task |
+| **Skill** | How to do one kind of step, the same for every role and every agent CLI. | `skills/<name>/SKILL.md`, here or in a pack | On demand: the role lists each skill with the moment to read it |
+| **Curated experience** | Short lessons from real jobs, each with a scope and evidence. | `lessons/`, here or in a pack | Before starting: the role lists the files in its scope |
 
-The eight roles: `vehicle-artist`, `environment-artist`, `visual-reviewer` (blind: it is given a picture and one question, nothing else), `gameplay-engineer`, `simulation-engineer`, `audio-engineer`, `game-designer`, `release-manager`. The directory in `routing.md` (section 4) says which subject goes to which, and the skills each reads.
+The eight roles: two that every project uses, `release-manager` and `visual-reviewer` (blind: it is given a picture and one question, nothing else), and six from the `gamedev` pack: `vehicle-artist`, `environment-artist`, `gameplay-engineer`, `simulation-engineer`, `audio-engineer`, `game-designer`. `install` reads this folder and every pack and installs them side by side, so a role, skill or lessons file keeps one name across all of them. The directory in `routing.md` (section 4) says which subject goes to which, and the skills each reads.
 
 ## 2. What you need
 
@@ -25,7 +25,7 @@ The eight roles: `vehicle-artist`, `environment-artist`, `visual-reviewer` (blin
 
 ## 3. Quickstart from a fresh checkout
 
-1. Go to this folder: `cd <checkout>/gamedev-agent`.
+1. Go to this folder: `cd <checkout>`.
 2. Pick a launcher profile. `profiles/jme.conf` is Jamie's. Anyone else does section 4 first.
 3. See what would be written, then write it, then check it:
 
@@ -219,7 +219,7 @@ Workers end when the root's program ends, unless they were started with `--outli
 | What you see | What to do |
 |---|---|
 | `first_message` has `sent: false` | `hc read <name>`. Clear what is in the way (7.10 for a trust question), then send the task with `hc send`. Do not resend blind: it may have arrived. |
-| The terminal finished at once with a `gamedev-agent launch:` message | The launcher refused: the wrapper is missing, or the folder is forbidden. Fix the wrapper or the profile, run `install` and `verify`, and dispatch again. Do not start the agent some other way. |
+| The terminal finished at once with a `hivemind launch:` message | The launcher refused: the wrapper is missing, or the folder is forbidden. Fix the wrapper or the profile, run `install` and `verify`, and dispatch again. Do not start the agent some other way. |
 | A worker is `blocked` | Read its screen and ask the person (7.10). |
 | A worker is in `error` | Read why. Send a correction, or close it and dispatch a fresh one from its last commit. |
 | A worker is heading the wrong way | `hc interrupt <name>`, then send the correction. |
@@ -285,7 +285,7 @@ The person says: "The Nettle's rear lamps look wrong in the rain. Fix them, and 
 8. **For the person.** The root adds P1 (where to drive to see the lamps in rain, and what right looks like) and shows the comparison image. The person drives it and says yes. The root records their words and the date.
 9. **Integrate.** J3 `release-manager` gets an integration worktree and J1's commit, runs the project's full tests and builds a local candidate. Nothing is pushed or published: nobody approved that.
 10. **Close.** After each review the root closes that worker (7.16). The branches stay until the person agrees to remove them.
-11. **Lesson.** The root opens the evidence for J1's proposed lesson and classes it as shared (section 10). `manifest.json` names the source checkout. J4, a worker in a worktree of that repository, adds the entry to `lessons/vehicle-art.md` and commits. The root reviews the commit, has `install` and `verify` run from the source checkout, and writes the commit in the log.
+11. **Lesson.** The root opens the evidence for J1's proposed lesson and classes it as shared (section 10). `manifest.json` names the source checkout. J4, a worker in a worktree of that repository, adds the entry to `packs/gamedev/lessons/vehicle-art.md` and commits. The root reviews the commit, has `install` and `verify` run from the source checkout, and writes the commit in the log.
 
 ## 9. A project that is not a game
 
@@ -293,7 +293,7 @@ The pattern is the same for any project: a root that only coordinates, named ter
 
 Example: a documentation site that needs a new landing page and a faster build.
 
-1. **Add the roles you need** beside the eight. Copy the nearest one: `cp roles/gameplay-engineer.md roles/web-engineer.md`. Rewrite its description and its bullets for the new job. Keep its `protocol: worker` line, and list the skills and lessons that fit (`rendered-review`, `measure-first`, `handoff`; lessons `all`).
+1. **Add the roles you need** in a pack of their own. Copy the nearest one: `mkdir -p packs/web/roles && cp packs/gamedev/roles/gameplay-engineer.md packs/web/roles/web-engineer.md`. Rewrite its description and its bullets for the new job. Keep its `protocol: worker` line, and list the skills and lessons that fit (`rendered-review`, `measure-first`, `handoff`; lessons `all`).
 2. **Give each new role a launcher** under `[roles]` in your profile: `web-engineer = fable-high`.
 3. **Give it a line in the directory** in `routing.md` (section 4): the subject in your own words, the role, and the same skills as its header. `install` stops if the two differ.
 
@@ -331,19 +331,22 @@ An ordinary worker never edits this system's source, or any other repository, on
 
 Edit the source folder, never the installed copies, then run `install` again. If you are reading the installed copy of this guide, `manifest.json` beside it names the source folder (`source`). `verify` reports any installed file that was changed by hand, and `install` refuses to overwrite it.
 
-- **A role:** a file in `roles/` with a header (`description`, `protocol`, `skills`, `lessons`) and a short body, plus one line under `[roles]` in each profile and one line in the directory in `routing.md`.
-- **A skill:** `skills/<name>/SKILL.md` with `name` and `description` in its header. The description is the line workers see, so make it say when to read the skill. Add the name to the `skills:` line of each role that should have it, and to that role's line in the directory.
+- **A role:** a file in `roles/`, or in `packs/<pack>/roles/` when it is for one kind of project, with a header (`description`, `protocol`, `skills`, `lessons`) and a short body, plus one line under `[roles]` in each profile and one line in the directory in `routing.md`.
+- **A skill:** `skills/<name>/SKILL.md`, here or in a pack, with `name` and `description` in its header. The description is the line workers see, so make it say when to read the skill. Add the name to the `skills:` line of each role that should have it, and to that role's line in the directory.
 - **A launcher:** a `[launcher:<name>]` section in your profile. Give it to a role under `[roles]` only if it is that role's usual choice. Otherwise it is there to be asked for by label.
 - **A model outcome:** `routing.md`, section 5. Shared ones go in `model-outcomes.md`, by the same path as a shared lesson.
 - **A lesson:** section 10.
+- **A pack:** a folder under `packs/` with any of `roles/`, `skills/` and `lessons/`. Put there what only one kind of project uses, and leave here what every project uses. Every pack is installed. A name already used here or in another pack stops the install.
 - **This guide:** after a real miss, add one short rule where it would have prevented the problem. Keep project-specific decisions in the project.
-- **Tests:** `python3 tests/test_gamedev_agent.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
+- **Tests:** `python3 tests/test_hivemind.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
 
 ## 12. What install touches, and limits
 
-`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/gamedev-agent/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the example context index, the skills, the lessons, the launcher script, one small file for each launcher, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
+`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/hivemind/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the example context index, the skills, the lessons, the launcher script, one small file for each launcher, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
 
 `python3 install.py uninstall` removes exactly the files in the manifest that are unchanged since install, leaves anything you edited where it is and tells you, and removes only folders that are then empty. Add `--dry-run` to see the list first.
+
+This system was called gamedev-agent before it held more than games. An install made under that name is in `~/.local/share/gamedev-agent/`, and `install` stops and says so when it finds one. Remove it with `python3 install.py uninstall --legacy`, then install again. Do it when no worker is running, because the role templates are replaced.
 
 Limits to know:
 

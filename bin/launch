@@ -11,7 +11,7 @@
 # and it fails closed too: an unknown name, or a label that cannot be read,
 # starts nothing, and the role's usual launcher is not used in its place.
 set -u
-die() { printf 'gamedev-agent launch: %s\n' "$1" >&2; exit "${2:-78}"; }
+die() { printf 'hivemind launch: %s\n' "$1" >&2; exit "${2:-78}"; }
 
 [ $# -ge 1 ] || die "usage: launch <wrapper-function> [args...]" 64
 here=$(cd "$(dirname "$0")/.." && pwd -P) || die "cannot find my own folder" 70
@@ -28,7 +28,7 @@ if [ -n "${HC_TERMINAL_ID:-}" ]; then
     set --
     while IFS= read -r word || [ -n "$word" ]; do set -- "$@" "$word"; done < "$here/launchers/$picked"
     [ $# -ge 1 ] || die "launcher file $here/launchers/$picked is empty" 70
-    printf 'gamedev-agent launch: launcher %s, asked for by this terminal: %s\n' "$picked" "$*" >&2
+    printf 'hivemind launch: launcher %s, asked for by this terminal: %s\n' "$picked" "$*" >&2
   fi
 fi
 
@@ -47,8 +47,8 @@ fi
 command -v zsh >/dev/null 2>&1 || die "zsh not found; the wrappers are zsh functions" 127
 exec zsh -ic '
   if [[ "$(whence -w -- "$1" 2>/dev/null)" != "$1: function" ]]; then
-    print -u2 -- "gamedev-agent launch: \"$1\" is not a function in this interactive zsh. Nothing was started and no other command was tried. Define it in your zsh startup file, or fix the profile and install again."
+    print -u2 -- "hivemind launch: \"$1\" is not a function in this interactive zsh. Nothing was started and no other command was tried. Define it in your zsh startup file, or fix the profile and install again."
     exit 127
   fi
   "$@"
-' gamedev-launch "$@"
+' hivemind-launch "$@"
