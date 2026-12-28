@@ -75,6 +75,7 @@ Which role takes which subject, and the skills that role reads. `install` checks
 | What the player does and what the game does back: input, rules, game flow, menus, saves | `gameplay-engineer` | measure-first, rendered-review, handoff |
 | What the game computes: physics, handling, AI, generation, determinism, performance | `simulation-engineer` | measure-first, rendered-review, handoff |
 | What the player hears: engine and effect sounds, the mix, loudness, music and its rights | `audio-engineer` | sampled-engine-sound, loudness-listening-qa, music-sourcing, audio-sources, measure-first, handoff |
+| Playing it without the person: a scripted or recorded run, reproducing a report, checking an earlier run still plays the same | `playtester` | playtest-run, measure-first, rendered-review, handoff |
 | Rules, progression, economy, tuning proposals, briefs, a decision to be written up | `game-designer` | measure-first, handoff |
 | Builds, release notes, checklists, joining accepted work, anything up to the approval line | `release-manager` | release-check, handoff |
 

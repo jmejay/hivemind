@@ -14,7 +14,7 @@ This folder is self-contained: copy it anywhere, install from it, and it works. 
 | **Skill** | How to do one kind of step, the same for every role and every agent CLI. | `skills/<name>/SKILL.md`, here or in a pack | On demand: the role lists each skill with the moment to read it |
 | **Curated experience** | Short lessons from real jobs, each with a scope and evidence. | `lessons/`, here or in a pack | Before starting: the role lists the files in its scope |
 
-The eight roles: two that every project uses, `release-manager` and `visual-reviewer` (blind: it is given a picture and one question, nothing else), and six from the `gamedev` pack: `vehicle-artist`, `environment-artist`, `gameplay-engineer`, `simulation-engineer`, `audio-engineer`, `game-designer`. `install` reads this folder and every pack and installs them side by side, so a role, skill or lessons file keeps one name across all of them. The directory in `routing.md` (section 4) says which subject goes to which, and the skills each reads.
+The nine roles: two that every project uses, `release-manager` and `visual-reviewer` (blind: it is given a picture and one question, nothing else), and seven from the `gamedev` pack: `vehicle-artist`, `environment-artist`, `gameplay-engineer`, `simulation-engineer`, `audio-engineer`, `game-designer`, `playtester` (it plays the game by script or recorded input, so that what the person tries already runs). `install` reads this folder and every pack and installs them side by side, so a role, skill or lessons file keeps one name across all of them. The directory in `routing.md` (section 4) says which subject goes to which, and the skills each reads.
 
 ## 2. What you need
 

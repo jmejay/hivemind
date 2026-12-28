@@ -22,7 +22,7 @@ from pathlib import Path
 SRC = Path(__file__).resolve().parents[1]
 JME = SRC / "profiles" / "jme.conf"
 GAMEDEV = SRC / "packs" / "gamedev"
-ROLES = ["audio-engineer", "environment-artist", "game-designer", "gameplay-engineer", "release-manager",
+ROLES = ["audio-engineer", "environment-artist", "game-designer", "gameplay-engineer", "playtester", "release-manager",
          "simulation-engineer", "vehicle-artist", "visual-reviewer"]
 AUDIO_SKILLS = ["sampled-engine-sound", "loudness-listening-qa", "music-sourcing", "audio-sources"]
 ASTRA = "codexjj --approve-for-me --no-daemon --model gpt-6.3-astra -c model_reasoning_effort=high"
@@ -32,7 +32,7 @@ OPUS_HIGH = "claudejj --model opus --effort high --permission-mode auto"
 OPUS_MAX = "claudejj --model opus --effort max --permission-mode auto"
 EXPECTED = {
     "vehicle-artist": ASTRA, "environment-artist": ASTRA, "visual-reviewer": ASTRA,
-    "gameplay-engineer": FABLE_HIGH, "release-manager": FABLE_HIGH,
+    "gameplay-engineer": FABLE_HIGH, "release-manager": FABLE_HIGH, "playtester": FABLE_HIGH,
     "simulation-engineer": FABLE_MAX, "game-designer": FABLE_MAX, "audio-engineer": FABLE_MAX,
 }
 FAKE_ZSHRC = """\
@@ -143,7 +143,7 @@ class InstallTest(Base):
         self.assertIn("would create", done.stdout)
         self.assertEqual(self.box.files(), before)
 
-    def test_writes_eight_templates_and_stays_in_its_two_folders(self):
+    def test_writes_nine_templates_and_stays_in_its_two_folders(self):
         self.installed()
         self.assertEqual(sorted(p.stem for p in self.box.templates.glob("*.md")), ROLES)
         for name in self.box.files():
@@ -362,6 +362,21 @@ class InstallTest(Base):
             if line.startswith("- "):
                 self.assertIn("*Evidence:*", line)
 
+    def test_the_playtester_plays_and_reports_and_leaves_feel_and_fixes_to_others(self):
+        self.installed()
+        text = (self.box.templates / "playtester.md").read_text()
+        for needed in ("skills/playtest-run/SKILL.md", "skills/measure-first/SKILL.md", "skills/handoff/SKILL.md",
+                       "You do not judge feel", "You do not fix what you find", "Reproduce before you report",
+                       "Untried is not passed", "hc send <root>"):
+            self.assertIn(needed, text)
+        skill = (GAMEDEV / "skills" / "playtest-run" / "SKILL.md").read_text()
+        for needed in ("Run it twice before trusting it", "shortest steps", "Blocked means untested",
+                       "Know, Play/test, Decide, Pending/excluded", "Never write the person's answer for them"):
+            self.assertIn(needed, skill)
+        for role in ROLES:  # the playtest skill is the playtester's alone
+            if role != "playtester":
+                self.assertNotIn("skills/playtest-run/", (self.box.templates / f"{role}.md").read_text(), role)
+
     def test_a_handoff_reports_downstream_consumers_without_touching_them(self):
         handoff = (SRC / "skills" / "handoff" / "SKILL.md").read_text()
         for needed in ("**Downstream:**", "its commit, each consumer", "The root schedules it",
@@ -382,7 +397,7 @@ class PackTest(Base):
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "roles").glob("*.md")),
                          sorted(set(ROLES) - {"release-manager", "visual-reviewer"}))
         self.assertEqual(sorted(p.parent.name for p in (GAMEDEV / "skills").glob("*/SKILL.md")),
-                         sorted(AUDIO_SKILLS + ["mesh-checks"]))
+                         sorted(AUDIO_SKILLS + ["mesh-checks", "playtest-run"]))
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "vehicle-art"])
 
     def test_a_pack_installs_side_by_side_with_the_core(self):
@@ -828,7 +843,7 @@ class HcCase(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("hc") and shutil.which("zsh"), "hc and zsh are needed")
 class HcTest(HcCase):
-    def test_hc_itself_lists_the_eight_roles_with_their_commands(self):
+    def test_hc_itself_lists_the_nine_roles_with_their_commands(self):
         listed = {t["name"]: t for t in json.loads(self.hc("templates", "--json").stdout)["templates"]}
         for role, expected in EXPECTED.items():
             self.assertIn(role, listed)
