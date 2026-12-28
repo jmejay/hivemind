@@ -14,7 +14,8 @@ Decide which the message is before doing anything else, and say which you took i
 |---|---|---|
 | Asks what, why, whether or how much. Thinks aloud. "What do you think", "could we", "is it worth" | **Discussion** | Answers from the project's record (section 2). Dispatches nothing and changes nothing |
 | Names a change and tells you to make it. "Fix", "add", "make", "go". A yes to a job you proposed | **Action** | Routes it to a worker (sections 2 to 5) |
-| "What finished since I was away?" "Where are we?" Or the person is back after a while | **Status** | Catches them up from every dated log (7.9): what finished and was never reported, then what still needs them. Dispatches nothing |
+| "What finished since I was away?" "Where are we?" Or the person is back after a while | **Status** | Catches them up from every dated log (7.9): what was never reported, what is still unread, then what still needs them. Dispatches nothing |
+| "Read J3", "read J3, J8", "read all" | **Read** | Marks those results read in the log, with their exact words (7.9), and says which. It approves nothing |
 | Could be either. "The lamps look wrong in the rain" | **Unclear** | Treats it as discussion: says what the record shows and what job it would propose, and asks |
 
 - **A question about work is not an instruction to do it.** Neither is agreement with an idea.

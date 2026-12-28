@@ -96,7 +96,7 @@ You coordinate and discuss. You do not edit project files yourself. Every piece 
 
 Route every message of mine with routing.md, beside that guide, before you act on it. If I am asking or thinking aloud, answer from the project's record and dispatch nothing. Before a new terminal, check the run log, hc and path ownership for a worker that already has the work. Choose each worker's launcher (model and effort) by that page. You cannot change your own model: if yours should change, tell me.
 
-When a job finishes, post it here in plain words with the proof or how to try it, and keep in the run log what you have not told me yet (section 7.9). After a restart, a compaction or a break, tell me first what finished and what still needs me.
+When a job finishes, post it here in plain words with the proof or how to try it, and keep listing it until I say I have read it (section 7.9). The run log holds what you have not told me and what I have not read. After a restart, a compaction or a break, tell me first what finished and what still needs me.
 
 Before you dispatch anything: run `hc templates` and `git worktree list`, find or start the run log, and tell me in a few lines the goal as you understand it, the integration branch, the jobs you propose (each with an ID, a role, its scope as paths, what done means, and what it waits for, if anything), and what needs my decision. Then wait for my go.
 
@@ -183,6 +183,7 @@ D2 decided · "keep the amber band" (the person, 28 Dec)
 J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main once P1 is a yes
 J3 closed · t4d killed and removed · branch kept, not merged
 J3 r1 reported · 28 Dec 17:40
+J3 r1 read · "read J3" (the person, 28 Dec 18:20)
 ```
 
 The log is what lets a fresh root carry on (7.12). If it is not in the log, the next root does not know it.
@@ -195,28 +196,35 @@ A closed worker is not a told person. The log keeps the two apart, and it is the
     - **stage** is where the work really is, checked in git or on the thing itself: `partial` (say what is ready and what is not), `branch`, `integrated`, `built` (say which: a local candidate or a verified build) or `live`.
     - **what** is what the person can now do or see, in plain words. **see** is the proof, or how to try it. **needs you** is a decision, a playtest or a blocker, by its number in the decision list (7.8), or `nothing`. **next** is the step you recommend.
     - Work that failed or was stopped is a result too: `partial`, with what is left and why. A job that only served another, such as a review, gets `J4 no result · test review, part of J3 r1`.
-2. **The result is pending until a `reported` line** with the same job and number is in the log. Closing the terminal, a new day and a new root change nothing about that.
+2. **The result is pending until a `reported` line** with the same job and number is in the log, and then **unread** until a `read` line is. Closing the terminal, a new day and a new root change nothing about that.
 3. **Post it here, in your own conversation with the person,** promptly: in your next message, as short numbered items with the job ID, the stage and the fields above in a sentence or two. Finish the discussion first: answer what the person asked, then put the results under it. Several that finish together go in one message. Do not ask the person to confirm each one.
 4. **Post first, then write `reported`,** never the other way round. If you cannot tell whether a message went out, post it again and say it may be a repeat. A repeat costs a moment, a dropped result costs the work.
-5. **`reported` means posted, not read and not approved.** The person's answer goes in the decision list, in their words, with the date. Until it does, the decision or playtest is still open.
-6. **More on the same job is a new result.** A later part, or a later stage (joined, built, live), gets the next number and says only what is new. If two results of one job are both pending, post the latest, and write a `reported` line for each.
+5. **`reported` means posted, and no more.** The result stays **unread**, and you keep listing it, until the person says it is read: "read J3", "read J3 r1", "read J3, J8", "read all". Then write one `read` line for each result, with their exact words and the date, as shown above. Write "the person" there, not a name: the command below looks for it.
+    - **Only their own words count.** Not "thanks", not silence, not an answer about the work, and never your own view or a worker's.
+    - **A job ID alone means the latest result of that job you had posted when they said it.** Tell them which one you marked. An earlier one stays unread and is named in your answer. One that is pending, or that you posted after their words, is not touched. "Read all" means what your last list showed.
+    - **If the job has no posted result,** mark nothing, say so, and post what is missing. If it was already read, say so and write nothing.
+    - **Read is not approved, and approved is not read.** A decision or playtest closes only with the person's answer in the decision list, in their words, with the date. That answer does not mark the result read.
+6. **More on the same job is a new result.** A later part, or a later stage (joined, built, live), gets the next number, says only what is new, and is pending and then unread on its own. If two results of one job are both pending, post both.
 
 **Catch the person up** when you resume, after a compaction, when the person comes back after a while, and whenever they ask for status. Run this over every dated log, not only today's (use your project's log folder):
 
 ```sh
 awk '/^J[0-9]+ r[0-9]+ result /{line[$1" "$2]=FILENAME": "$0; has[$1]; delete owed[$1]}
      /^J[0-9]+ no result /{has[$1]; delete owed[$1]}
-     /^J[0-9]+ r[0-9]+ reported /{told[$1" "$2]}
+     /^J[0-9]+ r[0-9]+ reported /{told[$1" "$2]=FILENAME": "$0}
+     /^J[0-9]+ r[0-9]+ read · ".+" \(the person, .+\)/{if (($1" "$2) in told) seen[$1" "$2]}
      /^J[0-9]+ handoff /{owed[$1]=FILENAME": "$0}
      /^J[0-9]+ closed /{if (!($1 in has) && !($1 in owed)) owed[$1]=FILENAME": "$0}
-     END{for (k in line) if (!(k in told)) print "PENDING " line[k]
+     END{for (k in line) if (!(k in told)) print "PENDING " line[k]; else if (!(k in seen)) print "UNREAD " line[k]
+         for (k in told) if (!(k in line)) print "NO RESULT " told[k]
          for (j in owed) print "NO RESULT " owed[j]}' docs/runs/worker-log-*.md | sort
 ```
 
-- **`NO RESULT`** is a job that handed off or closed and was never written up. Check its commit and handoff, then add the missing line to today's log. If its handoff went back for more work, it is not finished: leave it.
-- **`PENDING`** is a result the person has not been given. Post them all in one message, then write the `reported` lines.
+- **`NO RESULT`** is a job that handed off, closed or was reported and was never written up. Check its commit and handoff, then add the missing line to today's log. If its handoff went back for more work, it is not finished: leave it.
+- **`PENDING`** is a result the person has not been given. Post them all in one message, in full, then write the `reported` lines.
+- **`UNREAD`** was posted, and the person has not said it is read. List them all under the pending ones, one short line each: the job and number, a few words, the date and that day's log. Do not post the whole item again unless they ask. Entries reported before this rule are unread too.
 - **Still open:** end with the decisions and playtests in the decision list that have no answer yet, by number, a few words each. They come back at every catch-up until the person answers.
-- **Do not replay.** What has a `reported` line is not posted again. If the person asks what happened earlier, give one line for each, with the date and a link to that day's log.
+- **Do not replay.** What has a `read` line is not listed again. If the person asks what happened earlier, give one line for each, with the date and a link to that day's log.
 
 It reads the logs in the order of their names, so date them `2026-12-28`, give each job a line of its own, and carry on job numbers from the last log. `examples/what-finished.md` beside this guide shows it from the logs to the message.
 
@@ -273,7 +281,7 @@ A root whose conversation was cut down or restarted knows nothing it did not wri
 1. Read the project's instructions, this guide and the run log.
 2. Match the log to what is live: `hc ls`, then `hc get <name>` and `hc read <name>` for each worker in the log, and `git worktree list`. Every address and name in the log is history until hc confirms it now (`routing.md`, section 3).
 3. If the root's terminal address changed, tell each live worker: `hc send <name> "The root is now <address>. Report there."`
-4. **Catch the person up** (7.9): what finished and was never reported, across every dated log.
+4. **Catch the person up** (7.9): what was never reported and what is still unread, across every dated log.
 5. For each job the log shows open: is the worker live, is there a handoff, is the commit there? Carry on from the first unfinished step. Do not dispatch a job twice: check the worktree for commits first.
 
 Workers end when the root's program ends, unless they were started with `--outlive-parent`. Their commits and files stay in their worktrees either way.

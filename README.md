@@ -26,8 +26,8 @@ and checks that keeps that team honest, and the loop that feeds what it learns b
 - **A question does not start work.** The root decides first whether a message is discussion or action,
   answers from the project's record when it can, and reuses a live worker before starting another.
 - **You hear what finished.** Each finished job is written in the dated run log and posted to you in plain
-  words, with the proof or how to try it. What you have not been told stays pending across restarts and days,
-  and open decisions come back until you answer.
+  words, with the proof or how to try it. It stays on the list, across restarts and days, until you say
+  "read J3". Reading is not approving: open decisions come back until you answer.
 - **Parallel work without collisions.** One worktree for each worker, scope stated as paths, and work that
   builds on another job waits until that job's result is released.
 - **Nothing goes out without your say.** Publishing, deploying, tagging and pushing stop at an approval
