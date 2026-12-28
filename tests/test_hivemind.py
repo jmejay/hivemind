@@ -23,7 +23,7 @@ SRC = Path(__file__).resolve().parents[1]
 JME = SRC / "profiles" / "jme.conf"
 GAMEDEV = SRC / "packs" / "gamedev"
 ROLES = ["audio-engineer", "environment-artist", "game-designer", "gameplay-engineer", "playtester", "release-manager",
-         "simulation-engineer", "vehicle-artist", "visual-reviewer"]
+         "simulation-engineer", "test-reviewer", "vehicle-artist", "visual-reviewer"]
 AUDIO_SKILLS = ["sampled-engine-sound", "loudness-listening-qa", "music-sourcing", "audio-sources"]
 ASTRA = "codexjj --approve-for-me --no-daemon --model gpt-6.3-astra -c model_reasoning_effort=high"
 FABLE_HIGH = "claudejj --model fable --effort high --permission-mode auto"
@@ -31,7 +31,7 @@ FABLE_MAX = "claudejj --model fable --effort max --permission-mode auto"
 OPUS_HIGH = "claudejj --model opus --effort high --permission-mode auto"
 OPUS_MAX = "claudejj --model opus --effort max --permission-mode auto"
 EXPECTED = {
-    "vehicle-artist": ASTRA, "environment-artist": ASTRA, "visual-reviewer": ASTRA,
+    "vehicle-artist": ASTRA, "environment-artist": ASTRA, "visual-reviewer": ASTRA, "test-reviewer": ASTRA,
     "gameplay-engineer": FABLE_HIGH, "release-manager": FABLE_HIGH, "playtester": FABLE_HIGH,
     "simulation-engineer": FABLE_MAX, "game-designer": FABLE_MAX, "audio-engineer": FABLE_MAX,
 }
@@ -143,7 +143,7 @@ class InstallTest(Base):
         self.assertIn("would create", done.stdout)
         self.assertEqual(self.box.files(), before)
 
-    def test_writes_nine_templates_and_stays_in_its_two_folders(self):
+    def test_writes_ten_templates_and_stays_in_its_two_folders(self):
         self.installed()
         self.assertEqual(sorted(p.stem for p in self.box.templates.glob("*.md")), ROLES)
         for name in self.box.files():
@@ -377,6 +377,21 @@ class InstallTest(Base):
             if role != "playtester":
                 self.assertNotIn("skills/playtest-run/", (self.box.templates / f"{role}.md").read_text(), role)
 
+    def test_the_test_reviewer_breaks_the_change_reports_and_keeps_nothing(self):
+        self.installed()
+        text = (self.box.templates / "test-reviewer.md").read_text()
+        for needed in ("skills/test-review/SKILL.md", "skills/handoff/SKILL.md", "Make the tests fail",
+                       "never committed", "You do not fix the tests or the code", "You do not judge the design",
+                       "hc send <root>"):
+            self.assertIn(needed, text)
+        skill = (SRC / "skills" / "test-review" / "SKILL.md").read_text()
+        for needed in ("Run the new tests on the starting commit", "Break the change on purpose",
+                       "`tests hold`", "`tests are weak`", "`could not review`", "edited, skipped, loosened or deleted"):
+            self.assertIn(needed, skill)
+        guide = (SRC / "agent.md").read_text()
+        self.assertIn("dispatch a `test-reviewer` in a worktree of its own", guide)
+        self.assertIn("a different model from the one that wrote the change", guide)
+
     def test_a_handoff_reports_downstream_consumers_without_touching_them(self):
         handoff = (SRC / "skills" / "handoff" / "SKILL.md").read_text()
         for needed in ("**Downstream:**", "its commit, each consumer", "The root schedules it",
@@ -393,9 +408,9 @@ class InstallTest(Base):
 
 class PackTest(Base):
     def test_the_core_holds_what_every_project_uses_and_the_pack_holds_the_game(self):
-        self.assertEqual(sorted(p.stem for p in (SRC / "roles").glob("*.md")), ["release-manager", "visual-reviewer"])
+        self.assertEqual(sorted(p.stem for p in (SRC / "roles").glob("*.md")), ["release-manager", "test-reviewer", "visual-reviewer"])
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "roles").glob("*.md")),
-                         sorted(set(ROLES) - {"release-manager", "visual-reviewer"}))
+                         sorted(set(ROLES) - {"release-manager", "test-reviewer", "visual-reviewer"}))
         self.assertEqual(sorted(p.parent.name for p in (GAMEDEV / "skills").glob("*/SKILL.md")),
                          sorted(AUDIO_SKILLS + ["mesh-checks", "playtest-run"]))
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "vehicle-art"])
@@ -843,7 +858,7 @@ class HcCase(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("hc") and shutil.which("zsh"), "hc and zsh are needed")
 class HcTest(HcCase):
-    def test_hc_itself_lists_the_nine_roles_with_their_commands(self):
+    def test_hc_itself_lists_the_ten_roles_with_their_commands(self):
         listed = {t["name"]: t for t in json.loads(self.hc("templates", "--json").stdout)["templates"]}
         for role, expected in EXPECTED.items():
             self.assertIn(role, listed)
