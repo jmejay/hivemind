@@ -1,12 +1,46 @@
 # hivemind
 
-A worker system for Herdr: one **root** agent talks with you and coordinates, and
-**workers** do the work. Each worker is an agent in a named Herdr terminal, started from a role template,
-in a git worktree of its own. Workers report straight to the root, hand off with evidence and wait. The
-root reviews, and closes them. Nothing is pushed or published without your say.
+Run a project with a team of AI agents that gets better at the job each time it does one.
 
-The full guide is [`agent.md`](agent.md). The page the root goes through at every message is
-[`routing.md`](routing.md).
+One **root** agent talks with you and coordinates. **Workers** do the work: each is an agent in its own
+named terminal and its own git worktree, with one role and one job. hivemind is the set of roles, rules
+and checks that keeps that team honest, and the loop that feeds what it learns back in.
+
+## Why use it
+
+- **Workers learn, and the lessons stick.** Every handoff ends with proposed lessons, each with evidence
+  you can open. The root reviews them. The ones that hold beyond the project are committed here and
+  installed again, so the next worker in that role reads them before it starts. A mistake made once is a
+  rule the whole team has from then on.
+- **It learns which model is enough.** Each job's outcome is logged as `passed`, `insufficient`,
+  `excessive` or `no result`. The root picks the simplest model and effort that the evidence says will do,
+  job by job, instead of running everything on the most expensive one.
+- **Nothing is "done" on a worker's word.** A handoff carries evidence: pictures, measurements, the commit.
+  The root opens it. Visual work can also go to a blind reviewer, who sees only the picture and one
+  neutral question and has no history to be polite about.
+- **A question does not start work.** The root decides first whether a message is discussion or action,
+  answers from the project's record when it can, and reuses a live worker before starting another.
+- **Parallel work without collisions.** One worktree for each worker, scope stated as paths, and work that
+  builds on another job waits until that job's result is released.
+- **Nothing goes out without your say.** Publishing, deploying, tagging and pushing stop at an approval
+  line. The launcher fails closed: in a forbidden folder or without your account wrapper, nothing starts,
+  and it never falls back to another account.
+- **Made for more than one kind of project.** What every project uses is the core. What one kind of
+  project uses is a pack: `packs/gamedev/` today, a website or data pack when you write one.
+- **Safe to install and remove.** The installer records every file it writes, never overwrites one it did
+  not write, and uninstalls exactly what it put there.
+
+It is built on Herdr and its `hc` command, which gives each worker its terminal. The full guide is
+[`agent.md`](agent.md). The page the root goes through at every message is [`routing.md`](routing.md).
+
+## How the loop runs
+
+    you ──► root ──► worker (role + skills + lessons, own worktree)
+             ▲           │
+             │           ▼
+             └── handoff: evidence + proposed lessons
+                          │
+           root reviews ──┴──► shared lesson committed here ──► install ──► next worker reads it
 
 ## What is here
 
