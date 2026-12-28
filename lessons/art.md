@@ -1,0 +1,5 @@
+# Lessons for art and anything seen
+
+- **Compare with the approved reference, never with the old version.** A remodel whose pictures compared it only with the old car failed every check unnoticed: wrong stance, a grey door, the wrong bumper, a roof rack where the spoiler should be. *Evidence:* banger-rally, December 2026, `docs/car-remodel-workflow.md` (the first Nettle remodel, branch `nettle-remodel`).
+- **Review close surfaces from a moving angle.** Faces that share or nearly share a plane flicker only as the view moves across them at a low angle, so a still from one side passes work that fails in play. Orbit or drive past, near and far, before signing off. *Evidence:* **not yet located.** Named by the root (t7p) in the brief for this system, 28 December 2026; no written record found in the project.
+- **Do not paint from a lit picture.** Projecting a studio-lit concept sheet onto a model bakes its highlights in, and its views do not cover every side. Paint flat, evenly lit views inside outlines rendered from the model. *Evidence:* banger-rally, December 2026, `docs/car-remodel-workflow.md` ("Paint the views").

@@ -1,0 +1,24 @@
+---
+name: handoff
+description: Use when you are about to report finished, partly finished or blocked work to the root.
+---
+# Handoff
+
+One file, one message, then wait.
+
+1. **Commit.** `git status --short` is empty, or every leftover file is listed below with the reason it is left.
+2. **Write the handoff** where the project's rules say handoffs go. If they say nothing, write `handoff-<your branch>.md` at the top of your folder, leave it uncommitted and name it in your message, so the root decides where it is kept.
+3. **Send it:** `hc send <root> "handoff: <done | partly done | blocked>. <branch> at <full commit>. Details: <absolute path>"`.
+4. **Wait.** Do not close your terminal or start anything else.
+
+## What the file says
+
+- **Result:** done, partly done or blocked, in one line.
+- **Commit:** your branch, the full commit to review, and the commit you started from.
+- **Changed:** each file or area, one line each.
+- **Checks run:** the command and what it printed, as you saw it. Then the checks you did not run, and why.
+- **Evidence:** each picture, log or measurement by path, with what it shows. For anything that is seen, follow the rendered-review skill; what was not rendered or not looked at is listed as visually unverified.
+- **For the person to try,** if they will try it, in four short numbered sections: **Know** (what changed, what is safe to assume), **Play/test** (where to go, what to try, what success feels like), **Decide** (each open decision with your recommendation), **Pending/excluded** (what is not in, what waits).
+- **Kept apart:** what was measured, the known gaps, and what is your own judgement.
+- **Left behind:** uncommitted files and anything still running. There should be nothing running.
+- **Proposed lessons:** or "none". One line each: the rule, the scope it belongs to (`all`, `art`, `vehicle-art`, `engineering`, `release` or a new one), and the evidence (commit, picture or log path). Do not edit the lesson files yourself: the root reviews a proposal before it is kept.

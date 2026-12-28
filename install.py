@@ -1,0 +1,373 @@
+#!/usr/bin/env python3
+"""Install, check or remove the gamedev-agent worker system for Herdr (hc).
+
+    install.py install --profile profiles/<you>.conf [--dry-run]
+    install.py verify [--skip-hc]
+    install.py snippet
+    install.py uninstall [--dry-run]
+
+It writes only the role templates in hc's template folder and one folder of its
+own, records every file in a manifest, and refuses to overwrite or delete a
+file it did not write or that has changed since. Stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import configparser
+import hashlib
+import json
+import os
+import shlex
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+SRC = Path(__file__).resolve().parent
+MARK = "managed_by: gamedev-agent"
+PASS_THROUGH = ("ready", "submit", "stop", "paste_gap_ms")
+SNIPPET = """## Workers
+
+This project uses the gamedev-agent worker system. Before dispatching or closing
+a worker, read `{guide}` and follow it.
+This file's own rules win wherever the two differ.
+
+At each handoff, class every lesson a worker proposes as project-only (it goes
+into this project's documents), shared (section 10 of that guide: a worker
+changes the system's source, then install again and verify) or no change, and
+write the outcome in the run log. Workers never edit another repository on
+their own."""
+
+
+class Problem(Exception):
+    """Something the user has to fix. Printed without a traceback."""
+
+
+def targets(env: dict) -> tuple[Path, Path]:
+    """(hc template folder, our own folder), from HOME and the XDG variables."""
+    if not env.get("HOME"):
+        raise Problem("HOME is not set, so there is no safe place to install to")
+    home = Path(env["HOME"])
+    config = Path(env.get("XDG_CONFIG_HOME") or home / ".config")
+    data = Path(env.get("XDG_DATA_HOME") or home / ".local" / "share")
+    return config / "herdr-core" / "templates", data / "gamedev-agent"
+
+
+def split_header(text: str, where: str) -> tuple[dict, str]:
+    """hc's own format: '---', 'key: value' lines, '---', then the body."""
+    lines = text.splitlines()
+    if not lines or lines[0].strip() != "---" or "---" not in [l.strip() for l in lines[1:]]:
+        raise Problem(f"{where}: no '---' header")
+    end = 1 + [l.strip() for l in lines[1:]].index("---")
+    header = {}
+    for line in lines[1:end]:
+        key, sep, value = line.partition(":")
+        if sep:
+            header[key.strip()] = value.strip()
+    return header, "\n".join(lines[end + 1:]).strip() + "\n"
+
+
+def names(value: str) -> list[str]:
+    return [n.strip() for n in value.split(",") if n.strip()]
+
+
+def load_profile(path: Path, home: Path) -> dict:
+    if not path.is_file():
+        raise Problem(f"profile not found: {path}")
+    conf = configparser.ConfigParser(interpolation=None)
+    conf.read_string(path.read_text(), source=str(path))
+    if not conf.has_section("roles"):
+        raise Problem(f"{path}: no [roles] section")
+    launchers = {}
+    for section in conf.sections():
+        if not section.startswith("launcher:"):
+            continue
+        item = conf[section]
+        wrapper = item.get("wrapper", "").strip()
+        if not wrapper or not wrapper.replace("-", "").replace("_", "").isalnum():
+            raise Problem(f"{path}: [{section}] needs wrapper = <zsh function name>")
+        try:
+            args = shlex.split(item.get("args", ""))
+        except ValueError as err:
+            raise Problem(f"{path}: [{section}] args: {err}")
+        extra = {k: item[k].strip() for k in PASS_THROUGH if k in item}
+        launchers[section[len("launcher:"):]] = {"wrapper": wrapper, "args": args, "extra": extra}
+    forbid = []
+    for entry in conf.get("settings", "forbid_cwd", fallback="").split(":"):
+        entry = entry.strip()
+        if entry:
+            if entry == "~" or entry.startswith("~/"):
+                entry = str(home) + entry[1:]
+            if not os.path.isabs(entry):
+                raise Problem(f"{path}: forbid_cwd entry is not an absolute path: {entry}")
+            forbid.append(os.path.realpath(entry))
+    roles = {role: launcher.strip() for role, launcher in conf["roles"].items()}
+    for role, launcher in roles.items():
+        if launcher not in launchers:
+            raise Problem(f"{path}: role {role} names launcher '{launcher}', which is not defined")
+    return {"launchers": launchers, "roles": roles, "forbid": forbid}
+
+
+def render_role(source: Path, profile: dict, data: Path) -> str:
+    role = source.stem
+    header, body = split_header(source.read_text(), str(source))
+    if role not in profile["roles"]:
+        raise Problem(f"the profile gives no launcher for role '{role}'; add it under [roles]")
+    launcher = profile["launchers"][profile["roles"][role]]
+    command = shlex.join([str(data / "bin" / "launch"), launcher["wrapper"]] + launcher["args"])
+    out = ["---", f"description: {header.get('description', '')}", f"command: {command}", MARK]
+    out += [f"{key}: {value}" for key, value in launcher["extra"].items()]
+    out += ["---", body]
+    protocol = SRC / "protocol" / (header.get("protocol", "worker") + ".md")
+    if not protocol.is_file():
+        raise Problem(f"{source}: unknown protocol '{header.get('protocol')}'")
+    out.append(protocol.read_text().strip() + "\n")
+    skills = names(header.get("skills", ""))
+    if skills:
+        out.append("## Skills: read one when its line fits what you are doing\n")
+        for skill in skills:
+            skill_file = SRC / "skills" / skill / "SKILL.md"
+            if not skill_file.is_file():
+                raise Problem(f"{source}: unknown skill '{skill}'")
+            about = split_header(skill_file.read_text(), str(skill_file))[0].get("description", "")
+            out.append(f"- `{data / 'skills' / skill / 'SKILL.md'}`: {about}")
+        out.append("")
+    lessons = names(header.get("lessons", ""))
+    if lessons:
+        out.append("## Lessons: read these before you start\n")
+        out.append("Rules of thumb from earlier jobs. The project's own rules win. "
+                   "Propose new ones in your handoff; do not edit these files.\n")
+        for lesson in lessons:
+            if not (SRC / "lessons" / f"{lesson}.md").is_file():
+                raise Problem(f"{source}: unknown lessons file '{lesson}'")
+            out.append(f"- `{data / 'lessons' / (lesson + '.md')}`")
+        out.append("")
+    return "\n".join(out)
+
+
+def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
+    """Every file an install writes: path -> (content, mode)."""
+    templates, data = targets(env)
+    profile = load_profile(profile_path, Path(env["HOME"]))
+    sources = sorted((SRC / "roles").glob("*.md"))
+    known = {s.stem for s in sources}
+    for role in profile["roles"]:
+        if role not in known:
+            raise Problem(f"the profile names role '{role}', but there is no roles/{role}.md")
+    plan = {}
+    for source in sources:
+        plan[templates / source.name] = (render_role(source, profile, data).encode(), 0o644)
+    plan[data / "bin" / "launch"] = ((SRC / "bin" / "launch").read_bytes(), 0o755)
+    for kept in [SRC / "agent.md"] + sorted((SRC / "skills").glob("*/SKILL.md")) + sorted((SRC / "lessons").glob("*.md")):
+        plan[data / kept.relative_to(SRC)] = (kept.read_bytes(), 0o644)
+    plan[data / "profile.conf"] = (profile_path.read_bytes(), 0o644)
+    if profile["forbid"]:
+        plan[data / "forbid-cwd"] = (("\n".join(profile["forbid"]) + "\n").encode(), 0o644)
+    return plan
+
+
+def digest(content: bytes) -> str:
+    return hashlib.sha256(content).hexdigest()
+
+
+def read_manifest(data: Path) -> dict:
+    path = data / "manifest.json"
+    if not path.is_file():
+        return {"files": {}, "created_dirs": []}
+    try:
+        manifest = json.loads(path.read_text())
+        manifest["files"], manifest["created_dirs"]
+    except (ValueError, KeyError, TypeError):
+        raise Problem(f"{path} is unreadable, so nothing was touched. Restore it or remove the install by hand")
+    return manifest
+
+
+def state(path: Path, manifest: dict) -> str:
+    """absent, ours (as we wrote it) or foreign (not ours, or changed since)."""
+    if not path.exists() and not path.is_symlink():
+        return "absent"
+    if path.is_symlink() or not path.is_file():
+        return "foreign"
+    return "ours" if manifest["files"].get(str(path)) == digest(path.read_bytes()) else "foreign"
+
+
+def source_git(*args: str) -> str | None:
+    """A fact about the checkout this folder is in, or None if it is not in one."""
+    try:
+        done = subprocess.run(["git", "-C", str(SRC), *args], capture_output=True, text=True, timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() if done.returncode == 0 and done.stdout.strip() else None
+
+
+def install(args, env: dict) -> int:
+    templates, data = targets(env)
+    plan = build(Path(args.profile).resolve(), env)
+    manifest = read_manifest(data)
+    actions, conflicts = [], []
+    for path, (content, _mode) in plan.items():
+        now = state(path, manifest)
+        if now == "absent":
+            actions.append(("create", path))
+        elif path.is_file() and not path.is_symlink() and digest(path.read_bytes()) == digest(content):
+            actions.append(("same", path))
+        elif now == "ours":
+            actions.append(("update", path))
+        else:
+            conflicts.append(path)
+    if conflicts:
+        for path in conflicts:
+            print(f"conflict: {path} exists and was not written by gamedev-agent, or has changed since", file=sys.stderr)
+        raise Problem("nothing was written. Move those files aside, or rename the role, and run install again")
+    stale = [Path(p) for p in manifest["files"] if Path(p) not in plan]
+    for path in stale:
+        actions.append(("remove" if state(path, manifest) == "ours" else "leave", path))
+    for verb, path in actions:
+        if verb != "same":
+            print(f"{'would ' if args.dry_run else ''}{verb}: {path}")
+    if args.dry_run:
+        print("dry run: nothing was written")
+        return 0
+    created = set(manifest["created_dirs"])
+    for folder in (templates.parent, templates):
+        if not folder.exists():
+            created.add(str(folder))
+    for path, (content, mode) in plan.items():
+        path.parent.mkdir(parents=True, exist_ok=True)
+        temp = path.with_name(path.name + ".gamedev-agent-tmp")
+        temp.write_bytes(content)
+        temp.chmod(mode)
+        os.replace(temp, path)
+    for verb, path in actions:
+        if verb == "remove":
+            path.unlink()
+    record = {
+        "version": 1,
+        "source": str(SRC),
+        "source_commit": source_git("rev-parse", "HEAD"),
+        "source_remote": source_git("remote", "get-url", "origin"),
+        "profile": str(Path(args.profile).resolve()),
+        "created_dirs": sorted(created),
+        "files": {str(path): digest(content) for path, (content, _mode) in plan.items()},
+    }
+    (data / "manifest.json").write_text(json.dumps(record, indent=2) + "\n")
+    changed = sum(1 for verb, _ in actions if verb != "same")
+    print(f"installed {len(plan)} files ({changed} changed): templates in {templates}, the rest in {data}")
+    print(f"next: {Path(__file__).name} verify")
+    return 0
+
+
+def uninstall(args, env: dict) -> int:
+    templates, data = targets(env)
+    manifest = read_manifest(data)
+    if not manifest["files"]:
+        print("nothing is installed")
+        return 0
+    kept = 0
+    for name in manifest["files"]:
+        path = Path(name)
+        now = state(path, manifest)
+        if now == "absent":
+            continue
+        if now == "foreign":
+            kept += 1
+            print(f"left in place (changed since install): {path}")
+            continue
+        print(f"{'would remove' if args.dry_run else 'removed'}: {path}")
+        if not args.dry_run:
+            path.unlink()
+    if args.dry_run:
+        print("dry run: nothing was removed")
+        return 0
+    (data / "manifest.json").unlink()
+    ours = sorted((p for p in data.rglob("*") if p.is_dir()), reverse=True) + [data]
+    for folder in ours + [Path(p) for p in sorted(manifest["created_dirs"], reverse=True)]:
+        try:
+            folder.rmdir()  # only ever removes an empty folder
+        except OSError:
+            pass
+    print("uninstalled" + (f"; {kept} changed file(s) left in place" if kept else ""))
+    return 0
+
+
+def wrapper_is_function(wrapper: str, env: dict) -> bool:
+    if not shutil.which("zsh", path=env.get("PATH")):
+        raise Problem("zsh not found; the wrappers are zsh functions")
+    done = subprocess.run(["zsh", "-ic", 'whence -w -- "$1"', "gamedev-verify", wrapper],
+                          capture_output=True, text=True, env=env, timeout=60,
+                          stdin=subprocess.DEVNULL)
+    return f"{wrapper}: function" in done.stdout.splitlines()
+
+
+def verify(args, env: dict) -> int:
+    templates, data = targets(env)
+    manifest = read_manifest(data)
+    if not manifest["files"]:
+        raise Problem(f"not installed: no manifest in {data}")
+    faults = []
+    for name in manifest["files"]:
+        now = state(Path(name), manifest)
+        if now != "ours":
+            faults.append(f"{'missing' if now == 'absent' else 'changed since install'}: {name}")
+    profile = load_profile(data / "profile.conf", Path(env["HOME"]))
+    for wrapper in sorted({l["wrapper"] for l in profile["launchers"].values()}):
+        if wrapper_is_function(wrapper, env):
+            print(f"ok: {wrapper} is a function in interactive zsh")
+        else:
+            faults.append(f"{wrapper} is not a function in interactive zsh: roles using it will refuse to start")
+    roles = sorted(Path(p).stem for p in manifest["files"] if Path(p).parent == templates)
+    if args.skip_hc:
+        print("skipped: hc templates")
+    elif not shutil.which("hc", path=env.get("PATH")):
+        faults.append("hc not found on PATH")
+    else:
+        done = subprocess.run(["hc", "templates", "--json"], capture_output=True, text=True,
+                              env=env, timeout=60, stdin=subprocess.DEVNULL)
+        try:
+            listed = {t["name"]: t for t in json.loads(done.stdout)["templates"]}
+        except (ValueError, KeyError, TypeError):
+            listed = None
+            faults.append(f"hc templates failed: {(done.stderr or done.stdout).strip()[:200]}")
+        for role in roles if listed is not None else []:
+            if role not in listed:
+                faults.append(f"hc does not list template {role}")
+            elif str(data / "bin" / "launch") not in listed[role].get("command", ""):
+                faults.append(f"hc lists {role}, but with another command")
+            else:
+                print(f"ok: hc lists {role}")
+    for fault in faults:
+        print(f"FAULT: {fault}", file=sys.stderr)
+    print(f"{len(manifest['files'])} files, {len(roles)} roles, {len(faults)} fault(s)")
+    return 1 if faults else 0
+
+
+def snippet(args, env: dict) -> int:
+    data = targets(env)[1]
+    if not (data / "agent.md").is_file():
+        raise Problem(f"not installed: {data / 'agent.md'} is missing")
+    print(SNIPPET.format(guide=data / "agent.md"))
+    return 0
+
+
+def main(argv: list[str] | None = None, env: dict | None = None) -> int:
+    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    sub = parser.add_subparsers(dest="action", required=True)
+    one = sub.add_parser("install", help="write the templates and their resources")
+    one.add_argument("--profile", required=True, help="launcher profile to install with (no default)")
+    one.add_argument("--dry-run", action="store_true", help="say what would change; write nothing")
+    two = sub.add_parser("verify", help="check the installed files, the wrappers and hc's own listing")
+    two.add_argument("--skip-hc", action="store_true", help="do not ask hc for its template list")
+    sub.add_parser("snippet", help="print the lines to add to a project's AGENTS.md or CLAUDE.md")
+    four = sub.add_parser("uninstall", help="remove exactly what install wrote")
+    four.add_argument("--dry-run", action="store_true", help="say what would be removed; remove nothing")
+    args = parser.parse_args(argv)
+    try:
+        return {"install": install, "verify": verify, "snippet": snippet,
+                "uninstall": uninstall}[args.action](args, dict(os.environ if env is None else env))
+    except Problem as problem:
+        print(f"gamedev-agent: {problem}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
