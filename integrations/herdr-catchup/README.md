@@ -1,0 +1,120 @@
+# Catch Up: what finished, in a Herdr panel
+
+A panel for the Herdr window that lists what your project's workers finished and you have not read yet, with
+an **I read it** button for each result. It shows what the catch-up command in the guide prints
+([`agent.md`](../../agent.md), section 7.9), from the same dated run logs. There is no second list.
+
+![The panel as it opens, and with results marked, being saved and refused](tests/pictures/pass-2-list.jpg)
+
+*Drawn from what Herdr's own engine built, on a made-up project. It is not a screenshot of Herdr.*
+
+- **Unread** was posted to you, and you have not said you read it. Only these have a button.
+- **Pending** is finished, but the root has not posted it to you yet.
+- **No result written** is a job that ended without a result line. Ask the root about it.
+
+Each result shows the job and revision, the stage, what you can now do or see, the proof, what it needs from
+you and the next step. Each part shows the first 50 and counts them all. The rest of the unread ones come up as
+you mark these read. Opening, refreshing, scrolling or changing project never marks anything.
+
+## What a press does
+
+It adds one line to the end of the newest dated log, and nothing else:
+
+    J15 r1 read · "I read it" (the person, 28 Dec 23:50 via Herdr panel)
+
+- It counts for that job and that revision. Later ones stay unread.
+- **It approves nothing.** Decisions and things to try stay open until you answer the root.
+- The result stays where it is, marked "✓ Read", until the pointer leaves the panel. A double click can't hit
+  the next one.
+- There is no undo. If you pressed by mistake, take the line out of the log and the result is unread again.
+
+When anything is uncertain, nothing is marked and the panel says why. That is the case when:
+
+- the result's line has changed since it was drawn, or is in the log twice with different words
+- it is not clear which log comes last: one has no date in its name, or a date after today
+- the project keeps logs in two places
+- the newest log is a link, is not plain text, may not be changed, or stays locked for 3 seconds
+- the line is not in the log afterwards, because an editor saved an older copy over it
+
+## Install
+
+Needs Herdr's app (made with 0.1.20), `git` and Python 3.9 or later as `python3`. The repository's
+`install.py` does not install this. From the top of the repository, check a copy first, because the check
+adds files to the folder it looks at:
+
+```sh
+home=$(mktemp -d) && mkdir "$home/mods" && cp -R integrations/herdr-catchup/mods/hm-catchup "$home/mods/"
+HERDR_APP_HOME="$home" herdr-app check "$home/mods/hm-catchup"
+```
+
+It must end with `check passed`. Then copy the mod into place:
+
+```sh
+cp -R integrations/herdr-catchup/mods/hm-catchup ~/.config/herdr-app/mods/
+```
+
+Nothing shows yet. "Catch Up: open" in the command palette opens it over the window. Copy it again to update
+it: Herdr reloads it by itself.
+
+### Keep it in the window
+
+Add this block to a column of your own layout in `~/.config/herdr-app/layouts/`. Herdr replaces its own
+layouts at every start, so make a copy first if you use one of those ("Duplicate layout" in the palette).
+
+```json
+{ "id": "hm-catchup", "type": "block", "size": { "weight": 1 }, "content": { "mod": "hm-catchup" } }
+```
+
+- **Sharing a column with another panel:** it needs nothing from the others and never changes their size or
+  the layout. With `weight` 1 it takes the height they leave, so a panel above that folds to a 32 px bar gives
+  it the rest. Its own header is 32 px high.
+- **Width:** made for about 400 px. It still works at 280, where a long project name is cut short (point at it
+  to see the whole folder).
+- **Order:** copy the mod before you add the block. To take it out, remove the block before the folder.
+
+## Which project it shows
+
+The first of these that applies:
+
+1. The folder named in the layout: `"content": { "mod": "hm-catchup", "props": { "project": "~/games/nettle" } }`.
+   Give the whole path, or one that starts with `~`.
+2. The folder you chose in the panel. Press the project's name to choose one, or to follow the terminal again.
+3. The project of the terminal you are in. In a worktree that is the main checkout, because the worktree's own
+   copy of a log goes out of date. If that project has no log, it is the project of the terminal that started
+   this one, so a worker in another repository still leads to its root's log.
+
+Logs are looked for in the project's folder and in its `docs/runs`. The panel only reads logs on this computer.
+
+## By keyboard
+
+A click never takes the keyboard from your terminal. To use the keys instead, choose "Catch Up: use the
+keyboard" in the palette, or give `hm-catchup.focus` a key in `keys.json`. The arrows and Tab move, Enter
+presses, and Escape goes back to the terminal.
+
+## What it runs, reads and writes
+
+- **Runs** `python3` with [`catchup.py`](mods/hm-catchup/catchup.py), which runs `git worktree list`. Both are
+  started directly, without a shell, and no text from a log is ever part of a command.
+- **Reads** the `worker-log-*.md` files. Their text is drawn as plain text. A character that would not show, or
+  would turn the text around, is replaced by a visible mark, and a very long part is cut short and says so.
+- **Writes** the one line above, and the folder you chose, in Herdr's own storage. It uses no network.
+
+It keeps up by watching the log's folder. Where Herdr can't watch it, the panel looks every 30 seconds.
+
+**For the root:** a line that ends in `via Herdr panel` is the person's own press. Treat it like "read J15 r1",
+and never write one yourself. Add to the log with `>>`. If you write the whole file again at the same moment
+as a press, the press can be lost: the panel then shows that result as unread again.
+
+## Tests
+
+None of them opens a window or touches an installed Herdr. Every log they write to is made for the test.
+
+```sh
+python3 integrations/herdr-catchup/tests/test_catchup.py         # the lines, against the guide's own command
+node --test integrations/herdr-catchup/tests/panel.test.mjs      # pressing the buttons, in a stand-in for Herdr's engine
+node --test integrations/herdr-catchup/tests/herdr.test.mjs      # the same drawing in Herdr's own engine (needs herdr-app)
+node integrations/herdr-catchup/tests/picture.mjs /tmp/catchup   # pictures like the one above (needs a Mac and herdr-app)
+```
+
+Compare a real project by hand: copy its logs somewhere, then run the guide's command and
+`python3 integrations/herdr-catchup/mods/hm-catchup/catchup.py list --project <the copy>`. `list` only reads.
