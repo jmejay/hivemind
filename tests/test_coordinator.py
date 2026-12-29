@@ -56,6 +56,17 @@ class InstalledTest(Base):
         for role in ROLES:  # and nobody else is told that they could be one
             self.assertNotIn("skills/coordinate/", (self.box.templates / f"{role}.md").read_text(), role)
 
+    def test_verify_says_so_when_hc_does_not_answer_what_the_launcher_asks(self):
+        self.installed()  # the launcher starts nothing without that answer, so it should be found out here and not at the first job
+        fake = self.box.root / "old-hc"
+        fake.mkdir()
+        (fake / "hc").write_text('#!/bin/sh\n[ "$1" = templates ] && echo \'{"templates": []}\' && exit 0\necho "unknown command" >&2\nexit 2\n')
+        (fake / "hc").chmod(0o755)
+        self.box.env["PATH"] = f"{fake}:{self.box.env['PATH']}"
+        done = self.box.install("verify")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("FAULT: bin/launch would start nothing: hc did not say which terminals there are", done.stderr)
+
     def test_a_profile_from_before_the_role_stops_the_install_and_leaves_the_old_one_working(self):
         self.installed()
         before = self.box.files()
@@ -177,6 +188,14 @@ class CoordinatorCase(HcCase):
         """Long enough for hc to have typed it: a note or a message reaches a stand-in within a second."""
         time.sleep(2.5)
         self.assertFalse(check(), what)
+
+
+class VerifyTest(CoordinatorCase):
+    def test_verify_asks_the_real_hc_what_the_launcher_asks(self):
+        done = self.box.install("verify")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("ok: hc answers bin/launch", done.stdout)
+        self.assertIn("ok: hc lists coordinator", done.stdout)
 
 
 class OneCoordinatorTest(CoordinatorCase):
@@ -464,6 +483,26 @@ class TwoWritersTest(CoordinatorCase):
         self.assertEqual(self.log_of(project).read_text(), before)  # not the good line beside it either
         self.assertEqual(self.tool(root, "log", "J3 r1 reported · 29 Dec 17:40", cwd=project).returncode, 0)
         self.assertEqual(self.log_of(project).read_text(), before + "J3 r1 reported · 29 Dec 17:40\n")
+
+    def test_work_that_waits_for_the_persons_answer_is_not_released_without_it(self):
+        project, root, coordinator = self.coordinated("holds")
+        waits = "{} waits for {} · decision: {} · source: docs/a.md · needs: it is built · released by: root, here and by hc send · now: tools · held: the rest"
+        self.assertEqual(self.tool(coordinator, "log", "D5 asked · Kestrel · which engine? I would take the flat six · from: J8",
+                                   waits.format("J9", "J8", "D5, which engine the Kestrel has (the person)"), waits.format("J4", "J3", "none")).returncode, 0)
+        before, release = self.log_of(project).read_text(), "J8 released v1 · docs/a.md v1 at 7c6b5a4 · evidence opened by root · told J9"
+        for line in (release, "J9 released · they said as much in passing"):
+            done = self.tool(coordinator, "log", line)
+            self.assertEqual(done.returncode, 1, line)
+            self.assertIn("J9 waits for D5", done.stderr)
+        self.assertEqual(self.log_of(project).read_text(), before)
+        self.assertEqual(self.tool(coordinator, "log", "J3 released v1 · docs/a.md v1 at 1a2b3c4 · told J4",  # nothing there is the person's
+                                   waits.format("J10", "J8", "none"), release.replace("J9", "J10")).returncode, 0)
+        self.tool(root, "log", "D5 decided · the flat six, I think", cwd=project)
+        self.assertEqual(self.tool(coordinator, "log", release).returncode, 1)  # the root's view is not the person's answer
+        self.tool(root, "log", 'D5 decided · "the flat six" (the person, 29 Dec 18:00)', cwd=project)
+        self.assertEqual(self.tool(coordinator, "log", release).returncode, 0)
+        self.assertEqual(self.tool(coordinator, "log", "D5 asked · Kestrel · the flat six does not fit. The four? · from: J8").returncode, 0)
+        self.assertEqual(self.tool(coordinator, "log", release.replace("v1", "v2")).returncode, 1)  # it is open again
 
     def test_lines_go_to_todays_log_beside_the_earlier_ones(self):
         project = self.project("days")

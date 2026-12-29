@@ -478,6 +478,12 @@ def verify(args, env: dict) -> int:
                 faults.append(f"hc lists {role}, but with another command")
             else:
                 print(f"ok: hc lists {role}")
+        asked = subprocess.run(["python3", "-I", "-B", str(data / "bin" / "coordinator"), "status", "--project", str(data)],
+                               capture_output=True, text=True, env=env, timeout=60, stdin=subprocess.DEVNULL)
+        if asked.returncode:
+            faults.append(f"bin/launch would start nothing: {asked.stderr.strip().removeprefix('hivemind coordinator: ')[:200]}")
+        else:
+            print("ok: hc answers bin/launch, which asks it who starts a worker")
     for fault in faults:
         print(f"FAULT: {fault}", file=sys.stderr)
     print(f"{len(manifest['files'])} files, {len(roles)} roles, {len(faults)} fault(s)")

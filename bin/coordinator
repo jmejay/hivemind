@@ -432,16 +432,38 @@ def append(folder: Path, lines: list[str]) -> None:
         log.write((("" if whole else "\n") + "".join(f"{line}\n" for line in lines)).encode())
 
 
+def logged(folder: Path) -> list[str]:
+    """Every line of every dated log, the oldest first."""
+    return [line for path in sorted(folder.glob("worker-log-*.md")) for line in path.read_text().splitlines()]
+
+
+def overridden(line: str, log: list[str]) -> str | None:
+    """The hold that a `released` line would break: work that waits for a decision, with no answer in the person's words since it was asked."""
+    release = re.match(r"(J\d+) released\b", line)
+    if not release:
+        return None
+    waits, answered, told = {}, set(), re.findall(r"J\d+", line.partition(" told ")[2])
+    for text in log:
+        if hold := re.match(r"(J\d+) waits for (\w+).*? · decision: (.*?)(?: · |$)", text):
+            waits[hold[1], hold[2]] = re.findall(r"D\d+", hold[3])
+        elif words := re.match(r'(D\d+) (?:(asked) |decided · ".+" \(the person, .+\))', text):
+            (answered.discard if words[2] else answered.add)(words[1])
+    return next((f"{job} waits for {decision}" for (job, source), decisions in waits.items() for decision in decisions
+                 if decision not in answered and release[1] in (job, source) and (not told or job in told)), None)
+
+
 def write_log(args: argparse.Namespace) -> int:
     everything = terminals()
-    writer = protocol(everything.get(ME))
+    writer, folder = protocol(everything.get(ME)), log_folder(this_project(args, everything), everything)
     if writer in ("worker", "blind"):
         raise Refused("a worker writes nothing in the run log: say it in your handoff")
     lines = [line.strip() for text in args.line for line in text.splitlines() if line.strip()]
-    for line in lines:
-        if writer == "coordinator" and ROOTS_OWN.match(line):
+    for number, line in enumerate(lines if writer == "coordinator" else []):
+        if ROOTS_OWN.match(line):
             raise Refused(f"only the root writes \"{line[:60]}\": it says what the person was shown or what they said. Nothing was written")
-    append(log_folder(this_project(args, everything), everything), lines)
+        if hold := overridden(line, logged(folder) + lines[:number]):
+            raise Refused(f"{hold}, and the log has no answer to that in the person's words, written by the root. Nothing was written")
+    append(folder, lines)
     return 0
 
 
@@ -490,8 +512,7 @@ def to_root(args: argparse.Namespace) -> int:
         if not re.fullmatch(rf"{ITEM}(?: {ITEM})*", said):
             raise Refused("say which lines of the log: J3 r1 (a result), J3 (its blocker) or D5 (a decision)")
         keys = list(dict.fromkeys(re.findall(ITEM, said)))
-        log = [line for path in sorted(folder.glob("worker-log-*.md")) for line in path.read_text().splitlines()]
-        text = "\n".join([f"From the run log in {folder}, for you or the person to settle:", *(question(key, log) for key in keys),
+        text = "\n".join([f"From the run log in {folder}, for you or the person to settle:", *(question(key, logged(folder)) for key in keys),
                           f"Once it is settled, write the answer in the log and tell me: hc send {me['name']} \"…\""])
     if why := send(label(me, "root"), text):
         raise Refused(f"not delivered: {why}. Nothing was written in the log. Try again at your next check")
