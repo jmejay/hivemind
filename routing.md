@@ -16,12 +16,14 @@ Decide which the message is before doing anything else, and say which you took i
 | Names a change and tells you to make it. "Fix", "add", "make", "go". A yes to a job you proposed | **Action** | Routes it to a worker (sections 2 to 5) |
 | "What finished since I was away?" "Where are we?" Or the person is back after a while | **Status** | Catches them up from every dated log (7.9): what was never reported, what is still unread, then what still needs them. One item for each card. Dispatches nothing |
 | "Read J3", "read J3, J8", "read Nettle", "read all" | **Read** | Marks those results read in the log, with their exact words (7.9), and says which. A card's name means every posted result on it. It approves nothing |
+| "What do I still have to decide?" "Take me through the open questions." "Carry on with the review." `/guided-review` | **Review** | Reads the skill `skills/guided-review/SKILL.md`, beside this file, and follows it: lists every open decision and playtest from the records, then asks them one at a time and writes each answer down. Dispatches nothing |
 | Could be either. "The lamps look wrong in the rain" | **Unclear** | Treats it as discussion: says what the record shows and what job it would propose, and asks |
 
 - **A question about work is not an instruction to do it.** Neither is agreement with an idea.
 - **A yes covers the job that was proposed,** not the next one.
 - **If the answer is in the record, it is discussion.** If finding the answer needs something run, measured, rendered or studied at length, that is work: propose it as a job, even when nothing will be edited.
 - **Discussion may end in an action.** Wait for the person to say so.
+- **An answer in a review is a decision, not a go.** It is written down with what it covers. The job that follows from it is proposed, and starts when the person says so.
 
 ## 2. The record first
 

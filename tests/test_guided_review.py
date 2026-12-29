@@ -719,7 +719,19 @@ class ExampleTest(unittest.TestCase):
 
 
 class DiscoveryTest(Base):
-    """What the skill points at is there after an install, and both agents take its header."""
+    """A root finds the skill from the person's own words, and who links it has a command for it."""
+
+    def test_the_routing_page_sends_the_persons_words_to_the_installed_skill(self):
+        self.installed()
+        table = (self.box.data / "routing.md").read_text().split("## 1. ")[1].split("\n## ")[0]
+        rows = [line for line in table.splitlines() if line.startswith("| ") and "guided-review" in line]
+        self.assertEqual(len(rows), 1)
+        words, kind, does = rows[0].strip("| ").split(" | ")
+        self.assertGreaterEqual(words.count('"'), 6)  # three ways to say it, at the least
+        self.assertEqual(kind, "**Review**")
+        self.assertIn("one at a time", does)
+        self.assertIn("Dispatches nothing", does)
+        self.assertTrue((self.box.data / re.search(r"`(skills/\S+)`", does)[1]).is_file())
 
     def test_everything_the_skill_points_at_is_there_after_an_install(self):
         self.installed()
@@ -745,6 +757,46 @@ class DiscoveryTest(Base):
         self.assertTrue(description.startswith("Use when "))
         self.assertLess(len(description), 500)
         self.assertNotRegex(description, r": | #|[<>]")  # any of these would need quotes, or is not allowed
+
+    def link(self) -> None:
+        commands = re.search(r"/guided-review`.*?\n\n((?:    [^\n]*\n)+)", (SRC / "README.md").read_text(), re.S)[1]
+        done = subprocess.run(["sh", "-c", commands], env=self.box.env, cwd=self.box.root, capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+
+    def test_the_links_in_the_readme_add_the_command_and_leave_the_persons_own_skills_alone(self):
+        self.installed()
+        mine = self.box.home / ".claude" / "skills" / "review" / "SKILL.md"
+        mine.parent.mkdir(parents=True)
+        mine.write_text("my own review")
+        (self.box.home / ".codex").mkdir()
+        for _ in range(2):  # said twice, it changes nothing
+            self.link()
+        for agent, names in ((".claude", ["guided-review", "review"]), (".codex", ["guided-review"])):
+            skills = self.box.home / agent / "skills"
+            self.assertEqual(sorted(p.name for p in skills.iterdir()), names)
+            self.assertEqual((skills / "guided-review" / "SKILL.md").read_bytes(), (SKILL / "SKILL.md").read_bytes())
+        self.assertEqual(sorted(p.name for p in (self.box.data / "skills" / "guided-review").iterdir()), ["SKILL.md", "outstanding.py"])
+        self.assertEqual(mine.read_text(), "my own review")
+        self.assertIn("0 fault(s)", self.box.install("verify", "--skip-hc").stdout)
+
+    def test_the_links_lead_to_the_skill_where_the_installer_really_put_it(self):
+        self.box.env.update(XDG_DATA_HOME=str(self.box.root / "dat"))
+        self.installed()
+        (self.box.home / ".claude").mkdir()
+        self.link()
+        link = self.box.home / ".claude" / "skills" / "guided-review"
+        self.assertEqual(os.path.realpath(link), os.path.realpath(self.box.root / "dat" / "hivemind" / "skills" / "guided-review"))
+        self.assertTrue((link / "SKILL.md").is_file())
+
+    def test_the_links_never_replace_a_skill_of_that_name_and_make_no_folder_for_an_agent_that_is_not_there(self):
+        self.installed()
+        mine = self.box.home / ".claude" / "skills" / "guided-review" / "SKILL.md"
+        mine.parent.mkdir(parents=True)
+        mine.write_text("my own")
+        self.link()
+        self.assertEqual([p.name for p in mine.parent.iterdir()], ["SKILL.md"])
+        self.assertEqual(mine.read_text(), "my own")
+        self.assertFalse((self.box.home / ".codex").exists())
 
 
 class RefusalTest(OutstandingCase):
