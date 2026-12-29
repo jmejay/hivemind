@@ -167,6 +167,10 @@ class LogWordsTest(ResultsCase):
              "J4 waits for J3 · decision: D5, how wide (the person) · source: art/ · needs: J3 built it · released by: root · now: before · held: after",
              "J3 released v1 · art/nettle/ at 9f8e7d6 · told J4", "J3 r1 sent to root · t1 · 29 Dec 17:50",
              'lesson shared · vehicle-art "Match the lens" · J3 · deferred: for the root']
+    review = ['D5 deferred · "after the weekend" (the person, 29 Dec 10:20) · back: 2027-01-04', 'P1 skipped · "not now" (the person, 29 Dec 10:21)',
+              "D5 open · J4 has handed off", 'D5 decided · "12" (the person, 29 Dec 10:22) · covers: the band · not: the release',
+              'D5 reopened · "go back to D5" (the person, 29 Dec 10:23)', "D5 also · from: J4", "D9 same as D5", "P1 waits · J4", 'P1 tried · "it is fine" (the person, 29 Dec 10:24)',
+              "Not asked · it is in 0.13 · from: J4 handoff 2", "Guided review · stopped 29 Dec 10:40 · decided D5 · skipped P1 · next: P1"]
 
     def test_the_coordinators_own_lines_change_nothing_for_whoever_reads_the_log(self):
         mod = SRC / "integrations" / "herdr-catchup" / "mods" / "hm-catchup"
@@ -183,8 +187,8 @@ class LogWordsTest(ResultsCase):
         self.assertEqual(self.keys(), ["NO RESULT J4", "UNREAD J3 r1"])
         (self.runs / "worker-log-2026-12-29.md").unlink()
         for line in self.plain:  # all of them, at every place
-            self.log("2026-12-29", line, *self.extra)
-        self.assertEqual(seen(), before)
+            self.log("2026-12-29", line, *self.extra, *self.review)
+        self.assertEqual(seen(), before)  # a result is answered by its own decision line: a question put off is still on its card
 
     def test_a_guided_review_finds_in_them_what_is_really_asked_and_nothing_else(self):
         def asked(*extra: str) -> list[str]:
