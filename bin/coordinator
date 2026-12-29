@@ -33,6 +33,7 @@ import re
 import subprocess
 import sys
 import time
+import unicodedata
 from datetime import date, datetime
 from pathlib import Path
 
@@ -40,6 +41,7 @@ SCRIPT = Path(__file__).resolve()
 INSTALLED = SCRIPT.parents[1]
 ME = os.environ.get("HC_TERMINAL_ID", "")
 PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+HERDRS = {"herdr.seen", "herdr.space", "herdr.tab", "herdr.pinned"}  # what Herdr writes on a terminal that it shows: numbers and ids, no names
 CARRY_ON = ("Nothing new is authorised with this message. Read the run log and look what is live, and carry on from the "
             "first unfinished step of what the log says was authorised.")
 # What the person was shown, and what they said: to a decision (D), and about something they were to try (P)
@@ -205,7 +207,7 @@ def check_worker(me: dict, parent: dict | None, project: str | None, everything:
                 and served(other, everything) == served(me, everything)):
             raise Refused(f"{job} already has a {me['template']}: {called(other)}. {advice}")
     if protocol(me) == "blind":
-        check_blind(me, project)
+        check_blind(me, project, everything)
 
 
 def above(terminal: dict, everything: dict[str, dict]) -> list[dict]:
@@ -221,10 +223,56 @@ def began(terminal: dict) -> tuple:
     return terminal["created_ms"], len(terminal["address"]), terminal["address"]
 
 
-def check_blind(me: dict, project: str | None) -> None:
+def words_of(text: str) -> list[str]:
+    plain = "".join(c for c in unicodedata.normalize("NFKD", text.casefold()) if not unicodedata.combining(c))
+    return re.findall(r"[^\W_]+", plain)
+
+
+def named_in(where: str, name: str) -> str | None:
+    """The word by which `where` could tell somebody this name. A short word counts by itself, a longer one also inside another, and a
+    job's number or a single character not at all: the reviewer has the number, and `7` is what Herdr calls a tab without a name."""
+    said = words_of(where)
+    words = [word for word in words_of(name) if len(word) > 1 and not re.fullmatch(r"j\d+", word)]
+    whole = "".join(words)
+    return next((word for word in words if word in said or len(word) > 3 and any(word in other for other in said)), None) or next(
+        (word for word in said if len(word) > 3 and any(word in other for other in words)), None) or (
+        whole if len(whole) > 3 and whole in "".join(said) else None)
+
+
+def names_of(job: str, log: list[str], blind: str) -> list[str]:
+    """What the run log calls a job: its subject, and the worker that made what the blind one looks at. Nothing without a subject."""
+    subjects, workers = [], []
+    for line in log:
+        if said := re.match(rf"{job} subject · ([^·]+)", line) or re.match(rf"{job} r\d+ result · .*\bsubject: ([^·]+)", line):
+            subjects.append(said[1].strip())
+        elif (said := re.match(rf"{job} dispatched · ([^·(]+)(?:\([^)]*\) *)?(?:· *([^·]+))?", line)) and (said[2] or "").strip() != blind:
+            workers.append(said[1].strip())
+    return list(dict.fromkeys(subjects + workers)) if subjects else []
+
+
+def telling_where(me: dict, where: str, everything: dict[str, dict]) -> str | None:
+    """Why this text could tell a blind reviewer what it is looking at, or None. What nobody can be sure of is a reason too."""
+    parent, job = everything.get(me["parent"] or "") or me, label(me, "job")
+    project = served(me, everything) or parent["cwd"]
+    where = where.replace(parent["name"] or "\0", " ")  # hc tells it that name anyway, and it says nothing
+    if word := next(filter(None, (named_in(where, os.path.basename(folder)) for folder in (project, parent["cwd"]))), None):
+        return f"it names the project: \"{word}\""
+    names = names_of(job, logged(log_folder(project, everything)), me["template"])
+    if not names:
+        return f"the run log gives {job} no subject, so nobody can tell whether it names that. Write it first: {job} subject · <its card>"
+    if word := next(filter(None, (named_in(where, name) for name in names)), None):
+        return f"it names {job} or its subject: \"{word}\""
+    return None
+
+
+def check_blind(me: dict, project: str | None, everything: dict[str, dict]) -> None:
     folder = me["cwd"]
-    if telling := sorted(set(me["labels"]) - {"job", "launcher"}):
+    if telling := sorted(set(me["labels"]) - {"job", "launcher", "where"}):
         raise Refused(f"a blind reviewer gets no label but job and launcher, because it can read its own labels: {', '.join(telling)}")
+    # Herdr writes the space and the tab in `where`, now or in a moment, and for a worker without a tab of its own that is its parent's
+    where = label(me, "where") or label(everything[me["parent"]], "where")
+    if where and (why := telling_where(me, where, everything)):
+        raise Refused(f"a blind reviewer can read its own labels, and Herdr's label where is \"{where}\": {why}")
     if project:
         raise Refused(f"a blind reviewer gets a folder outside every project, and {folder} is in {project}")
     names = sorted(n for n in os.listdir(folder) if n != ".DS_Store")
@@ -232,6 +280,73 @@ def check_blind(me: dict, project: str | None) -> None:
         raise Refused(f"a blind reviewer's folder holds nothing but its pictures, and {folder} has {', '.join(telling[:3])} in it")
     if not names:
         raise Refused(f"there is no picture in {folder}: put a copy there before the reviewer starts")
+    # A label can also come later. A session of its own: it must outlast the reviewer by the moment it takes to say why that one ended
+    subprocess.Popen([sys.executable, "-I", "-B", str(SCRIPT), "guard", me["address"]], start_new_session=True,
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def alive_still(terminal: dict) -> bool:
+    """Asked of the system and not of hc, because any question to hc starts it again when it was stopped."""
+    try:
+        os.kill(terminal["pid"], 0)
+        return True
+    except (OSError, TypeError):
+        return False
+
+
+def labels_of(address: str):
+    """A terminal's labels, now and after each change, until it ends or hc does."""
+    with subprocess.Popen(["hc", "events", "--json", "--terminal", address], stdout=subprocess.PIPE, stderr=subprocess.DEVNULL,
+                          stdin=subprocess.DEVNULL, text=True) as events:
+        try:
+            for line in events.stdout:
+                said = json.loads(line)
+                event = said.get("params") or {}
+                if event.get("type") == "finished":
+                    return
+                now = event.get("data") if event.get("type") == "labels" else next((t for t in said.get("terminals", []) if t["address"] == address), None)
+                if now:
+                    yield now["labels"]
+        finally:
+            events.kill()
+
+
+def telling_late(me: dict, everything: dict[str, dict]) -> str | None:
+    """What a label told it, if one ever does."""
+    while alive_still(me):  # again if hc was only started anew
+        for labels in labels_of(me["address"]):
+            if others := sorted(set(labels) - {"job", "launcher", "where"} - HERDRS):
+                return f"it got the label {', '.join(others)}"
+            if labels.get("where") and (why := telling_where(me, labels["where"], everything)):
+                return f"Herdr's label where became \"{labels['where']}\", and {why}"
+        time.sleep(1)
+    return None
+
+
+def guard(args: argparse.Namespace) -> int:
+    """Hears of every change to a blind reviewer's labels, for as long as it lives. With one that tells it something, it is ended."""
+    os.environ.pop("HC_TERMINAL_ID", None)  # what this sends does not come from the reviewer
+    for _ in range(10):
+        try:
+            everything = terminals()
+            break
+        except Refused:  # hc was busy
+            time.sleep(1)
+    else:
+        return run("hc", "kill", args.terminal).returncode  # nobody would see what it is told. The coordinator hears that it ended
+    me = everything.get(args.terminal)
+    if not me:
+        return 0
+    try:
+        why = telling_late(me, everything)
+    except Exception as doubt:  # whatever it was, nobody watches any more
+        why = f"its labels could not be watched ({doubt})"
+    if why:
+        run("hc", "kill", args.terminal)
+        text = f"{named(me)} is not blind, and was ended: {why}. Do not use what it said. Put that right and start a fresh one."
+        while send(me["parent"], text) and alive_still(everything[me["parent"]]):  # it is asking the person something: again in a moment
+            time.sleep(2)
+    return 0
 
 
 # --- start: one coordinator, or the one there is
@@ -654,6 +769,7 @@ def main(argv: list[str]) -> int:
     one.add_argument("what", nargs="+", help="J3 r2, one or more, and then the person's own words, in quotes")
     one.add_argument("--replaced", nargs="+", default=[], metavar="RESULT", help="the older results that these replaced")
     verb("check", check, "asked by bin/launch", project=False).add_argument("terminal")
+    verb("guard", guard, "started by `check`, for as long as a blind reviewer lives", project=False).add_argument("terminal")
     verb("watch", watch, "started by `start`, for workers whose parent is gone")
     args = parser.parse_args(argv)
     try:

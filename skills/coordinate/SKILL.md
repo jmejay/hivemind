@@ -42,7 +42,7 @@ description: Use when you are a project's coordinator, at the start, after every
 4. **Read what `run` printed.** `first_message` with `sent: false` means that the task did not arrive (7.10). A terminal that finished at once was refused: `hc read` it for the reason.
 5. **Log it:** the `dispatched` line, `J3 subject · Nettle`, and a `waits for` line for whatever is held (`routing.md`, section 6).
 
-A blind reviewer's command has the picture and the question and nothing else (the blind-review skill, and 7.5).
+A blind reviewer's command has the picture and the question and nothing else (the blind-review skill, and 7.5). Log its job's `subject` before you start it: the launcher checks that Herdr's label `where` names neither the project nor that subject (7.17). If you hear that one "is not blind, and was ended", do not use what it said.
 
 ## When something arrives
 

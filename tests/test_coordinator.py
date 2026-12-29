@@ -9,6 +9,7 @@ from __future__ import annotations
 import fcntl
 import functools
 import hashlib
+import importlib.machinery
 import importlib.util
 import json
 import os
@@ -119,6 +120,14 @@ class PagesTest(Base):
         for reader in ("## 1. ", "## 6. ", "## 7. ", "### 7.1 ", "### 7.5 ", "### 7.6 ", "### 7.12 ", "### 7.13 ", "### 7.16 ", "## 8. ", "## 12. "):
             self.assertIn("7.17", self.part(reader), reader)
         self.assertIn("tests/test_coordinator.py", self.part("## 11. "))
+
+    def test_the_pages_say_which_labels_a_blind_reviewer_gets_and_what_where_may_say(self):
+        self.installed()
+        for text in (self.part("### 7.17 "), (self.box.templates / "coordinator.md").read_text(), self.part("## Dispatch", "skills/coordinate/SKILL.md")):
+            for needed in ("`where`", "names neither the project nor"):
+                self.assertIn(needed, text)
+        for needed in ("`job` and `launcher`", "its parent's", "`J9 subject · Nettle`", "ends it", "refused"):
+            self.assertIn(needed, self.part("### 7.17 "))
 
     def test_the_root_is_told_from_its_first_message_on(self):
         self.installed()
@@ -583,6 +592,10 @@ class BlindTest(CoordinatorCase):
         (folder / "picture-1.png").write_bytes(PNG)
         return folder
 
+    def say(self, project: Path, *lines: str) -> None:
+        with self.log_of(project).open("a") as log:
+            log.write("".join(line + "\n" for line in lines))
+
     def test_two_fresh_reviewers_get_the_role_and_the_question_and_no_word_of_the_project(self):
         project, _root, coordinator = self.coordinated("secret-marlin")
         body = (self.box.templates / "visual-reviewer.md").read_text().split("\n---\n", 1)[1]
@@ -618,6 +631,78 @@ class BlindTest(CoordinatorCase):
         labelled = self.clean("look-labelled")
         self.refused(self.dispatch(coordinator, "j9-label", "visual-reviewer", labelled, "--label", "subject=Marlin", job="J9",
                                    task=self.question.format(labelled)), "it can read its own labels", "subject")
+
+
+    def test_where_herdr_shows_it_is_accepted_when_it_names_nothing_and_refused_when_it_names_something(self):
+        project, _root, coordinator = self.coordinated("coral-marlin")
+        chief = self.got(coordinator)["name"]
+        neutral = f"root / {chief}"
+
+        def looks(name: str, where: str | None, *options: str) -> dict:
+            folder = self.clean(name)
+            return self.dispatch(coordinator, f"j9-{name}", "visual-reviewer", folder, *(["--label", f"where={where}"] if where else []), *options,
+                                 job="J9", task=self.question.format(folder))
+        self.refused(looks("unnamed", neutral), "gives J9 no subject", "J9 subject · ")  # nobody could tell
+        self.say(project, "J9 subject · Nettle", "J8 subject · Thistle")
+        self.assertEqual(looks("neutral", neutral)["labels"], {"job": "J9", "where": neutral})
+        self.assertEqual(looks("number", "root / 7")["state"], "live")
+        self.refused(looks("the-project", "root / Marlin 2"), "names the project", '"marlin"')
+        self.refused(looks("the-subject", "nettles / 1"), "names J9 or its subject", '"nettle"')
+        self.refused(looks("another-label", neutral, "--label", "subject=x"), "it can read its own labels: subject")
+        # not there yet: hc shows a terminal without a tab of its own where whoever started it is
+        self.assertEqual(self.by(coordinator, "label", coordinator, "where=root / nettle lamps").returncode, 0)
+        self.refused(looks("not-yet", None), "names J9 or its subject", '"nettle"')
+        self.assertEqual(self.by(coordinator, "label", coordinator, f"where={neutral}").returncode, 0)
+        self.assertEqual(looks("not-yet-neutral", None)["state"], "live")
+
+    def test_a_label_that_comes_late_and_names_something_ends_the_reviewer_and_the_coordinator_hears_why(self):
+        project, _root, coordinator = self.coordinated("late-marlin")
+        self.say(project, "J9 subject · Nettle")
+        readers = [self.look(coordinator, f"j9-{name}", self.clean(name))["address"] for name in ("late-1", "late-2", "late-3")]
+        for reader in readers:
+            self.until(lambda: self.inbox(reader), "the question")
+            self.assertEqual(self.by(coordinator, "label", reader, f"where=root / {self.got(coordinator)['name']}", "herdr.seen=1", "herdr.tab=tb19").returncode, 0)
+        self.never(lambda: any(self.got(reader)["state"] != "live" for reader in readers), "one was stopped for a label that says nothing")
+        for reader, label, needed in ((readers[0], "where=root / the Nettle", '"nettle"'), (readers[1], "subject=x", "subject")):
+            self.assertEqual(self.by(coordinator, "label", reader, label).returncode, 0)
+            self.until(lambda: self.got(reader)["state"] == "finished", "it was stopped")
+            self.until(lambda: any("not blind" in text for text in self.inbox(coordinator)), "the coordinator hears of it")
+            said = next(text for text in self.inbox(coordinator) if "not blind" in text and reader in text)
+            self.assertIn(needed, said)
+            (self.box.home / f"got-{coordinator}.jsonl").unlink()
+        self.assertEqual(self.got(readers[2])["state"], "live")
+
+    def test_nothing_stays_behind_when_the_reviewer_or_hc_itself_has_ended(self):
+        def guards(address: str) -> str:
+            return subprocess.run(["pgrep", "-f", f"^[^ ]+ -I -B {re.escape(self.script)} guard {address}$"], capture_output=True, text=True).stdout
+        _project, _root, coordinator = self.coordinated("tidy")
+        first, second = (self.look(coordinator, f"j9-{name}", self.clean(name))["address"] for name in ("tidy-1", "tidy-2"))
+        self.assertTrue(guards(first) and guards(second))
+        self.hc("kill", first)
+        self.until(lambda: not guards(first), "its guard ended with it")
+        self.assertTrue(guards(second))
+        self.hc("server", "stop")
+        self.until(lambda: not guards(second), "its guard ended with hc")
+        sockets = list(Path(self.run_dir).rglob("*.sock"))
+        time.sleep(2)
+        self.assertFalse([s for s in sockets if subprocess.run(["lsof", "-t", str(s)], capture_output=True, text=True).stdout], "hc was started again")
+
+    def test_what_counts_as_a_name(self):
+        loader = importlib.machinery.SourceFileLoader("coordinator_helper", str(SRC / "bin" / "coordinator"))
+        helper = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        self.addCleanup(setattr, sys, "dont_write_bytecode", sys.dont_write_bytecode)
+        sys.dont_write_bytecode = True
+        loader.exec_module(helper)
+        for where, name, word in (("root / marlin", "secret-marlin", "marlin"), ("Secret Marlin / 2", "secretmarlin", "secret"), ("root / secretmarlin", "Secret Marlin", "secret"),
+                                  ("sea / marl", "marlin", "marl"), ("root / CITROËN", "citroen", "citroen"), ("root / myapp", "my-app", "myapp"), ("the bee / 1", "Bee", "bee"),
+                                  ("root / thistle", "j3-thistle-145", "thistle"), ("root / 145", "j3-thistle-145", "145"),
+                                  ("root / 7", "Stage 7", None), ("root / j3", "j3-nettle-lamps", None), ("root / beech", "Bee", None), ("root / 1", "secret-marlin", None)):
+            self.assertEqual(helper.named_in(where, name), word, (where, name))
+        log = ["J3 dispatched · j3-nettle-lamps (t4d) · vehicle-artist · /path/x", "J3 dispatched · j3-look-1 (t5) · visual-reviewer · /path/y", "J3 subject · Nettle",
+               "J3 r1 result · stage: branch · what: x · subject: Rear lamps · tell: ready", "J33 subject · Thistle", "J4 subject · Gorse",
+               "J5 dispatched · j5-menu (t6) · ui-ux-designer · /path/z"]
+        self.assertEqual(helper.names_of("J3", log, "visual-reviewer"), ["Nettle", "Rear lamps", "j3-nettle-lamps"])
+        self.assertEqual(helper.names_of("J5", log, "visual-reviewer"), [])
 
 
 RESULT = ("{key} result · stage: branch (j3-lamps at 9f8e7d6, not merged) · what: the lamps match the sheet · see: docs/compare.png · "
