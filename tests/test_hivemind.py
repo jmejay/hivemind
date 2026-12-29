@@ -801,7 +801,8 @@ class PictureGateTest(Base):
 
     def test_the_other_skills_say_the_same(self):
         match = self.skill("reference-match")
-        for needed in ("a question to the root before any modelling", "No tolerance excuses", "the person's yes"):
+        for needed in ("a question to the root before any modelling", "No tolerance excuses", "the person's yes",
+                       "approved last governs", "take the middle and note it", "More than that is a question"):
             self.assertIn(needed, match)
         for name in ("reference-match", "blind-review"):
             self.assertNotIn("a decision already written down", self.skill(name), name)

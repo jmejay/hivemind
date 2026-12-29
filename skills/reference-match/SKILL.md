@@ -6,6 +6,9 @@ description: Use when a model, scene or screen has to look like an approved refe
 
 **The approved picture wins.** Nothing leaves it without the person's yes. An instruction in a brief, or an older model, that disagrees with it is a question to the root before any modelling or other work.
 
+- **What the person approved last governs.** A shape they passed later outranks the drawing it came from, and is not pulled back to it. *Banger Rally, `b7d25694`:* the Mantis's rear lamps keep the lean of the later shape.
+- **Where two views of the picture disagree** by so little that nobody sees it at full size, take the middle and note it. More than that is a question. *Banger Rally:* 17 mm an edge on the 2.2 m wide Orca was the first (`833537d`), 56 mm at the Piranha's rear lamps the second (`5f34aa3`).
+
 1. **Name the look.** Write five to eight things that make the reference look right, as lines and surfaces rather than parts, and say which view shows each best. Build and check these first.
 2. **Measure the reference.** Scale it to one real dimension that must not change, then record the lengths, heights and angles that matter, also as ratios of that dimension. List every named feature and its colour.
 3. **Match the camera before the geometry.** Work out each reference view's camera from points whose positions you know, never by eye. Use an orthographic camera for flat views and a plain background. Lay the known points over the reference: if they miss, fix the camera, not the model.
