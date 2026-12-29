@@ -410,6 +410,23 @@ class DuplicateTest(CoordinatorCase):
         self.hc("kill", first["address"])
         self.assertEqual(self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", folder)["state"], "live")  # the first one is gone
 
+    def test_of_two_started_at_the_same_moment_the_later_one_gives_way(self):
+        project, _root, coordinator = self.coordinated("twice")
+        folders, came = [self.worktree(project, name) for name in ("one", "two", "other")], []
+        starts = [threading.Thread(target=lambda n=n: came.append(self.dispatch(coordinator, f"j3-{n}", "gameplay-engineer", folders[n]))) for n in (0, 1)]
+        for start in starts:
+            start.start()
+        for start in starts:
+            start.join()
+        self.assertEqual(sorted(one["state"] for one in came), ["finished", "live"])  # never both, and never neither
+        first = next(one["address"] for one in came if one["state"] == "live")
+        second = self.dispatch(coordinator, "j4-other", "gameplay-engineer", folders[2], job="J4")["address"]
+        self.hc("label", second, "job=J3")  # now both are there, whatever the timing was
+        self.assertEqual(self.tool(None, "check", first).returncode, 0)
+        done = self.tool(None, "check", second)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn(f"J3 already has a gameplay-engineer: {first}", done.stderr)
+
     def test_the_same_job_number_in_another_project_is_another_job(self):
         project, _root, coordinator = self.coordinated("numbers")
         other, _root, second = self.coordinated("numbers-two")
