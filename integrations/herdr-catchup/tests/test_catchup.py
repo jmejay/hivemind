@@ -3,6 +3,9 @@
 The judge is the catch-up command in section 7.9 of the guide (agent.md), taken from there and run as written:
 whatever it calls pending, unread or without a result, the panel must too, and a result marked read in the panel
 must be read to that command. Every log written here is in a throwaway folder.
+
+HM_GUIDE=/path/to/agent.md takes the command from another copy of the guide. A guide from before there were cards does not
+know `tell` and `decision` lines, so logs that have them are only compared when the guide does.
 """
 from __future__ import annotations
 
@@ -27,7 +30,9 @@ from unittest import mock
 PANEL = Path(__file__).resolve().parents[1]
 SRC = PANEL.parents[1]
 HELPER = PANEL / "mods" / "hm-catchup" / "catchup.py"
-COMMAND = re.search(r"```sh\n(awk .+?)```", (SRC / "agent.md").read_text(encoding="utf-8"), re.S).group(1)
+GUIDE = Path(os.environ.get("HM_GUIDE") or SRC / "agent.md")
+COMMAND = re.search(r"```sh\n(awk .+?)```", GUIDE.read_text(encoding="utf-8"), re.S).group(1)
+CARDS = "tell" in COMMAND and "decision" in COMMAND
 TODAY = datetime.date.today()
 DAY = TODAY.isoformat()
 EARLIER = (TODAY - datetime.timedelta(days=1)).isoformat()
@@ -71,8 +76,8 @@ class Base(unittest.TestCase):
                               cwd=self.project, env=self.env, capture_output=True, timeout=30)
         self.assertEqual((done.returncode, done.stderr), (0, b""))
         prefix = f"{self.logs}/" if self.logs else ""
-        return sorted(line.replace(f" {prefix}worker-log-", " worker-log-", 1)
-                      for line in done.stdout.decode(errors="replace").split("\n")[:-1])
+        return sorted(re.sub(r"  \[[^\[]*\]$", "", line) if CARDS else line  # the card, which the panel shows its own way
+                      for line in (line.replace(f" {prefix}worker-log-", " worker-log-", 1) for line in done.stdout.decode(errors="replace").split("\n")[:-1]))
 
     def keys(self) -> list[str]:
         """PENDING J3 r1, UNREAD J3 r1, or NO RESULT J5, by the guide's command."""
@@ -102,6 +107,13 @@ class Base(unittest.TestCase):
         return sorted([f"PENDING {i['log']}: {i['line']}" for i in said["pending"]]
                       + [f"UNREAD {i['log']}: {i['line']}" for i in said["unread"]]
                       + [f"NO RESULT {i['log']}: {i['line']}" for i in said["missing"]])
+
+    def listed(self) -> list[str]:
+        """The same in short, PENDING J3 r1 or UNREAD J3 r1, and that the guide's command says so too, if it knows these lines."""
+        panel = self.panel()
+        if CARDS:
+            self.assertEqual(panel, self.command())
+        return sorted(re.match(r"(PENDING|UNREAD|NO RESULT) \S+: (J\d+(?: r\d+)?)", line).expand(r"\1 \2") for line in panel)
 
     def item(self, key: str) -> dict:
         said = self.board()
@@ -142,6 +154,12 @@ class ListTest(Base):
                   "{j}  {r} result · two spaces", "{j}\t{r} reported · a tab", "{j} R1 result · x", "j3 {r} result · x", "{j}{r} result · x",
                   "J{w} {r} result · x", "{j} {r} result: x", "", "# {j} {r} result · x", "J٣ r1 result · another digit",
                   "{j} {r} result · x\r", "{j} {r} result · a\u2028{j} {r} reported · b", "{j} {r} reported · a\x0b{j} closed · b"]
+        if CARDS:
+            shapes += ["{j} {r} result · what: {w} · subject: Nettle · tell: history", "{j} {r} result · what: {w} · tell: ready", "{j} {r} tell · history",
+                       "{j} {r} result · what: {w} · tell: history · more", "{j} {r} result · tell: ready · tell: history", "{j} {r} result · what: tell: history",
+                       "{j} {r} tell · history · old", "{j} {r} tell · decide · one is open", "{j} {r} tell · History", "{j} {r} tell · history ", "{j} {r} tell ·",
+                       "{j} {r} result · x · tell: history\r", "{j} subject · Nettle", "{j} decision · yes", "{j} decision · ", "{j} decision", "{j} decision ·",
+                       "{j} {r} decision · yes", "{j}  decision · two spaces", "{j} {r} decisions · x"]
         for turn in range(250):
             with self.subTest(turn=turn):
                 shutil.rmtree(self.folder)
@@ -196,29 +214,68 @@ class ListTest(Base):
         self.assertEqual(self.board()["read"], ["J3 r1"])
 
 
-class DecisionTest(Base):
-    """`J3 decision · …` says what the person answered. It is passed on to be shown, and settles nothing."""
+class AnswerTest(Base):
+    """`J3 decision · …` says what the person answered. It settles what they had been shown by then, and marks nothing read."""
 
-    def decided(self) -> dict:
-        said = self.board()
-        return {f"{i['job']} {i['rev']}": i["decided"] for i in said["unread"] + said["pending"]}
+    def posted(self, day: str, *keys: str) -> None:
+        self.log(day, *(line for key in keys for line in (result(key), f"{key} reported · x")))
 
-    def test_an_answer_written_after_a_result_goes_with_it_and_a_later_result_asks_again(self):
-        self.log(EARLIER, "J3 decision · the old lamps stay", result("J3 r1"), result("J30 r1"))
-        self.assertEqual(self.decided(), {"J3 r1": None, "J30 r1": None})  # answered before there was a result
+    def test_an_answer_takes_every_result_of_the_job_that_was_posted_by_then_off_the_list(self):
+        self.posted(EARLIER, "J3 r1", "J3 r2", "J30 r1")
         self.log(DAY, "J3 decision · the person chose B · as drawn")
-        self.assertEqual(self.decided(), {"J3 r1": "the person chose B · as drawn", "J30 r1": None})
-        self.log(DAY, result("J3 r2"))
-        self.assertEqual(self.decided(), {"J3 r1": "the person chose B · as drawn", "J30 r1": None, "J3 r2": None})
-        self.log(DAY, "J3 decision · B2 it is")
-        self.assertEqual(self.decided(), {"J3 r1": "B2 it is", "J30 r1": None, "J3 r2": "B2 it is"})
+        self.assertEqual(self.listed(), ["UNREAD J30 r1"])
+        self.assertEqual(self.board()["read"], [])  # they did not say that they read it
 
-    def test_an_answer_changes_nothing_about_what_is_unread(self):
-        self.log(DAY, result("J3 r1"), "J3 r1 reported · x", result("J4 r1"), "J5 handoff · x")
-        before = self.panel()
-        self.log(DAY, "J3 decision · x", "J4 decision · x", "J5 decision · x", "J6 decision · x", "J3 decision", "J3 decision ·")
-        self.assertEqual(self.panel(), before)
-        self.assertEqual(self.panel(), self.command())
+    def test_an_answer_before_the_result_or_before_it_was_posted_settles_nothing(self):
+        self.log(EARLIER, "J3 decision · the old lamps stay", result("J3 r1"), "J3 decision · yes", "J3 r1 reported · x")
+        self.assertEqual(self.listed(), ["UNREAD J3 r1"])
+
+    def test_an_answer_to_one_result_leaves_the_others_open(self):
+        self.posted(DAY, "J3 r1", "J3 r2")
+        self.log(DAY, "J3 r2 decision · the second track")
+        self.assertEqual(self.listed(), ["UNREAD J3 r1"])
+
+    def test_a_later_result_of_the_job_asks_again(self):
+        self.posted(DAY, "J3 r1")
+        self.log(DAY, "J3 decision · yes")
+        self.posted(DAY, "J3 r2")
+        self.assertEqual(self.listed(), ["UNREAD J3 r2"])
+
+    def test_a_line_that_is_no_answer_settles_nothing(self):
+        self.posted(DAY, "J3 r1")
+        self.log(DAY, "J3 decision", "J3 decision ·", "J30 decision · x", "J3  decision · x", "J3 decisions · x", "Decision · J3 r1", "J3 r9 decision · x")
+        self.assertEqual(self.listed(), ["UNREAD J3 r1"])
+
+
+class TellTest(Base):
+    """`tell` says why the person is told of a result, or that it is history and they are not."""
+
+    def test_history_is_neither_pending_nor_unread(self):
+        self.log(DAY, result("J3 r1") + " · subject: Nettle · tell: history", result("J4 r1") + " · tell: history", "J4 r1 reported · x")
+        self.assertEqual(self.listed(), [])
+        self.assertEqual(self.board()["counts"], {"unread": 0, "pending": 0, "missing": 0})
+
+    def test_every_other_word_and_a_word_nobody_knows_is_listed(self):
+        for n, word in enumerate(("decide", "ready", "issue", "blocked", "maybe", "History", "history ", ""), 1):
+            self.log(DAY, result(f"J{n} r1") + f" · tell: {word}", f"J{n} r1 reported · x")
+        self.assertEqual(len(self.listed()), 8)
+
+    def test_the_last_line_that_says_it_counts(self):
+        self.log(DAY, result("J3 r1") + " · tell: ready", "J3 r1 reported · x", result("J3 r2") + " · tell: history")
+        self.log(DAY, "J3 r1 tell · history · superseded by J3 r2", "J3 r2 tell · issue · the lamps vanish in fog")
+        self.assertEqual(self.listed(), ["PENDING J3 r2"])
+        self.log(DAY, "J3 r1 tell · decide · which one")
+        self.assertEqual(self.listed(), ["PENDING J3 r2", "UNREAD J3 r1"])
+
+    def test_said_after_an_answer_it_opens_the_result_again(self):
+        self.log(DAY, result("J3 r1", needs="D1 and P2"), "J3 r1 reported · x", "J3 decision · D1 is yes")
+        self.assertEqual(self.listed(), [])
+        self.log(DAY, "J3 r1 tell · decide · P2 is still open")
+        self.assertEqual(self.listed(), ["UNREAD J3 r1"])
+
+    def test_the_two_new_fields_are_no_part_of_the_next_step(self):
+        self.log(DAY, result("J3 r1") + " · subject: Nettle · tell: ready", "J3 r1 reported · x")
+        self.assertEqual(self.board()["unread"][0]["next"], "join it to main")
 
 
 class ProjectTest(Base):
@@ -430,6 +487,45 @@ class MarkTest(Base):
                                    "--seal", "0" * 64], env=self.env, capture_output=True, timeout=30)
             self.assertNotEqual(done.returncode, 0, (job, rev))
         self.unchanged(before)
+
+
+class MarkSeveralTest(Base):
+    """One press on a card marks the results it was shown with: all of them, or none."""
+
+    def setUp(self):
+        super().setUp()
+        self.log(EARLIER, result("J3 r1"), "J3 r1 reported · x")
+        self.log(DAY, result("J4 r1"), "J4 r1 reported · x", result("J3 r2"), "J3 r2 reported · x")
+
+    def mark_all(self, *keys: str, **seals: str) -> tuple[int, dict]:
+        return self.run_helper("mark", "--project", str(self.project), *(word for key in keys for word in (
+            "--job", key.split(" ")[0], "--rev", key.split(" ")[1], "--seal", seals.get(key.replace(" ", "")) or self.item(key)["seal"])))
+
+    def test_each_gets_its_own_line_and_the_one_that_was_not_shown_stays_unread(self):
+        before = self.path().read_text(encoding="utf-8")
+        code, said = self.mark_all("J3 r1", "J4 r1")
+        self.assertEqual((code, said["ok"]), (0, True), said)
+        added = self.path().read_text(encoding="utf-8")[len(before):]
+        self.assertRegex(added, r'\AJ3 r1 read · "I read it" \(the person, [^)]+ via Herdr panel\)\nJ4 r1 read · "I read it" \(the person, [^)]+ via Herdr panel\)\n\Z')
+        self.assertEqual(self.listed(), ["UNREAD J3 r2"])
+
+    def test_when_one_of_them_cannot_be_marked_none_is(self):
+        before = self.files()
+        for keys, seals in ((("J3 r1", "J4 r1"), {"J4r1": "0" * 64}), (("J3 r1", "J4 r2"), {"J4r2": "0" * 64}), (("J9 r1", "J3 r1"), {"J9r1": "0" * 64})):
+            code, said = self.mark_all(*keys, **seals)
+            self.assertEqual((code, said["ok"]), (1, False), said)
+            self.assertIn("J4" if "J4r1" in seals or "J4r2" in seals else "J9", said["why"])
+        self.assertEqual(self.files(), before)
+
+    def test_the_same_result_named_twice_gets_one_line(self):
+        self.assertEqual(self.mark_all("J3 r1", "J3 r1")[0], 0)
+        self.assertEqual(self.path().read_text(encoding="utf-8").count(" read · "), 1)
+
+    def test_every_result_needs_its_own_seal(self):
+        done = subprocess.run(["python3", "-I", "-X", "utf8", str(HELPER), "mark", "--project", str(self.project), "--job", "J3", "--rev", "r1", "--job", "J4",
+                               "--rev", "r1", "--seal", self.item("J3 r1")["seal"]], env=self.env, capture_output=True, timeout=60)
+        self.assertEqual(done.returncode, 2)
+        self.assertEqual(self.path().read_text(encoding="utf-8").count(" read · "), 0)
 
 
 class FailClosedTest(Base):

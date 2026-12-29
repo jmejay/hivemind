@@ -3,13 +3,14 @@
 
     catchup.py list --project DIR     what is pending, unread or without a result, as JSON
     catchup.py list --from DIR …      the same, for the project that DIR is in (of several, the first one with a log)
-    catchup.py mark --project DIR --job J15 --rev r1 --seal HASH
-                                      adds one `read` line for that result to the newest log
+    catchup.py mark --project DIR --job J15 --rev r1 --seal HASH …
+                                      adds one `read` line for that result to the newest log. Given several times, for each
 
 The log is the only record. Section 7.9 of Hivemind's guide (agent.md) says what its lines mean, and `Logs` follows
 the catch-up command there, pattern by pattern. `list` opens files for reading only. `mark` adds a line only when the
 result is reported, unread and still worded as the person saw it (HASH comes from `list`). Anything uncertain is
-refused with a reason, and nothing is written. Stdlib only, Python 3.9 or newer.
+refused with a reason, and nothing is written: of several results, all are marked or none. subjects.py reads the same `Logs`
+for the cards of a dashboard. Stdlib only, Python 3.9 or newer.
 """
 from __future__ import annotations
 
@@ -27,7 +28,8 @@ from pathlib import Path
 
 WAIT = 3.0  # seconds to wait for a program that has the log locked
 MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split()
-FIELDS = {"stage": "stage", "what": "what", "see": "see", "needs you": "needs", "next": "next"}
+FIELDS = {"stage": "stage", "what": "what", "see": "see", "needs you": "needs", "next": "next", "subject": "subject", "tell": "tell"}
+DOT = " · ".encode()
 
 # The catch-up command's own patterns, on bytes and one line at a time, as awk has them.
 RESULT = re.compile(rb"(J[0-9]+) (r[0-9]+) result ")
@@ -36,8 +38,12 @@ REPORTED = re.compile(rb"(J[0-9]+) (r[0-9]+) reported ")
 READ = re.compile(rb'(J[0-9]+) (r[0-9]+) read \xc2\xb7 ".+" \(the person, .+\)')
 HANDOFF = re.compile(rb"(J[0-9]+) handoff ")
 CLOSED = re.compile(rb"(J[0-9]+) closed ")
-# Not one of the command's: what the person answered, which is passed on to be shown and settles nothing.
-DECISION = re.compile(rb"(J[0-9]+) decision \xc2\xb7 (.+)")
+TELL = re.compile(rb"(J[0-9]+) (r[0-9]+) tell \xc2\xb7 ")
+SUBJECT = re.compile(rb"(J[0-9]+) subject \xc2\xb7 ")
+DECISION = re.compile(rb"(J[0-9]+)( r[0-9]+)? decision \xc2\xb7 (.*)")
+# Not the command's: work that began, and what ends it without a result. One line may close several jobs.
+BEGAN = re.compile(rb"(J[0-9]+) (dispatched|dispatch|queued|planned)\b")
+ENDED = re.compile(rb"(J[0-9]+(?:(?:,| and|, and)? J[0-9]+)*) (?:closed|cancelled)\b")
 
 
 class Refused(Exception):
@@ -120,9 +126,15 @@ class Logs:
         self.results: dict[str, tuple[str, bytes]] = {}  # "J15 r1": the log it is in, and the line
         self.wordings: dict[str, set[bytes]] = {}
         self.reported: dict[str, tuple[str, bytes]] = {}
-        self.read: dict[str, None] = {}
+        self.read: dict[str, bytes] = {}  # and the line that says so
         self.owed: dict[str, tuple[str, bytes]] = {}
-        self.decided: dict[str, bytes] = {}  # by result: the last answer written after it
+        self.tell: dict[str, bytes] = {}  # by result: why the person is told, `history` if they are not, and what follows the word
+        self.subject: dict[str, bytes] = {}  # by job: the card it is on
+        self.settled: dict[str, bytes] = {}  # by result: the last answer written after it was posted
+        self.answers: list[tuple[str, str | None, bytes, str, int]] = []  # each one: job, revision, words, log, place
+        self.began: dict[str, tuple[str, str, bytes, int]] = {}  # by job, while nothing has come of it: how, log, line, place
+        self.place: dict[str, int] = {}  # by result: how far down the logs it was written, or was last given to the person
+        self.lines = 0
         settled = set()
         for name in self.names:
             if not (folder / name).is_file():
@@ -136,29 +148,55 @@ class Logs:
                 self.take(name, line, settled)
 
     def take(self, name: str, line: bytes, settled: set[str]) -> None:
+        self.lines += 1
+        if found := ENDED.match(line):  # no `elif` below: to the command it may be a line of its own kind too
+            for job in re.findall(rb"J[0-9]+", found[1]):
+                self.began.pop(job.decode(), None)
+        elif found := BEGAN.match(line):
+            self.began[found[1].decode()] = (found[2].decode(), name, line, self.lines)
         if found := RESULT.match(line):
             job, key = found[1].decode(), key_of(found)
             self.results[key] = (name, line)
             self.wordings.setdefault(key, set()).add(line)
-            self.decided.pop(key, None)
+            self.place[key] = self.lines
+            self.tell[key] = part(line, b"tell")
+            if on := part(line, b"subject"):
+                self.subject[job] = on
+            self.began.pop(job, None)
             settled.add(job)
             self.owed.pop(job, None)
+        elif found := TELL.match(line):
+            self.tell[key_of(found)] = line.split(DOT, 1)[1]
+            self.settled.pop(key_of(found), None)
+            if word_of(self.tell[key_of(found)]) != b"history":
+                self.place[key_of(found)] = self.lines
+        elif found := SUBJECT.match(line):
+            self.subject[found[1].decode()] = line.split(DOT)[1]
         elif found := NO_RESULT.match(line):
             settled.add(found[1].decode())
             self.owed.pop(found[1].decode(), None)
+            self.began.pop(found[1].decode(), None)
         elif found := REPORTED.match(line):
             self.reported[key_of(found)] = (name, line)
         elif found := READ.match(line):
             if key_of(found) in self.reported:
-                self.read[key_of(found)] = None
+                self.read[key_of(found)] = line
         elif found := DECISION.match(line):
-            self.decided.update((key, found[2]) for key in self.results if key.startswith(f"{found[1].decode()} "))
+            job, rev = found[1].decode(), found[2].decode().strip() if found[2] else None
+            self.answers.append((job, rev, found[3], name, self.lines))
+            for key in self.reported:  # what they had not been shown by then is not what they answered
+                if key == f"{job} {rev}" or rev is None and key.startswith(f"{job} "):
+                    self.settled[key] = found[3]
         elif found := HANDOFF.match(line):
             self.owed[found[1].decode()] = (name, line)
         elif found := CLOSED.match(line):
             job = found[1].decode()
             if job not in settled and job not in self.owed:
                 self.owed[job] = (name, line)
+
+    def told(self, key: str) -> bool:
+        """Whether this result is still something for the person: not history, not answered and not read."""
+        return word_of(self.tell.get(key, b"")) != b"history" and key not in self.settled and key not in self.read
 
     def hold(self) -> str | None:
         """Why no line can be added with certainty, whichever result it is for."""
@@ -203,6 +241,16 @@ def key_of(found: re.Match) -> str:
     return f"{found[1].decode()} {found[2].decode()}"
 
 
+def part(line: bytes, name: bytes) -> bytes:
+    """What a line says under `name: `, up to the next dot. The last one counts, as in the guide's command."""
+    said = [text[len(name) + 2:] for text in line.split(DOT)[1:] if text.startswith(name + b": ")]
+    return said[-1] if said else b""
+
+
+def word_of(told: bytes) -> bytes:
+    return told.split(DOT)[0]
+
+
 def sealed(line: bytes) -> str:
     return hashlib.sha256(line).hexdigest()
 
@@ -220,20 +268,22 @@ def fields(line: str) -> dict:
     return said
 
 
+def described(logs: Logs, key: str) -> dict:
+    """One result, as the log has it."""
+    (job, rev), (name, raw) = key.split(" "), logs.results[key]
+    line = raw.decode(errors="replace")
+    return {"job": job, "rev": rev, "log": name, "posted": logs.reported[key][0] if key in logs.reported else None,
+            "line": line, **fields(line), "seal": sealed(raw), "hold": logs.hold_on(key)}
+
+
 def listing(root: Path, most: int | None = None) -> dict:
     """What is unread, pending and missing: the first `most` of each, and how many there are."""
     folder = log_folder(root)
     logs = Logs(folder)
     unread, pending, missing = [], [], []
-    for key, (name, raw) in logs.results.items():
-        if key in logs.read:
-            continue
-        job, rev = key.split(" ")
-        line = raw.decode(errors="replace")
-        (unread if key in logs.reported else pending).append(
-            {"job": job, "rev": rev, "log": name, "posted": logs.reported[key][0] if key in logs.reported else None,
-             "line": line, **fields(line), "seal": sealed(raw), "hold": logs.hold_on(key),
-             "decided": logs.decided[key].decode(errors="replace") if key in logs.decided else None})
+    for key in logs.results:
+        if logs.told(key):
+            (unread if key in logs.reported else pending).append(described(logs, key))
     for key, (name, raw) in [*((k, v) for k, v in logs.reported.items() if k not in logs.results), *logs.owed.items()]:
         job, _, rev = key.partition(" ")
         missing.append({"job": job, "rev": rev or None, "log": name, "line": raw.decode(errors="replace")})
@@ -258,29 +308,38 @@ def lock(log, until: float) -> None:
             time.sleep(0.02)
 
 
-def mark(root: Path, job: str, rev: str, seal: str) -> dict:
-    """Adds the person's `read` line for one result, or refuses. Only ever adds to the end of a log that exists."""
-    key, folder, until = f"{job} {rev}", log_folder(root), time.monotonic() + WAIT
-    while True:
+def mark(root: Path, job: str, rev: str, seal: str, *more: tuple[str, str, str]) -> dict:
+    """Adds the person's `read` line for one result, or for it and `more` of them, or refuses them all. A seal is the one it was
+    shown with. Only ever adds to the end of a log that exists."""
+    seals = {f"{job} {rev}": seal for job, rev, seal in ((job, rev, seal), *more)}
+    folder, until = log_folder(root), time.monotonic() + WAIT
+
+    def look() -> Logs:
         logs = Logs(folder)
-        logs.refuse_unless_unread(key, seal)
+        for key, seal in seals.items():
+            logs.refuse_unless_unread(key, seal)
+        return logs
+
+    while True:
+        logs = look()
         path = folder / logs.names[-1]
         try:
             with open(os.open(path, os.O_RDWR | os.O_APPEND | os.O_NOFOLLOW), "r+b", buffering=0) as log:
                 lock(log, until)
-                logs = Logs(folder)  # again, now that no other panel can write
-                logs.refuse_unless_unread(key, seal)
+                logs = look()  # again, now that no other panel can write
                 here = os.fstat(log.fileno())
                 if logs.names[-1] != path.name or not os.path.samestat(here, os.lstat(path)):
                     continue  # replaced, or a newer log was started, while this waited
-                line = read_line(job, rev, time.localtime())
+                now = time.localtime()
+                line = "\n".join(read_line(*key.split(" "), now) for key in seals)
                 ended = not here.st_size or os.pread(log.fileno(), 1, here.st_size - 1) == b"\n"
                 log.write(f"{'' if ended else chr(10)}{line}\n".encode())
                 os.fsync(log.fileno())
         except OSError as error:
             raise Refused(f"{path.name} could not be written: {error.strerror}.")
-        if key not in Logs(folder).read:
-            raise Refused(f"The line for {key} is not in the log: another program saved over it. Nothing is marked, so try again.")
+        read = Logs(folder).read
+        if lost := [key for key in seals if key not in read]:
+            raise Refused(f"The line for {lost[0]} is not in the log: another program saved over it. Nothing is marked, so try again.")
         return {"ok": True, "log": path.name, "line": line}
 
 
@@ -293,13 +352,17 @@ def main(argv: list[str]) -> int:
     which.add_argument("--from", metavar="DIR", dest="starts", action="append")
     show.add_argument("--most", metavar="N", type=int)
     add = verbs.add_parser("mark", allow_abbrev=False)
-    for name in ("project", "job", "rev", "seal"):
-        add.add_argument(f"--{name}", required=True)
+    add.add_argument("--project", required=True)
+    for name in ("job", "rev", "seal"):
+        add.add_argument(f"--{name}", required=True, action="append")
     args = parser.parse_args(argv)
+    if args.verb == "mark" and not len(args.job) == len(args.rev) == len(args.seal):
+        parser.error("every --job needs its own --rev and --seal")
     folder = lambda given: Path(os.path.abspath(os.path.expanduser(given)))
     try:
         if args.verb == "mark":
-            said = mark(folder(args.project), args.job, args.rev, args.seal)
+            first, *more = zip(args.job, args.rev, args.seal)
+            said = mark(folder(args.project), *first, *more)
         else:
             said = listing(folder(args.project) if args.project else project_of([folder(start) for start in args.starts]), args.most)
     except Refused as why:
