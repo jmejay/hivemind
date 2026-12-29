@@ -36,6 +36,8 @@ REPORTED = re.compile(rb"(J[0-9]+) (r[0-9]+) reported ")
 READ = re.compile(rb'(J[0-9]+) (r[0-9]+) read \xc2\xb7 ".+" \(the person, .+\)')
 HANDOFF = re.compile(rb"(J[0-9]+) handoff ")
 CLOSED = re.compile(rb"(J[0-9]+) closed ")
+# Not one of the command's: what the person answered, which is passed on to be shown and settles nothing.
+DECISION = re.compile(rb"(J[0-9]+) decision \xc2\xb7 (.+)")
 
 
 class Refused(Exception):
@@ -120,6 +122,7 @@ class Logs:
         self.reported: dict[str, tuple[str, bytes]] = {}
         self.read: dict[str, None] = {}
         self.owed: dict[str, tuple[str, bytes]] = {}
+        self.decided: dict[str, bytes] = {}  # by result: the last answer written after it
         settled = set()
         for name in self.names:
             if not (folder / name).is_file():
@@ -137,6 +140,7 @@ class Logs:
             job, key = found[1].decode(), key_of(found)
             self.results[key] = (name, line)
             self.wordings.setdefault(key, set()).add(line)
+            self.decided.pop(key, None)
             settled.add(job)
             self.owed.pop(job, None)
         elif found := NO_RESULT.match(line):
@@ -147,6 +151,8 @@ class Logs:
         elif found := READ.match(line):
             if key_of(found) in self.reported:
                 self.read[key_of(found)] = None
+        elif found := DECISION.match(line):
+            self.decided.update((key, found[2]) for key in self.results if key.startswith(f"{found[1].decode()} "))
         elif found := HANDOFF.match(line):
             self.owed[found[1].decode()] = (name, line)
         elif found := CLOSED.match(line):
@@ -226,7 +232,8 @@ def listing(root: Path, most: int | None = None) -> dict:
         line = raw.decode(errors="replace")
         (unread if key in logs.reported else pending).append(
             {"job": job, "rev": rev, "log": name, "posted": logs.reported[key][0] if key in logs.reported else None,
-             "line": line, **fields(line), "seal": sealed(raw), "hold": logs.hold_on(key)})
+             "line": line, **fields(line), "seal": sealed(raw), "hold": logs.hold_on(key),
+             "decided": logs.decided[key].decode(errors="replace") if key in logs.decided else None})
     for key, (name, raw) in [*((k, v) for k, v in logs.reported.items() if k not in logs.results), *logs.owed.items()]:
         job, _, rev = key.partition(" ")
         missing.append({"job": job, "rev": rev or None, "log": name, "line": raw.decode(errors="replace")})

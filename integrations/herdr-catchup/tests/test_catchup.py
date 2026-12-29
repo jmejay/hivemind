@@ -196,6 +196,31 @@ class ListTest(Base):
         self.assertEqual(self.board()["read"], ["J3 r1"])
 
 
+class DecisionTest(Base):
+    """`J3 decision · …` says what the person answered. It is passed on to be shown, and settles nothing."""
+
+    def decided(self) -> dict:
+        said = self.board()
+        return {f"{i['job']} {i['rev']}": i["decided"] for i in said["unread"] + said["pending"]}
+
+    def test_an_answer_written_after_a_result_goes_with_it_and_a_later_result_asks_again(self):
+        self.log(EARLIER, "J3 decision · the old lamps stay", result("J3 r1"), result("J30 r1"))
+        self.assertEqual(self.decided(), {"J3 r1": None, "J30 r1": None})  # answered before there was a result
+        self.log(DAY, "J3 decision · the person chose B · as drawn")
+        self.assertEqual(self.decided(), {"J3 r1": "the person chose B · as drawn", "J30 r1": None})
+        self.log(DAY, result("J3 r2"))
+        self.assertEqual(self.decided(), {"J3 r1": "the person chose B · as drawn", "J30 r1": None, "J3 r2": None})
+        self.log(DAY, "J3 decision · B2 it is")
+        self.assertEqual(self.decided(), {"J3 r1": "B2 it is", "J30 r1": None, "J3 r2": "B2 it is"})
+
+    def test_an_answer_changes_nothing_about_what_is_unread(self):
+        self.log(DAY, result("J3 r1"), "J3 r1 reported · x", result("J4 r1"), "J5 handoff · x")
+        before = self.panel()
+        self.log(DAY, "J3 decision · x", "J4 decision · x", "J5 decision · x", "J6 decision · x", "J3 decision", "J3 decision ·")
+        self.assertEqual(self.panel(), before)
+        self.assertEqual(self.panel(), self.command())
+
+
 class ProjectTest(Base):
     """Which log is the project's: the current terminal's main checkout, or the folder that was named, and never a guess."""
 
