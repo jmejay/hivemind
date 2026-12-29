@@ -487,7 +487,7 @@ export class Dashboard {
     return h_flex().id(`card-${card.id}`).flex_none().px(4)
       .child(this.fold(t, place, `past-${card.id}`, `${name}: ${n}`, card.id).h(28)
         .child(div().id(`name-${card.id}`).min_w(0).truncate().text_size(12).font_semibold().child(name))
-        .when(!!card.about, (el) => el.child(div().min_w(0).truncate().text_color(t.muted).child(plain(card.about ?? "", 60))))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(plain(card.about ?? "", 60)))
         .child(div().flex_none().text_color(t.dim).child(n)));
   }
 
@@ -501,7 +501,7 @@ export class Dashboard {
   /** One job in progress. */
   job(t, { job, name, how, log, title }) {
     const alone = name === job;
-    return v_flex().flex_none().pl(27).pr(12).py(4).gap(1)
+    return v_flex().flex_none().pl(27).pr(12).pt(2).pb(8).gap(1)
       .child(h_flex().w_full().gap(6).child(div().min_w(0).truncate().font_semibold().child(plain(name, 60)))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(`${alone ? "" : `${job} · `}${how} ${day(log)}`)))
       .child(div().text_color(t.muted).child(start(title, 160)));

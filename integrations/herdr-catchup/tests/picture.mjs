@@ -145,9 +145,9 @@ const said = ask(lamps);
 try {
   if (map) {
     const real = ask(theirs, map);
-    picture("theirs", "A copy of a real run log and its dashboard file.", [{ title: "As it opens", state: { said: real, dash: {} }, width: 340, height: 1500 },
-      { title: "What is in progress and the history folded out", state: { said: real, dash: { opened: ["work", "past"] } }, width: 340, height: 1500, from: 700 },
-      { title: "The second project", state: { said: real, dash: { tab: 1, opened: ["past"] } }, width: 340, height: 1500 }]);
+    picture("theirs", "A copy of a real run log and its dashboard file.", [{ title: "As it opens", state: { said: real, dash: {} }, width: 340, height: 980 },
+      { title: "The end of the list, folded out", state: { said: real, dash: { opened: ["work", "past"] } }, width: 340, height: 980, from: 740 },
+      { title: "The second project", state: { said: real, dash: { tab: 1, opened: ["work", "past"] } }, width: 340, height: 980 }], 0.95);
   } else if (theirs) picture("theirs", "A copy of a real run log.", [{ title: "As it opens", state: { said: ask(theirs) }, height: 980 }, { title: "Narrow", state: { said: ask(theirs) }, width: 300, height: 980 }]);
   else {
     picture("list", "Catch Up on a made-up project.", [

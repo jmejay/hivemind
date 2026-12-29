@@ -323,6 +323,17 @@ describe("the history", () => {
     assert.deepEqual(open(engine, "Gorse"), ["J8 r1", "J7 r1"]);
   });
 
+  test("where a name and what it is about do not both fit, the name is what stays", async () => {
+    const project = new Project([...posted("J6 r1", { subject: "Nettle", tell: "history" }), ...posted("J7 r1", { subject: "Gorse", tell: "ready" })],
+      {}, { subjects: { Nettle: { about: "Small rally car" }, Gorse: { about: "Big rally car" } } });
+    const engine = await dashboard(project);
+    await engine.click("past");
+    for (const [name, about] of [["Nettle", "Small rally car"], ["Gorse", "Big rally car"]]) {
+      const said = walk(engine.find(`card-${cardId(name)}`)), is = (text) => said.filter((el) => el.kids?.length === 1 && el.kids[0] === text)[0].props;
+      assert.deepEqual([is(about).flex_1, is(about).min_w, is(about).truncate, is(name).flex_1, is(name).truncate], [true, 0, true, undefined, true], name);
+    }
+  });
+
   test("a search looks through all of it, wherever it is, and every word has to be there", async () => {
     const engine = await dashboard(long());
     await engine.click("past");
