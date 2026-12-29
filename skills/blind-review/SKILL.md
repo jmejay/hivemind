@@ -13,6 +13,6 @@ A blind review tells you what a stranger notices. It only works if the reviewer 
 3. **Ask one neutral question.** For a pair: "List every visible difference in shape, proportion, colour and detail between the left and right of each pair, most noticeable first." For a single picture: "Describe what you see. Then list anything that looks unfinished, broken or inconsistent, most noticeable first."
 4. **Say nothing else:** not which side is the target, not that they should match, not what changed, not what you hope.
 5. **A fresh terminal every time.** Never reuse or resume a reviewer, and send no follow-up that carries context.
-6. **Use the answer.** Fix everything in its first five unless it is a decision already written down. Keep the answer with the picture as evidence.
+6. **Use the answer.** Fix everything in its first five unless the person has decided it. An answer never changes what an approved picture shows: that goes to the person, with the picture. Keep the answer with the picture as evidence.
 
 It does not say whether the work is right. The person still judges.
