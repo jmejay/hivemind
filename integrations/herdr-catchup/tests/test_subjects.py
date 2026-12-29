@@ -11,6 +11,7 @@ import shutil
 import subprocess
 import sys
 import unittest
+from collections import Counter
 from pathlib import Path
 from unittest import mock
 
@@ -283,17 +284,18 @@ class WorkTest(Cards):
 
 class NothingLostTest(Cards):
     def test_on_logs_and_files_made_at_random_every_result_is_on_one_card_and_what_is_unread_is_open(self):
-        subjects, dice = load(), random.Random(75)
+        subjects, dice, counted = load(), random.Random(75), Counter()
         shapes = ["{j} {r} result · what: {w}", "{j} {r} result · what: {w} · needs you: D1 · subject: Nettle · tell: decide", "{j} {r} result · what: {w} · tell: history",
-                  "{j} {r} result · what: {w} · subject: gorse · tell: ready", "{j} {r} reported", "{j} {r} reported", "{j} {r} reported", '{j} {r} read · "x" (the person, x)',
+                  "{j} {r} result · what: {w} · subject: gorse · tell: ready", "{j} {r} reported · x", "{j} {r} reported · x", "{j} {r} reported · x", '{j} {r} read · "x" (the person, x)',
                   "{j} decision · yes", "{j} {r} decision · no", "{j} subject · Nettle", "{j} {r} tell · history · old", "{j} {r} tell · decide · open", "{j} {r} tell · odd", "{j} {r} tell · issue · fog",
                   "{j} dispatched · t4", "{j} handoff · x", "{j} closed · x", "{j} no result · x"]
         for turn in range(200):
             with self.subTest(turn=turn):
                 shutil.rmtree(self.folder)
                 self.folder.mkdir()
+                pick, jobs = ([shape for shape in shapes if " {r} " in shape], 1) if turn % 2 else (shapes, 4)  # what hangs on the order of a few lines
                 for day in (EARLIER, DAY):
-                    self.log(day, *(dice.choice(shapes).format(j=f"J{dice.randint(1, 4)}", r=f"r{dice.randint(1, 2)}", w="lamps") for _ in range(dice.randint(0, 20))))
+                    self.log(day, *(dice.choice(pick).format(j=f"J{dice.randint(1, jobs)}", r=f"r{dice.randint(1, 2)}", w="lamps") for _ in range(dice.randint(0, 20))))
                 self.declare({f"J{n}": {"subject": dice.choice(["Nettle", "Gorse"]), "tell": {"r1": dice.choice(["history", "ready", "decide · x"])}}
                               for n in range(1, 5) if dice.random() < .4}, subjects={"Nettle": {}, "Gorse": {}})
                 said = subjects.board(self.project, self.file)
@@ -314,7 +316,9 @@ class NothingLostTest(Cards):
                         elif verb == "tell":
                             (again.add if key in read and " tell · history" not in line else again.discard)(key)
                     self.assertEqual((listed - unread - away, unread - listed - again), (set(), set()))
+                    counted.update(listed=len(listed), unread=len(unread), again=len(again & unread))
                 self.assertEqual(sorted({card["name"].casefold() for card in said["cards"]}), sorted(card["name"].casefold() for card in said["cards"]))
+        self.assertTrue(not CARDS or min(counted.values()) > 10, counted)  # logs in which nothing of the kind happens would show nothing
 
     def test_looking_changes_nothing(self):
         self.posted(told("J3 r1", "ready", "Nettle"))

@@ -160,12 +160,17 @@ class ListTest(Base):
                        "{j} {r} tell · history · old", "{j} {r} tell · decide · one is open", "{j} {r} tell · History", "{j} {r} tell · history ", "{j} {r} tell ·",
                        "{j} {r} result · x · tell: history\r", "{j} subject · Nettle", "{j} decision · yes", "{j} decision · ", "{j} decision", "{j} decision ·",
                        "{j} {r} decision · yes", "{j}  decision · two spaces", "{j} {r} decisions · x"]
-        for turn in range(250):
+        # Every other log is about one job and has only lines that count: what hangs on their order hardly ever shows in the rest.
+        count = ["{j} {r} result · what: {w}", "{j} {r} reported · x", "{j} {r} reported · x", '{j} {r} read · "read {j}" (the person, 28 Dec)']
+        if CARDS:
+            count += ["{j} {r} result · what: {w} · tell: history", "{j} {r} tell · issue · fog", "{j} {r} tell · history", "{j} decision · yes", "{j} {r} decision · yes"]
+        for turn in range(400):
             with self.subTest(turn=turn):
                 shutil.rmtree(self.folder)
                 self.folder.mkdir()
+                pick, jobs = (count, 1) if turn % 2 else (shapes, 3)
                 for day in dice.sample(["2026-11-30", "2026-12-01", EARLIER, DAY], dice.randint(1, 3)):
-                    self.log(day, *(dice.choice(shapes).format(j=f"J{dice.randint(1, 3)}", r=f"r{dice.randint(1, 2)}", w="lamps")
+                    self.log(day, *(dice.choice(pick).format(j=f"J{dice.randint(1, jobs)}", r=f"r{dice.randint(1, 2)}", w="lamps")
                                     for _ in range(dice.randint(0, 14))))
                 self.assertEqual(self.panel(catchup.listing(self.project)), self.command())
 
@@ -272,6 +277,11 @@ class TellTest(Base):
         self.assertEqual(self.listed(), [])
         self.log(DAY, "J3 r1 tell · decide · P2 is still open")
         self.assertEqual(self.listed(), ["UNREAD J3 r1"])
+
+    def test_said_after_it_was_read_it_is_not_listed_a_second_time(self):
+        """As the guide has it. On its card it is news again: test_subjects.py."""
+        self.log(DAY, result("J3 r1") + " · tell: ready", "J3 r1 reported · x", 'J3 r1 read · "read J3" (the person, x)', "J3 r1 tell · issue · fog")
+        self.assertEqual(self.listed(), [])
 
     def test_the_two_new_fields_are_no_part_of_the_next_step(self):
         self.log(DAY, result("J3 r1") + " · subject: Nettle · tell: ready", "J3 r1 reported · x")
