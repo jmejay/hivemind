@@ -124,7 +124,7 @@ export class Dashboard {
         rows.add(it.id);
         add((t, place) => this.row(t, place, it), `show-${it.id}`, ...it.buttons.map((button) => button.id));
       }
-      return kept.map((it) => it.item);
+      return kept;
     };
     const past = (card) => more(card.past.length - put("past", card.past.map((item) => [card, item])).length, "older ones are not shown here. A search finds them");
     if (now) {
@@ -142,12 +142,14 @@ export class Dashboard {
         hint = "";
         for (const card of here) {
           room -= 3 + this.subject(card).open.length;  // its tick, its history, Discuss and its pages
-          const at = list.length, items = put("open", card.items.map((item) => [card, item])), buttons = this.about(card, items);
+          const at = list.length, kept = put("open", card.items.map((item) => [card, item])), items = kept.map((it) => it.item), buttons = this.about(card, items);
           left += card.items.length - items.length;
           if (!items.length) continue;
+          const own = items.length > 1 ? buttons : [];  // with one result they stand beside its own, which saves a row
+          if (!own.length) kept[0].buttons.push(...buttons);
           rows.add(card.id);
           list.splice(at, 0, (t, place) => this.top(t, place, card, items));
-          add((t, place) => this.foot(t, place, card, buttons, true), `read-${card.id}`, `past-${card.id}`, ...buttons.map((button) => button.id));
+          add((t, place) => this.foot(t, place, card, own, true), `read-${card.id}`, `past-${card.id}`, ...buttons.map((button) => button.id));
           if (opened.has(`past-${card.id}`)) past(card);
         }
       }
@@ -270,9 +272,11 @@ export class Dashboard {
 
   // --- what can be done
 
-  /** The buttons of one result in the order drawn. `press` gives { ok, why, note, tab }: a tab is opened, and what went wrong or
-   *  was done is said. What is still open has the most important page and every launcher in sight, and the rest when it is folded out. */
-  buttons({ id, card, item, from, open }) {
+  /** The buttons of one result. `press` gives { ok, why, note, tab }: a tab is opened, and what went wrong or was done is said
+   *  `at` the result or the card it belongs to, which `name` tells to somebody who does not see where it is.
+   *  What is still open has the most important page and every launcher in sight, and the rest when it is folded out. */
+  buttons(it) {
+    const { id, card, item, from, open } = it;
     if (item.kind === "answer" || (!open && from !== "open")) return [];
     const { open: links, launch, reveal } = this.declared(item);
     const asks = (verb, one) => () => helper("dashboard.py", [verb, "--file", this.file, "--job", item.job, "--rev", item.rev, ...(one ? ["--id", one.id] : [])]);
@@ -282,14 +286,14 @@ export class Dashboard {
         tooltip: "Starts it in a new tab, as it was reviewed", press: asks("launch", one) })),
       ...(from === "open" ? [] : [this.talk(id, card, [item])]),
       ...(open && reveal ? [{ id: `reveal-${id}`, label: "Reveal in Finder", look: "quiet", tooltip: plain(reveal, 60), press: asks("reveal") }] : []),
-    ];
+    ].map((button) => ({ ...button, at: id, name: this.named(it) }));
   }
 
   /** The buttons of a whole card: the pages of its subject, and Discuss for what is open on it or else for the newest there is. */
   about(card, items) {
     return [...this.subject(card).open.map((link, i) => ({ id: `open-${card.id}-${i}`, label: plain(link.label, 60), look: "other",
       press: () => helper("dashboard.py", ["open", "--file", this.file, "--subject", card.name, "--id", link.id]) })),
-    this.talk(card.id, card, items.length ? items : card.past.slice(0, 1))];
+    this.talk(card.id, card, items.length ? items : card.past.slice(0, 1))].map((button) => ({ ...button, at: card.id, name: plain(card.name, 60) }));
   }
 
   talk(id, card, items) {
@@ -298,8 +302,8 @@ export class Dashboard {
     return { id: `discuss-${id}`, label: "Discuss", look: "quiet", tooltip: "Puts the reference in the controller's prompt. You send it", press: (cx) => this.discuss(words, cx) };
   }
 
-  /** `at` is the id of the result or the card that the button belongs to. */
-  press(at, button, cx) {
+  press(button, cx) {
+    const { at } = button;
     if (this.busy.has(button.id)) return;
     this.busy.add(button.id);
     this.notes.delete(at);
@@ -419,15 +423,13 @@ export class Dashboard {
   /** One result or answer: on a card, in a history (`past`) or `found` by a search. */
   row(t, place, it) {
     const { id, item, from, open, buttons } = it, { gone, open: links, reveal } = this.declared(item), note = this.notes.get(id), say = (text, color = t.muted) => div().text_color(color).child(plain(text));
-    const looks = (quiet) => buttons.filter(({ look }) => (look === "quiet") === quiet);
     const rest = from !== "open" && open && item.kind === "result", shown = from === "open" || rest;
     return v_flex().id(`row-${id}`).role("list_item").flex_none().px(4).pb(from === "open" ? 6 : 2).gap(2).when(item.state === "settled", (el) => el.opacity(0.7))
       .child(this.head(t, place, it))
       .child(v_flex().pl(23).pr(8).gap(4)
         .when(!!item.hold, (el) => el.child(say(item.hold ?? "", t.blocked)))
         .when(open && item.kind === "result", (el) => el.children(this.facts(t, it)))
-        .when(looks(false).length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).pt(2).children(looks(false).map((button) => this.button(t, place, it.id, this.named(it), it.id, button)))))
-        .when(looks(true).length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(looks(true).map((button) => this.button(t, place, it.id, this.named(it), it.id, button)))))
+        .when(buttons.length > 0, (el) => el.child(this.bar(t, place, buttons)))
         .children(shown ? gone.map((text) => say(text)) : [])
         .when(open && this.usable && item.kind === "result" && !links.length && !gone.length, (el) => el.child(say(`No page is declared for ${item.job}.${reveal ? "" : " Ask the root where to look."}`)))
         .when(!!note, (el) => el.child(say(note?.text ?? "", note?.bad ? t.blocked : t.foreground))));
@@ -460,21 +462,21 @@ export class Dashboard {
         .when(!!asks, (el) => el.child(div().w_full().pl(14).text_color(t.blocked).child(open ? plain(item.ask ?? "") : start(item.ask ?? "", 160)))));
   }
 
-  /** The rest of a result: what the log says about it, and what became of it. */
+  /** The rest of a result: what the log says about it that is not in sight already, and what became of it. */
   facts(t, { item, from }) {
-    const { title, what, stage, see, needs, answer, next, read } = item, loud = from === "open" && item.asks;
-    return [["What", what !== title && what], ["Stage", stage], ["See", see], ["Needs you", needs || "", loud], ["Answer", answer], ["Next", next], ["Read", read]]
-      .filter(([label, text]) => text || label === "Needs you").map(([label, text, loud]) => this.view.part(t, label, text, !!loud));
+    const { title, what, ask, stage, see, needs, answer, next, read } = item, here = from === "open";
+    return [["What", what !== title && what], ["Stage", stage], ["See", see], ["Needs you", !(here && ask) && (needs || " "), here && item.asks],
+      ["Answer", answer], ["Next", next], ["Read", read]].filter(([, text]) => text).map(([label, text, loud]) => this.view.part(t, label, text.trim(), !!loud));
   }
 
   /** The end of a card: what can be done about the whole of it, and with `more` its history. */
   foot(t, place, card, buttons, more) {
     const note = this.notes.get(card.id), { gone } = this.subject(card), n = results(card.past), name = plain(card.name, 60);
     return v_flex().id(`foot-${card.id}`).flex_none().px(4).pb(8).gap(4)
-      .child(v_flex().pl(23).pr(8).gap(4)
-        .child(h_flex().flex_wrap().gap(6).children(buttons.map((button) => this.button(t, place, card.id, name, card.id, button))))
+      .when(buttons.length > 0 || gone.length > 0 || !!note, (el) => el.child(v_flex().pl(23).pr(8).gap(4)
+        .when(buttons.length > 0, (el) => el.child(this.bar(t, place, buttons)))
         .children(gone.map((text) => div().text_color(t.muted).child(plain(text))))
-        .when(!!note, (el) => el.child(div().text_color(note?.bad ? t.blocked : t.foreground).child(plain(note?.text ?? "")))))
+        .when(!!note, (el) => el.child(div().text_color(note?.bad ? t.blocked : t.foreground).child(plain(note?.text ?? ""))))))
       .when(more && card.past.length > 0, (el) => el.child(this.fold(t, place, `past-${card.id}`, `History of ${name}: ${counted(n, "worker result")}`, card.id).h(24)
         .child(div().flex_none().text_color(t.muted).child("History")).child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(counted(n, "worker result")))));
   }
@@ -505,10 +507,15 @@ export class Dashboard {
       .child(div().text_color(t.muted).child(start(title, 160)));
   }
 
-  /** `name` says what it is for, to somebody who does not see where it is. `at` is the result or card it belongs to. */
-  button(t, place, key, name, at, { id, label, look, tooltip, press }) {
-    const { view } = this, handle = this.handles.get(id), on = !this.busy.has(id);
-    view.stops.push({ handle, on, key, place, part: true });
+  /** Buttons side by side, with those for what there is to see before the others. */
+  bar(t, place, buttons) {
+    const quiet = ({ look }) => look === "quiet";
+    return h_flex().flex_wrap().gap(6).children([...buttons.filter((one) => !quiet(one)), ...buttons.filter(quiet)].map((one) => this.button(t, place, one)));
+  }
+
+  button(t, place, one) {
+    const { view } = this, { id, at, name, label, look, tooltip } = one, handle = this.handles.get(id), on = !this.busy.has(id);
+    view.stops.push({ handle, on, key: at, place, part: true });
     const paint = { main: [t.solid, t.solid, t.solid_foreground], other: [t.chrome, t.accent, t.foreground], launch: [t.chrome, t.working, t.working], quiet: [t.chrome, t.border, t.muted] }[look];
     return Button.new(id).flex_none().max_w_full().min_w(0).h(26).px(10).flex().items_center().justify_center().rounded(5).border(1).text_size(11)
       .bg(paint[0]).border_color(paint[1]).text_color(paint[2]).when(look === "main", (el) => el.font_semibold())
@@ -517,7 +524,7 @@ export class Dashboard {
       .focus((s) => s.bg(t.accent).text_color(t.chrome).border_color(t.foreground))
       .when(!!tooltip, (el) => el.tooltip(tooltip))
       .disabled(!on).accessibility_label(`${label}, for ${name}${at.startsWith("found-") ? ", in the search" : ""}`).track_focus(handle)
-      .on_mouse_down("left", view.pressed).on_click(this.once((cx) => this.press(at, { id, press }, cx)))
+      .on_mouse_down("left", view.pressed).on_click(this.once((cx) => this.press(one, cx)))
       .child(div().min_w(0).truncate().child(label));
   }
 }

@@ -141,7 +141,7 @@ describe("the cards", () => {
   test("what the root wrote for the card is what it says, with the log's own words one press away", async () => {
     const project = lamps("J3 r1 tell · decide · Approve the lamps");
     const engine = await dashboard(project);
-    assert.match(row(engine, "J3 r1"), /\nApprove the lamps\nCompare 2 with 1$/);
+    assert.match(row(engine, "J3 r1"), /\nApprove the lamps\nCompare 2 with 1\nGallery\nDiscuss$/);
     await unfold(engine, "J3 r1");
     assert.match(row(engine, "J3 r1"), /\nApprove the lamps\n[\s\S]*What\nthe lamps match your sheet, in rain too[\s\S]*Needs you\nD4, shape 1 or 2/);
   });
@@ -342,6 +342,16 @@ describe("the history", () => {
     assert.deepEqual(board(engine), { needs: ["Nettle"], past: ["Gorse"] });
   });
 
+  test("a press beside the words of the search goes to it too, and not to the list around it", async () => {
+    const engine = await dashboard(lamps(...posted("J6 r1", { subject: "Nettle", tell: "history" })));
+    await engine.click("past");
+    const [button, press] = engine.find("search").props.on_mouse_down;
+    assert.equal(button, "left");
+    assert.notEqual(engine.keyboard?.constructor, engine.find("search").kids[0].props.state.constructor);
+    assert.ok(engine.call(press, { button: "left", click_count: 1 }).stopped);
+    assert.equal(engine.keyboard, engine.find("search").kids[0].props.state);
+  });
+
   test("a result can be open on its card and in the search at once", async () => {
     const engine = await dashboard(long());
     await engine.click("past");
@@ -366,15 +376,42 @@ describe("opening a result", () => {
   test("a press on it shows all of it and what can be done, another press puts it away, and neither writes or opens anything", async () => {
     const project = lamps(...posted("J4 r1", { subject: "Gorse", tell: "ready" })), before = project.text;
     const engine = await dashboard(project);
-    assert.deepEqual(labels(engine, "J3 r1"), ["Compare 2 with 1"]);  // the most important one is there at once
+    assert.deepEqual(labels(engine, "J3 r1"), ["Compare 2 with 1", "Gallery", "Discuss"]);  // the most important one is there at once
     await unfold(engine, "J3 r1");
-    assert.match(row(engine, "J3 r1"), /the lamps match your sheet, in rain too[\s\S]*Stage\nbranch[\s\S]*See\ndocs\/a\.png[\s\S]*Needs you\nD4, shape 1 or 2[\s\S]*Next\npaint it/);
-    assert.deepEqual(labels(engine, "J3 r1"), ["Compare 2 with 1", "Report", "Reveal in Finder"]);
+    assert.match(row(engine, "J3 r1"), /the lamps match your sheet, in rain too\nD4, shape 1 or 2\nStage\nbranch[\s\S]*See\ndocs\/a\.png\nNext\npaint it/);
+    assert.deepEqual(labels(engine, "J3 r1"), ["Compare 2 with 1", "Report", "Gallery", "Reveal in Finder", "Discuss"]);
     assert.doesNotMatch(row(engine, "J4 r1"), /Next/);  // the others stay as they are
     await unfold(engine, "J3 r1");
     assert.doesNotMatch(row(engine, "J3 r1"), /Next/);
     assert.deepEqual([project.text, engine.opened, engine.ran, engine.clipboard], [before, [], [], null]);
     assert.deepEqual([...new Set(helpers(engine))], ["subjects.py show"]);
+  });
+
+  test("a question that stands in sight is not said again, and one behind the root's own words is there", async () => {
+    const project = lamps(...posted("J5 r1", { subject: "Sound", needs: "D6, record or buy", tell: "decide" }), "J5 r1 tell · decide · Choose the tyre sounds"), engine = await dashboard(project);
+    await unfold(engine, "J3 r1");
+    await unfold(engine, "J5 r1");
+    assert.equal(row(engine, "J3 r1").split("D4, shape 1 or 2").length, 2);
+    assert.match(row(engine, "J5 r1"), /Choose the tyre sounds\n[\s\S]*Needs you\nD6, record or buy/);
+    project.add('J3 r1 decision · "shape 2" (the person, 28 Dec 10:00)');
+    await engine.click("refresh");
+    await history(engine, "Nettle").catch(() => engine.click("past").then(() => history(engine, "Nettle")));
+    await unfold(engine, "J3 r1");
+    assert.match(row(engine, "J3 r1"), /Needs you\nD4, shape 1 or 2\nAnswer\n"shape 2"/);  // nor is it lost with the answer
+  });
+
+  test("a card with one open result has its buttons together, and one with more has those of the whole card below them", async () => {
+    const project = lamps(), engine = await dashboard(project);
+    assert.deepEqual([labels(engine, "J3 r1"), labels(engine, "Nettle")], [["Compare 2 with 1", "Gallery", "Discuss"], ["✓", "Compare 2 with 1", "Gallery", "Discuss"]]);
+    project.add(...posted("J4 r1", { subject: "Nettle", tell: "ready" }));
+    await engine.click("refresh");
+    assert.deepEqual([labels(engine, "J4 r1"), labels(engine, "J3 r1"), labels(engine, "Nettle")], [[], ["Compare 2 with 1"], ["✓", "Compare 2 with 1", "Gallery", "Discuss"]]);
+  });
+
+  test("the most important page stands out from the other buttons", async () => {
+    const engine = await dashboard(lamps());
+    await unfold(engine, "J3 r1");
+    assert.deepEqual(["Compare 2 with 1", "Report", "Gallery", "Discuss"].map((label) => by(engine, "Nettle", label).props.bg === "#solid"), [true, false, false, false]);
   });
 
   test("the second click of a double click presses nothing, whatever the list has moved under the pointer by then", async () => {
@@ -399,7 +436,7 @@ describe("opening a result", () => {
     project.declare({ J3: { launch: [project.launcher("jobs/j3-lamps")] } });
     const engine = await dashboard(project);
     await engine.hover(true);
-    assert.deepEqual(labels(engine, "J3 r1"), ["Launch: drive all four builds"]);
+    assert.deepEqual(labels(engine, "J3 r1"), ["Launch: drive all four builds", "Discuss"]);
     project.put("jobs/j3-lamps/try.sh", "#!/bin/sh\necho something else\n");  // and nothing was written in the log
     await unfold(engine, "J3 r1");
     assert.deepEqual(ids(engine, "launch-"), []);
@@ -695,13 +732,13 @@ describe("what a button does", () => {
     const engine = await dashboard(project);
     assert.match(row(engine, "J3 r1"), /drive all four builds: try\.sh changed since it was reviewed/);
     await engine.click("show-J3-r1");
-    assert.deepEqual(labels(engine, "J3 r1"), ["Reveal in Finder"]);
+    assert.deepEqual(labels(engine, "J3 r1"), ["Reveal in Finder", "Discuss"]);
   });
 
   test("a result with nothing declared can be discussed, and says that there is no page", async () => {
     const engine = await dashboard(new Project(posted("J9 r1")));
     await engine.click("show-J9-r1");
-    assert.deepEqual([labels(engine, "J9 r1"), labels(engine, "J9")], [[], ["✓", "Discuss"]]);
+    assert.deepEqual([labels(engine, "J9 r1"), labels(engine, "J9")], [["Discuss"], ["✓", "Discuss"]]);
     assert.match(row(engine, "J9 r1"), /No page is declared for J9/);
   });
 
@@ -890,7 +927,7 @@ describe("the dashboard file", () => {
     rmSync(join(project.dir, PAGE.path));
     const engine = await dashboard(project);
     await engine.click("show-J3-r1");
-    assert.deepEqual(labels(engine, "J3 r1"), ["Report", "Reveal in Finder"]);
+    assert.deepEqual(labels(engine, "J3 r1"), ["Report", "Gallery", "Reveal in Finder", "Discuss"]);
     assert.match(row(engine, "J3 r1"), /Compare 2 with 1: gallery\/lamps\/2--vs-1\.html is not there/);
     rmSync(join(project.dir, REPORT.path));
     await engine.click("refresh");
@@ -912,7 +949,7 @@ describe("by keyboard and by screen reader", () => {
     assert.match(row(engine, "J3 r1"), /Next\npaint it/);
     const seen = [];
     for (let i = 0; i < 7; i++) { await engine.key("tab"); seen.push(words(engine.find(on(engine))).split("\n").at(-1)); }
-    assert.deepEqual(seen, ["Compare 2 with 1", "Report", "Reveal in Finder", "Gallery", "Discuss", "✓", "what J5 r1 did"]);
+    assert.deepEqual(seen, ["Compare 2 with 1", "Report", "Gallery", "Reveal in Finder", "Discuss", "✓", "what J5 r1 did"]);
     await engine.key("shift-tab");
     assert.equal(on(engine), `read-${cardId("Bramble")}`);
     await engine.key("enter");
