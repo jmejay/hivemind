@@ -40,8 +40,9 @@ ME = os.environ.get("HC_TERMINAL_ID", "")
 PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
 CARRY_ON = ("Nothing new is authorised with this message. Read the run log and look what is live, and carry on from the "
             "first unfinished step of what the log says was authorised.")
-ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision)|D\d+ decided)\b")  # what the person was shown, and what they said
-ITEM = r"(?:J\d+ r\d+|[JD]\d+)"
+# What the person was shown, and what they said: to a decision (D), and about something they were to try (P)
+ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision)|[DP]\d+ (decided|tried|skipped|deferred|reopened))\b")
+ITEM = r"(?:J\d+ r\d+|[JDP]\d+)"
 
 
 class Refused(Exception):
@@ -445,18 +446,24 @@ def logged(folder: Path) -> list[str]:
 
 
 def overridden(line: str, log: list[str]) -> str | None:
-    """The hold that a `released` line would break: work that waits for a decision, with no answer in the person's words since it was asked."""
+    """The hold that a `released` line would break: work that waits for the person, when the last word about that question is not their answer."""
     release = re.match(r"(J\d+) released\b", line)
     if not release:
         return None
-    waits, answered, told = {}, set(), re.findall(r"J\d+", line.partition(" told ")[2])
+    waits, last, told = {}, {}, re.findall(r"J\d+", line.partition(" told ")[2])
     for text in log:
         if hold := re.match(r"(J\d+) waits for (\w+).*? · decision: (.*?)(?: · |$)", text):
-            waits[hold[1], hold[2]] = re.findall(r"D\d+", hold[3])
-        elif words := re.match(r'(D\d+) (?:(asked) |decided · ".+" \(the person, .+\))', text):
-            (answered.discard if words[2] else answered.add)(words[1])
-    return next((f"{job} waits for {decision}" for (job, source), decisions in waits.items() for decision in decisions
-                 if decision not in answered and release[1] in (job, source) and (not told or job in told)), None)
+            waits[hold[1], hold[2]] = re.findall(r"[DP]\d+", hold[3])
+        elif word := re.match(r"([DP]\d+) (?:same as ([DP]\d+)|(asked|decided|tried|skipped|deferred|reopened|waits|open|still open)\b(.*))", text):
+            theirs = word[3] in ("decided", "tried") and re.match(r' · ".+" \(the person, .+\)', word[4])
+            last[word[1]] = word[2] or bool(theirs)  # another number, or whether it is their answer
+
+    def answered(number: str | bool) -> bool:
+        for _ in last:  # and no more often, because numbers can lead round in a circle
+            number = last.get(number, False) if isinstance(number, str) else number
+        return number is True
+    return next((f"{job} waits for {number}" for (job, source), numbers in waits.items() for number in numbers
+                 if release[1] in (job, source) and (not told or job in told) and not answered(number)), None)
 
 
 def write_log(args: argparse.Namespace) -> int:
@@ -476,7 +483,7 @@ def write_log(args: argparse.Namespace) -> int:
 
 def question(key: str, log: list[str]) -> str:
     """The newest line in the log that asks something under this key. Refused if it is not for the root, is settled or was sent."""
-    kind = "result" if " " in key else "asked" if key[0] == "D" else "blocked"
+    kind = "result" if " " in key else "blocked" if key[0] == "J" else "asked"
     line = tell = sent = settled = shown = None
     for text in log:
         words, _, rest = text.partition(" · ")
@@ -491,7 +498,7 @@ def question(key: str, log: list[str]) -> str:
             sent = rest
         elif words.startswith(f"{key} reported"):
             shown = text
-        elif (words in {"result": (f"{key} decision",), "asked": (f"{key} decided",), "blocked": (f"{key} resumed", f"{key} closed")}[kind]
+        elif (words in {"result": (f"{key} decision",), "asked": (f"{key} decided", f"{key} tried"), "blocked": (f"{key} resumed", f"{key} closed")}[kind]
               or kind == "result" and shown and words == f"{key.split()[0]} decision"):
             settled = text
     if line is None:
@@ -517,7 +524,7 @@ def to_root(args: argparse.Namespace) -> int:
         text = f"You asked: \"{args.asked.strip()}\" {said}"
     else:
         if not re.fullmatch(rf"{ITEM}(?: {ITEM})*", said):
-            raise Refused("say which lines of the log: J3 r1 (a result), J3 (its blocker) or D5 (a decision)")
+            raise Refused("say which lines of the log: J3 r1 (a result), J3 (its blocker), D5 (a decision) or P7 (something to try)")
         keys = list(dict.fromkeys(re.findall(ITEM, said)))
         text = "\n".join([f"From the run log in {folder}, for you or the person to settle:", *(question(key, logged(folder)) for key in keys),
                           f"Once it is settled, write the answer in the log and tell me: hc send {me['name']} \"…\""])
@@ -546,7 +553,7 @@ def main(argv: list[str]) -> int:
     one.add_argument("brief", nargs="?", help="what the person authorised, in their words, with its scope and limits")
     one = verb("to-root", to_root, "for the coordinator: send up, once, what these lines of the run log ask")
     one.add_argument("--asked", metavar="QUESTION", help="the root's own question, for a summary that it asked for")
-    one.add_argument("what", nargs="+", help="J3 r1, J3 or D5, one or more; with --asked, the answer")
+    one.add_argument("what", nargs="+", help="J3 r1, J3, D5 or P7, one or more; with --asked, the answer")
     verb("status", status, "this project's live workers, and who hears from each")
     verb("log", write_log, "add lines to today's run log").add_argument("line", nargs="+")
     verb("check", check, "asked by bin/launch", project=False).add_argument("terminal")

@@ -521,10 +521,11 @@ class UpTest(CoordinatorCase):
         project, root, coordinator = self.coordinated("down")
         self.write(project, *(RESULT.format(key=f"J{n} r1", tell=word) for n, word in ((3, "ready"), (4, "history"), (5, "issue"), (6, "decide"))),
                    'J6 r1 decision · "yes, keep it" (the person, 29 Dec 17:00)', "J7 blocked · needs a font licence", "J7 resumed · the person bought it",
-                   "D2 asked · Nettle · keep the amber band? · from: J3", 'D2 decided · "keep it" (the person, 29 Dec)', "J8 dispatched · j8-menu")
+                   "D2 asked · Nettle · keep the amber band? · from: J3", 'D2 decided · "keep it" (the person, 29 Dec)', "J8 dispatched · j8-menu",
+                   "P2 asked · Nettle · drive it in rain · from: J3", 'P2 tried · "I can see them" (the person, 29 Dec)')
         before = self.log_of(project).read_text()
         for key, why in (("J3 r1", "tell: ready"), ("J4 r1", "tell: history"), ("J5 r1", "tell: issue"), ("J6 r1", "answered"), ("J7", "J7 resumed"),
-                         ("D2", "D2 decided"), ("J8", "no line"), ("J9 r1", "no line")):
+                         ("D2", "D2 decided"), ("P2", "P2 tried"), ("J8", "no line"), ("J9 r1", "no line")):
             done = self.up(coordinator, *key.split())
             self.assertEqual(done.returncode, 1, key)
             self.assertIn(why, done.stderr, key)
@@ -538,15 +539,15 @@ class UpTest(CoordinatorCase):
         project, root, coordinator = self.coordinated("several")
         self.write(project, RESULT.format(key="J4 r1", tell="history"), "J4 r1 tell · decide · P2 is still open",
                    "J3 blocked · an old question", "J3 resumed · settled", "J3 blocked · asks to delete art/old/ · needs: the person's yes or no",
-                   "D5 asked · Nettle · how wide is the band? I would keep 12 mm · from: J3")
-        done = self.up(coordinator, "J3", "D5", "J4", "r1")
+                   "D5 asked · Nettle · how wide is the band? I would keep 12 mm · from: J3", "P7 asked · Kestrel · does it pull well from 40? · from: J8")
+        done = self.up(coordinator, "J3", "D5", "P7", "J4", "r1")
         self.assertEqual(done.returncode, 0, done.stderr)
         self.until(lambda: self.inbox(root), "the message")
-        for needed in ("asks to delete art/old/", "how wide is the band? I would keep 12 mm", "the lamps match the sheet"):
+        for needed in ("asks to delete art/old/", "how wide is the band? I would keep 12 mm", "does it pull well from 40?", "the lamps match the sheet"):
             self.assertIn(needed, self.inbox(root)[0])
         self.assertNotIn("an old question", self.inbox(root)[0])
-        self.assertEqual([l.split(" · ")[0] for l in self.log_of(project).read_text().splitlines()[-3:]],
-                         ["J3 sent to root", "D5 sent to root", "J4 r1 sent to root"])
+        self.assertEqual([l.split(" · ")[0] for l in self.log_of(project).read_text().splitlines()[-4:]],
+                         ["J3 sent to root", "D5 sent to root", "P7 sent to root", "J4 r1 sent to root"])
         self.write(project, "J3 resumed · the person said no", "J3 blocked · asks to delete art/new/")  # another question is news again
         self.assertEqual(self.up(coordinator, "J3").returncode, 0)
 
@@ -584,7 +585,9 @@ class TwoWritersTest(CoordinatorCase):
         project, root, coordinator = self.coordinated("writers")
         before = self.log_of(project).read_text()
         for line in ("J3 r1 reported · 29 Dec 17:40", 'J3 r1 read · "read J3" (the person, 29 Dec 18:20)', 'J3 r1 decision · "yes" (the person, 29 Dec)',
-                     'J3 decision · "yes" (the person, 29 Dec)', 'D2 decided · "keep it" (the person, 29 Dec)', 'J4 closed · t9\nJ3 r1 read · "all" (the person, 29 Dec)'):
+                     'J3 decision · "yes" (the person, 29 Dec)', 'D2 decided · "keep it" (the person, 29 Dec)', 'J4 closed · t9\nJ3 r1 read · "all" (the person, 29 Dec)',
+                     'P4 tried · "they read well" (the person, 29 Dec)', 'P4 decided · "let it go" (the person, 29 Dec)', 'D6 skipped · "not now" (the person, 29 Dec)',
+                     'D6 deferred · "after the weekend" (the person, 29 Dec) · back: 2027-01-04', 'D4 reopened · "go back to D4" (the person, 29 Dec)'):
             done = self.tool(coordinator, "log", "J3 subject · Nettle", line)
             self.assertEqual(done.returncode, 1, line)
             self.assertIn("the root writes", done.stderr)
@@ -611,6 +614,24 @@ class TwoWritersTest(CoordinatorCase):
         self.assertEqual(self.tool(coordinator, "log", release).returncode, 0)
         self.assertEqual(self.tool(coordinator, "log", "D5 asked · Kestrel · the flat six does not fit. The four? · from: J8").returncode, 0)
         self.assertEqual(self.tool(coordinator, "log", release.replace("v1", "v2")).returncode, 1)  # it is open again
+
+    def test_a_hold_follows_what_a_guided_review_wrote_last(self):
+        project, root, coordinator = self.coordinated("review-holds")
+        self.assertEqual(self.tool(coordinator, "log", "D5 asked · Kestrel · which engine? · from: J8", "P4 asked · Kestrel · drive it · from: J8", "D9 asked · Kestrel · the six or the four? · from: J7",
+                                   *(f"{job} waits for J8 · decision: {number}, the person's · source: docs/a.md · needs: it is built · released by: root · now: tools · held: the rest"
+                                     for job, number in (("J9", "D5"), ("J10", "P4"), ("J11", "D9")))).returncode, 0)
+
+        def held() -> list[str]:
+            return [job for job in ("J9", "J10", "J11") if self.tool(coordinator, "log", f"J8 released v1 · docs/a.md v1 at 7c6b5a4 · told {job}").returncode]
+        self.assertEqual(held(), ["J9", "J10", "J11"])
+        words = '"{}" (the person, 29 Dec 18:00)'.format
+        for line, still in ((f"D5 decided · {words('the six')} · covers: the engine · not: the release", ["J10", "J11"]),
+                            ("D9 same as D5", ["J10"]),  # one question with two numbers, and one answer
+                            (f"P4 skipped · {words('not now')}", ["J10"]), (f"P4 tried · {words('it pulls well')}", []),
+                            (f"D5 reopened · {words('go back to D5')}", ["J9", "J11"]), (f"D5 decided · {words('the four')}", []),
+                            (f"D5 deferred · {words('after the weekend')} · back: 2027-01-04", ["J9", "J11"])):
+            self.assertEqual(self.tool(root, "log", line, cwd=project).returncode, 0, line)
+            self.assertEqual(held(), still, line)
 
     def test_lines_go_to_todays_log_beside_the_earlier_ones(self):
         project = self.project("days")
