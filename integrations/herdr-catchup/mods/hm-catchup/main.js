@@ -1,0 +1,392 @@
+// Catch Up: the results in a project's run log that were posted to the person and are not yet marked read, each with an
+// "I read it" button. Under them, what is finished but was not posted, and what has no result line.
+//
+// The log is the only record, and this file does not read it: catchup.py does, by the rules of Hivemind's guide (agent.md,
+// section 7.9). What is drawn is its last answer. A press asks it to add one line for one result, and it refuses when
+// anything is uncertain. Opening, refreshing or scrolling writes nothing, and reading approves nothing.
+
+import { View, div } from "gpui-kit";
+import { v_flex, h_flex, Button, ScrollHandle } from "gpui-base";
+import { exec, watchFolder, focused, terminals, spaces, props, appHome, theme, nextCommand, pickFolder, run, checking, closeOverlay } from "herdr";
+
+const LOG = /^worker-log-.*\.md$/;
+const MOST = 50;              // rows drawn in one section; the header counts them all
+const LOOK_EVERY = 30000;     // only where the folder cannot be watched
+const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
+
+const keyOf = (item) => `${item.job} ${item.rev}`;
+const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
+
+// Log text is data. It is only ever drawn as plain text, with a mark where a character would not show, and not endlessly.
+function plain(text, most = 400) {
+  const letters = [...text.slice(0, 2 * most + 2).replace(/\t/g, " ").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => (c === "\u200d" ? c : "\ufffd"))];
+  return letters.length > most ? `${letters.slice(0, most).join("")}… (cut short here, not in the log)` : letters.join("");
+}
+
+function day(log) {
+  const [, month, date] = log.match(/-(\d\d)-(\d\d)\.md$/) ?? [];
+  return month ? `${Number(date)} ${MONTHS[month - 1]}` : "";
+}
+
+const summary = (item) => item.what || item.line.replace(/^J\d+ r\d+ result\s*(· )?/, "");
+const needsNothing = (text) => /^(nothing|none|no)\.?$/i.test(text);
+
+// Arguments go to the program as they are, with no shell in between, and none of them is text from a log.
+async function helper(args) {
+  try {
+    const done = await exec("python3", ["-I", "-X", "utf8", `${appHome()}/mods/hm-catchup/catchup.py`, ...args]);
+    try {
+      return JSON.parse(done.stdout);
+    } catch {
+      throw new Error(done.stderr.trim().split("\n").at(-1) || `it ended with code ${done.code}`);
+    }
+  } catch (error) {
+    return { ok: false, why: `Catch Up's helper gave no answer: ${error?.message ?? error}` };
+  }
+}
+
+export default class CatchUp extends View {
+  init(_props, cx) {
+    this.at = null;       // the terminal the person was last in, and its folder
+    this.asked = null;    // what drawing last asked for
+    this.answered = null; // what the last answer was for
+    this.board = null;    // catchup.py's last answer
+    this.why = null;      // or why there is none
+    this.rows = [];       // the unread results as they stand on screen: { key, root, item, state, note, handle }
+    this.stops = [];      // what the keyboard can go to, in the order drawn
+    this.cursor = null;   // the row last marked by keyboard
+    this.hovered = this.menu = this.asking = this.again = this.fresh = false;
+    this.watching = this.watcher = null;
+    this.handle = cx.focus_handle();
+    this.handles = Object.fromEntries(["project", "refresh", "choose", "follow"].map((id) => [id, cx.focus_handle()]));
+    this.scroll = ScrollHandle.new();
+    // A press here must not take the keyboard from the terminal. It also counts as the pointer being on the list.
+    this.pressed = (_e, cx) => { this.hovered = true; cx.stop_propagation(); };
+    if (checking()) return;
+    if (props()?.overlay) this.handle.focus();
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const command = await nextCommand();
+        if (command === "refresh") this.load(cx, true);
+        if (command === "focus") this.enter(cx);
+      }
+    });
+  }
+
+  // --- which project
+
+  /** What to ask for: the project named in the layout, else the one chosen here, else the one the person is working in. */
+  where() {
+    const named = props()?.project || localStorage.getItem("project");
+    if (named) return { args: ["--project", named] };
+    const now = focused();
+    if (now?.terminal && now.cwd) this.at = { terminal: now.terminal, folder: now.cwd };
+    let at = this.at;
+    if (!at) {
+      const space = spaces().find((s) => s.active && s.folder);
+      if (space) at = { terminal: space.machine ? `${space.machine}/` : "", folder: space.folder };
+    }
+    if (!at) return { why: "Click a terminal to see the results of the project it is in." };
+    const machine = at.terminal.includes("/") ? at.terminal.split("/")[0] : null;
+    if (machine) return { why: `That terminal is on ${machine}. Catch Up only reads run logs on this computer.` };
+    return { args: this.folders(at).flatMap((folder) => ["--from", folder]) };
+  }
+
+  /** The terminal's folder, then that of the terminal that started it, and so on: a worker's results are in its root's log. */
+  folders({ terminal, folder }) {
+    const all = new Map(terminals().map((t) => [t.address, t])), seen = new Set([terminal]), list = [folder];
+    for (let up = all.get(all.get(terminal)?.parent); up && !seen.has(up.address); up = all.get(up.parent)) {
+      seen.add(up.address);
+      if (up.cwd && !up.address.includes("/")) list.push(up.cwd);
+    }
+    return [...new Set(list)];
+  }
+
+  choose(cx) {
+    cx.spawn(async (cx) => {
+      const folder = await pickFolder({ prompt: "Show results" });
+      if (!folder) return;
+      localStorage.setItem("project", folder);
+      this.menu = false;
+      cx.notify();  // drawing notices that the project changed
+    });
+  }
+
+  follow(cx) {
+    localStorage.removeItem("project");
+    this.menu = false;
+    cx.notify();
+  }
+
+  // --- the list
+
+  /** Asks the log again, once more if something changed while it was answering. `fresh` also starts the list over. */
+  load(cx, fresh = false) {
+    this.fresh ||= fresh;
+    this.again = true;
+    if (this.asking) return;
+    this.asking = true;
+    cx.spawn(async (cx) => {
+      let said, where;
+      while (this.again) {
+        this.again = false;
+        where = this.where();
+        said = await (where.args ? helper(["list", ...where.args]) : { ok: false, why: where.why });
+      }
+      this.asking = false;
+      if (this.show(said, cx)) cx.notify();
+      // After a refusal the folder stays watched, unless the project changed: a log can be gone for just a moment.
+      const answered = JSON.stringify(where);
+      if (said.ok || answered !== this.answered) this.watch(said.ok ? said.project.logs : null, cx);
+      this.answered = answered;
+    });
+  }
+
+  look() { return JSON.stringify([this.board, this.why, this.rows.map(({ key, state, note }) => [key, state, note])]); }
+
+  /** Takes over an answer and says whether that changes anything on screen. */
+  show(said, cx) {
+    const before = this.look(), fresh = this.fresh;
+    const root = said.ok ? said.project.root : null;
+    const old = said.ok && this.board?.project.root === root ? this.rows : [];
+    const unread = new Map((said.unread ?? []).map((item) => [keyOf(item), item]));
+    const rows = [];
+    const take = (key, item) => {
+      const row = old.find((r) => r.key === key) ?? { key, root, state: "unread", note: null, handle: cx.focus_handle() };
+      if (row.state !== "saving") row.state = "unread";
+      if (fresh) row.note = null;
+      row.item = item;
+      rows.push(row);
+      unread.delete(key);
+    };
+    // While somebody is at the list, rows keep their places and new ones go below.
+    if (this.within() && !fresh) {
+      for (const row of old) {
+        if (unread.has(row.key)) take(row.key, unread.get(row.key));
+        else if (said.read.includes(row.key)) rows.push(Object.assign(row, { state: "read", note: null }));
+      }
+    }
+    for (const [key, item] of [...unread]) take(key, item);
+    for (const row of this.rows) if (!rows.includes(row)) row.handle.release();
+    Object.assign(this, { board: said.ok ? said : null, why: said.ok ? null : said.why, rows, fresh: false });
+    return fresh || this.look() !== before;
+  }
+
+  within() { return this.hovered || [this.handle, ...Object.values(this.handles), ...this.rows.map((row) => row.handle)].some((h) => h.is_focused()); }
+
+  /** Rows that were read go when nobody is at the list any more, so that nothing moves under the pointer. */
+  tidy(cx) {
+    const read = this.rows.filter((row) => row.state === "read");
+    if (!read.length) return;
+    this.rows = this.rows.filter((row) => row.state !== "read");
+    for (const row of read) row.handle.release();
+    cx.notify();
+  }
+
+  watch(folder, cx) {
+    if (folder === this.watching) return;
+    this.watching = folder;
+    this.watcher?.cancel();
+    if (!folder) return;
+    cx.spawn(async (cx) => {
+      while (this.watching === folder) {
+        let paths;
+        try {
+          paths = await (this.watcher = watchFolder(folder));
+        } catch {
+          paths = [];
+        }
+        if (this.watching !== folder) return;
+        if (!paths.length) await cx.sleep(LOOK_EVERY);
+        // The folder itself in the batch means that anything may have changed.
+        if (!paths.length || paths.some((path) => LOG.test(baseName(path)) || baseName(path) === baseName(folder))) this.load(cx);
+      }
+    });
+  }
+
+  // --- marking one result read
+
+  holdOn(row) { return this.board?.hold ?? row.item.hold; }
+
+  read(row, cx) {
+    if (row.state !== "unread" || this.holdOn(row)) return;
+    row.state = "saving";
+    row.note = null;
+    if (row.handle.is_focused()) {
+      this.cursor = row.key;
+      this.handle.focus();  // not on to the next result: Enter twice marks one
+    }
+    cx.notify();
+    const { job, rev, seal } = row.item;
+    cx.spawn(async (cx) => {
+      const said = await helper(["mark", "--project", row.root, "--job", job, "--rev", rev, "--seal", seal]);
+      row.state = said.ok ? "read" : "unread";
+      row.note = said.ok ? null : said.why;
+      cx.notify();
+      this.load(cx);  // the log has the last word, also when there was no answer
+    });
+  }
+
+  // --- the keyboard
+
+  enter(cx) {
+    this.go(this.stops.find((stop) => stop.on && stop.key) ?? this.stops.find((stop) => stop.on));
+    cx.notify();
+  }
+
+  go(stop) {
+    stop?.handle.focus();
+    if (stop?.place !== undefined) this.scroll.scroll_to_item(stop.place);
+  }
+
+  move(step) {
+    const { stops } = this;
+    let i = stops.findIndex((stop) => stop.handle?.is_focused());
+    if (i < 0) i = stops.findIndex((stop) => stop.key && stop.key === this.cursor);
+    if (i < 0 && step < 0) i = 0;
+    for (let left = stops.length; left > 0; left--) {
+      i = (i + step + stops.length) % stops.length;
+      if (stops[i].on) return this.go(stops[i]);
+    }
+  }
+
+  leave(cx) {
+    if (this.menu) this.menu = false;
+    else if (props()?.overlay) closeOverlay(props().overlay);
+    else if (this.at) run("pane.focus", { terminal: this.at.terminal });
+    if (!this.hovered) this.tidy(cx);
+  }
+
+  key(event, cx) {
+    const step = { down: 1, tab: 1, up: -1, "shift-tab": -1 }[event.keystroke];
+    if (step) this.move(step);
+    else if (event.keystroke === "escape") this.leave(cx);
+    else return;
+    cx.stop_propagation();
+    cx.notify();
+  }
+
+  // --- drawing
+
+  button(t, id, name, handle, { on = true, key, place, click }) {
+    this.stops.push({ handle, on, key, place });
+    return Button.new(id).flex_none().h(24).flex().items_center().justify_center().rounded(5).border(1).border_color(t.chrome)
+      .text_size(11).text_color(on ? t.foreground : t.muted)
+      .when(on, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
+      .focus((s) => s.bg(t.selected).border_color(t.foreground))
+      .disabled(!on).accessibility_label(name).track_focus(handle)
+      .on_mouse_down("left", this.pressed).on_click(click);
+  }
+
+  header(t) {
+    const unread = this.rows.filter((row) => row.state !== "read").length, pending = this.board?.pending.length;
+    const name = this.board ? plain(this.board.project.name, 60) : "";
+    return h_flex().flex_none().h(32).px(8).gap(6).items_center()
+      .child(this.button(t, "project", `Catch Up${name && `: ${name}`}. Which project to show`, this.handles.project,
+        { click: (_e, cx) => { this.menu = !this.menu; cx.notify(); } })
+        .flex_1().min_w(0).px(4).gap(6).justify_start()
+        .child(div().flex_none().text_size(12).font_semibold().text_color(t.muted).child("Catch Up"))
+        .when(!!name, (el) => el.child(div().min_w(0).truncate().text_size(12).child(name)))
+        .child(div().flex_none().text_size(10).text_color(t.muted).child(this.menu ? "▴" : "▾")))
+      .when(!!this.board, (el) => el.child(div().id("count").role("status").flex_none().text_size(11).text_color(unread ? t.foreground : t.muted)
+        .child(`${unread} unread${pending ? ` · ${pending} pending` : ""}`)))
+      .child(this.button(t, "refresh", "Refresh", this.handles.refresh, { click: (_e, cx) => this.load(cx, true) })
+        .w(24).text_size(13).tooltip("Read the log again").child("↻"));
+  }
+
+  chooseButton(t) {
+    return this.button(t, "choose", "Choose a project folder…", this.handles.choose, { click: (_e, cx) => this.choose(cx) })
+      .px(10).border_color(t.accent).child("Choose a project folder…");
+  }
+
+  chooser(t) {
+    const fixed = props()?.project, chosen = localStorage.getItem("project");
+    const say = (text) => div().text_size(11).text_color(t.muted).child(text);
+    return v_flex().flex_none().px(12).pt(4).pb(10).gap(8).border_b(1).border_color(t.border)
+      .child(say(fixed ? "The layout names this project." : chosen ? "You chose this project." : "This follows the terminal you are in."))
+      .when(!!this.board, (el) => el.child(say(`Log folder: ${plain(this.board.project.logs)}`)))
+      .when(!fixed, (el) => el.child(h_flex().flex_wrap().gap(6).child(this.chooseButton(t))
+        .when(!!chosen, (el) => el.child(this.button(t, "follow", "Follow the terminal", this.handles.follow, { click: (_e, cx) => this.follow(cx) })
+          .px(10).border_color(t.accent).child("Follow the terminal")))));
+  }
+
+  heading(t, id, label, count, hint) {
+    return v_flex().px(12).pt(10).pb(6).gap(2)
+      .child(h_flex().id(id).role("heading").gap(6).items_center()
+        .child(div().text_size(11).font_semibold().text_color(t.foreground).child(label))
+        .child(div().text_size(11).text_color(t.muted).child(String(count))))
+      .child(div().text_size(11).text_color(t.muted).child(hint));
+  }
+
+  notice(t, text) { return div().px(12).py(8).text_size(11).text_color(t.blocked).child(plain(text)); }
+
+  /** One result. `end` is what stands on the right of its first line, `below` what is said under it. */
+  result(t, item, when, end, below) {
+    const part = (label, text, loud = false) => h_flex().items_start().gap(8)
+      .child(div().flex_none().w(60).text_size(11).text_color(loud ? t.blocked : t.muted).when(loud, (el) => el.font_semibold()).child(label))
+      .child(div().flex_1().min_w(0).text_size(11).text_color(text ? t.foreground : t.muted).when(loud, (el) => el.font_semibold()).child(plain(text || "not written down")));
+    return v_flex().id(`row-${item.job}-${item.rev}`).role("list_item").px(12).pt(6).pb(10).gap(4).border_t(1).border_color(t.border)
+      .child(h_flex().h(24).gap(8).items_center()
+        .child(div().flex_none().text_size(12).font_semibold().child(`${item.job} ${item.rev}`))
+        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(when))
+        .when(!!end, (el) => el.child(end)))
+      .child(div().pb(2).text_size(12).child(plain(summary(item)) || "No summary written down"))
+      .when(!!item.stage, (el) => el.child(part("Stage", item.stage)))
+      .when(!!item.see, (el) => el.child(part("See", item.see)))
+      .child(part("Needs you", item.needs, !!item.needs && !needsNothing(item.needs)))
+      .when(!!item.next, (el) => el.child(part("Next", item.next)))
+      .when(!!below, (el) => el.child(div().pt(2).text_size(11).text_color(t.blocked).child(plain(below ?? ""))));
+  }
+
+  unread(t, row, place) {
+    const { item, key, state } = row;
+    if (state === "read") {
+      this.stops.push({ key, on: false });
+      return this.result(t, item, `posted ${day(item.posted)}`, div().flex_none().px(10).text_size(11).text_color(t.done).child("✓ Read")).opacity(0.7);
+    }
+    const on = state === "unread" && !this.holdOn(row);
+    const button = this.button(t, `read-${item.job}-${item.rev}`, `I read it: ${key}, ${plain(summary(item), 160)}`, row.handle,
+      { on, key, place, click: (_e, cx) => this.read(row, cx) }).px(10).border_color(on ? t.accent : t.border).child(state === "saving" ? "Saving…" : "I read it");
+    return this.result(t, item, `posted ${day(item.posted)}`, button, item.hold ?? row.note);
+  }
+
+  render(cx) {
+    const t = theme(), where = JSON.stringify(this.where());
+    if (where !== this.asked && !checking()) {
+      this.asked = where;
+      this.load(cx);
+    }
+    this.stops = [];
+    const { board, rows } = this;
+    const header = this.header(t), menu = this.menu ? this.chooser(t) : null;
+    const list = [];
+    const more = (all) => { if (all.length > MOST) list.push(div().px(12).py(8).text_size(11).text_color(t.muted).child(`${all.length - MOST} more, not drawn here`)); };
+    if (!board) {
+      list.push(div().px(12).py(10).text_size(12).text_color(t.muted).child(plain(this.why ?? "Reading the run log…")));
+      if (this.why && !menu && !props()?.project) list.push(h_flex().px(12).child(this.chooseButton(t)));
+    } else {
+      if (board.hold) list.push(this.notice(t, `Nothing can be marked read just now. ${board.hold}`));
+      list.push(this.heading(t, "unread", "Unread", rows.filter((row) => row.state !== "read").length,
+        rows.length ? "“I read it” adds a line to the run log. It approves nothing." : "Nothing unread: every result posted to you is marked read."));
+      for (const row of rows.slice(0, MOST)) list.push(this.unread(t, row, list.length));
+      more(rows);
+      if (board.pending.length) {
+        list.push(this.heading(t, "pending", "Pending", board.pending.length, "Finished, but the root has not posted these to you yet."));
+        for (const item of board.pending.slice(0, MOST)) list.push(this.result(t, item, `finished ${day(item.log)}`));
+        more(board.pending);
+      }
+      if (board.missing.length) {
+        list.push(this.heading(t, "missing", "No result written", board.missing.length, "Finished, and nobody wrote down what came of it. Ask the root."));
+        for (const item of board.missing.slice(0, MOST)) list.push(div().px(12).py(6).text_size(11).border_t(1).border_color(t.border).child(plain(item.line)));
+        more(board.missing);
+      }
+    }
+    return v_flex().id("hm-catchup").role("region").accessibility_label("Catch Up").size_full().min_h(0).overflow_hidden()
+      .bg(t.chrome).text_color(t.foreground).border_t(1).border_color(t.border)
+      .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
+      .on_hover((on, cx) => { this.hovered = on; if (!on && !this.within()) this.tidy(cx); })
+      .on_mouse_down("left", this.pressed)
+      .child(header).when(!!menu, (el) => el.child(menu))
+      .child(v_flex().id("results").role("list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).children(list));
+  }
+}

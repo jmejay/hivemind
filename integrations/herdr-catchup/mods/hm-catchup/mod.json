@@ -1,0 +1,10 @@
+{
+  "place": "none",
+  "title": "Catch Up",
+  "overlay": { "kind": "dialog", "width": 420, "height": 0.8 },
+  "palette": [
+    { "title": "Catch Up: open", "command": "mod.open", "args": { "name": "hm-catchup" }, "words": "hivemind results unread read log" },
+    { "title": "Catch Up: refresh", "command": "hm-catchup.refresh", "words": "hivemind results reload" },
+    { "title": "Catch Up: use the keyboard", "command": "hm-catchup.focus", "words": "hivemind results unread read" }
+  ]
+}
