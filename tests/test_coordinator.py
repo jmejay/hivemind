@@ -142,15 +142,16 @@ class PagesTest(Base):
 
 
 class LogWordsTest(ResultsCase):
+    plain = ["J3 dispatched · j3-lamps (t4) · vehicle-artist", "J3 subject · Nettle", "J3 handoff · commit 9f8e7d6",
+             "J3 r1 result · stage: branch · what: the lamps match · see: docs/a.png · needs you: P1 · next: join it · subject: Nettle · tell: decide",
+             "J3 r1 reported · 29 Dec 18:00", "J4 dispatched · j4-times (t5) · simulation-engineer", "J4 handoff · commit 1a2b3c4", "J4 closed · t5 removed"]
+    extra = ['J3 authorised · "fix the lamps" (the person, 29 Dec 17:00) · scope: art/nettle/', "J3 blocked · asks to delete a folder · needs: yes or no",
+             "J3 sent to root · t1 · 29 Dec 17:20", "J3 resumed · the person said no", "D5 asked · Nettle · how wide? · from: J3", "D5 sent to root · t1 · 29 Dec 17:31",
+             "J4 waits for J3 · decision: D5, how wide (the person) · source: art/ · needs: J3 built it · released by: root · now: before · held: after",
+             "J3 released v1 · art/nettle/ at 9f8e7d6 · told J4", "J3 r1 sent to root · t1 · 29 Dec 17:50",
+             'lesson shared · vehicle-art "Match the lens" · J3 · deferred: for the root']
+
     def test_the_coordinators_own_lines_change_nothing_for_whoever_reads_the_log(self):
-        plain = ["J3 dispatched · j3-lamps (t4) · vehicle-artist", "J3 subject · Nettle", "J3 handoff · commit 9f8e7d6",
-                 "J3 r1 result · stage: branch · what: the lamps match · see: docs/a.png · needs you: P1 · next: join it · subject: Nettle · tell: decide",
-                 "J3 r1 reported · 29 Dec 18:00", "J4 dispatched · j4-times (t5) · simulation-engineer", "J4 handoff · commit 1a2b3c4", "J4 closed · t5 removed"]
-        extra = ['J3 authorised · "fix the lamps" (the person, 29 Dec 17:00) · scope: art/nettle/', "J3 blocked · asks to delete a folder · needs: yes or no",
-                 "J3 sent to root · t1 · 29 Dec 17:20", "J3 resumed · the person said no", "D5 asked · Nettle · how wide? · from: J3", "D5 sent to root · t1 · 29 Dec 17:31",
-                 "J4 waits for J3 · decision: D5, how wide (the person) · source: art/ · needs: J3 built it · released by: root · now: before · held: after",
-                 "J3 released v1 · art/nettle/ at 9f8e7d6 · told J4", "J3 r1 sent to root · t1 · 29 Dec 17:50",
-                 'lesson shared · vehicle-art "Match the lens" · J3 · deferred: for the root']
         mod = SRC / "integrations" / "herdr-catchup" / "mods" / "hm-catchup"
         (self.project / "cards.json").write_text(json.dumps({"project": str(self.project), "controller": "t1", "places": {}, "jobs": {}}))
 
@@ -160,13 +161,30 @@ class LogWordsTest(ResultsCase):
             said = [subprocess.run([sys.executable, "-I", "-X", "utf8", str(mod / tool), *args], capture_output=True, text=True, timeout=60) for tool, *args in tools]
             self.assertEqual([done.returncode for done in said], [0, 0, 0], [done.stderr for done in said])
             return [self.missing(), *(re.sub(r'"at": \d+', "", done.stdout) for done in said)]  # which line of the file it is
-        self.log("2026-12-29", *plain)
+        self.log("2026-12-29", *self.plain)
         before = seen()
         self.assertEqual(self.keys(), ["NO RESULT J4", "UNREAD J3 r1"])
         (self.runs / "worker-log-2026-12-29.md").unlink()
-        for line in plain:  # all of them, at every place
-            self.log("2026-12-29", line, *extra)
+        for line in self.plain:  # all of them, at every place
+            self.log("2026-12-29", line, *self.extra)
         self.assertEqual(seen(), before)
+
+    def test_a_guided_review_finds_in_them_what_is_really_asked_and_nothing_else(self):
+        def asked(*extra: str) -> list[str]:
+            """What it lists when these lines stand after every line of the log."""
+            (self.runs / "worker-log-2026-12-29.md").unlink(missing_ok=True)
+            for line in self.plain:
+                self.log("2026-12-29", line, *extra)
+            done = subprocess.run([sys.executable, "-I", "-B", str(SRC / "skills" / "guided-review" / "outstanding.py"), "--logs", str(self.runs)],
+                                  capture_output=True, text=True, timeout=60)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            return sorted(re.match(r"[A-Z ]+ [A-Z]\d+( r\d+)?", line)[0] for line in done.stdout.split("\n\n")[0].splitlines())
+        before = asked()
+        self.assertEqual(before, ["CHECK J4", "NOT LISTED P1"])
+        for line in self.extra:
+            if not re.match(r"D5 |J3 blocked|J4 waits", line):  # these are about a question
+                self.assertEqual(asked(line), before, line)
+        self.assertEqual(asked(*self.extra), [*before, "OPEN D5"])
 
 
 @unittest.skipUnless(shutil.which("hc") and shutil.which("zsh") and shutil.which("git"), "hc, zsh and git are needed")
