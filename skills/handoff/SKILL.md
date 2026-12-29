@@ -27,4 +27,4 @@ One file, one message, then wait.
 - **Kept apart:** what was measured, the known gaps, and what is your own judgement.
 - **Left behind:** uncommitted files and anything still running. There should be nothing running.
 - **Lessons used:** or "none applied". Of the lessons you were given to read: each one that changed what you did, by its file and first words, and each one that was wrong, out of date or in your way, with what happened. This is how a lesson earns its place or loses it, so do not list one out of politeness.
-- **Proposed lessons:** or "none". One line each: the rule, the scope it belongs to (`all`, `art`, `vehicle-art`, `audio`, `track`, `engineering`, `release` or a new one), and the evidence (commit, picture or log path). Do not edit the lesson files yourself: the root reviews a proposal before it is kept.
+- **Proposed lessons:** or "none". One line each: the rule, the scope it belongs to (`all`, `art`, `vehicle-art`, `audio`, `track`, `game-design`, `engineering`, `release` or a new one), and the evidence (commit, picture or log path). Do not edit the lesson files yourself: the root reviews a proposal before it is kept.

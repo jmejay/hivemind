@@ -493,7 +493,7 @@ class PackTest(Base):
                          sorted(set(ROLES) - set(CORE_ROLES)))
         self.assertEqual(sorted(p.parent.name for p in (GAMEDEV / "skills").glob("*/SKILL.md")),
                          sorted(AUDIO_SKILLS + ["identification-check", "mesh-checks", "playtest-run", "track-building"]))
-        self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "track", "vehicle-art"])
+        self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "game-design", "track", "vehicle-art"])
 
     def test_a_pack_installs_side_by_side_with_the_core(self):
         self.installed()
@@ -542,11 +542,26 @@ class LessonPruningTest(Base):
             f"- **Made-up rule {n}.** Why. *Evidence:* nowhere, not yet located.\n" for n in range(30 + extra - have)))
         return copy
 
+    def test_every_lessons_file_is_read_by_a_role_and_is_a_scope_that_the_pages_name(self):
+        self.installed()
+        roles = {role: (self.box.templates / f"{role}.md").read_text() for role in ROLES}
+        scopes = next(line for line in (SRC / "skills" / "handoff" / "SKILL.md").read_text().splitlines() if "**Proposed lessons:**" in line)
+        for path in (self.box.data / "lessons").glob("*.md"):
+            if path.stem == "README":
+                continue
+            self.assertTrue([role for role, text in roles.items() if f"lessons/{path.name}`" in text], path.name)
+            self.assertIn(f"`{path.stem}`", scopes)
+            self.assertIn(f"`{path.name}`", (SRC / "lessons" / "README.md").read_text())
+            for line in [line for line in path.read_text().splitlines() if line.startswith("- ")]:
+                self.assertRegex(line, r"^- \*\*.+\*\* .+ \*Evidence:\* .+", line)
+        self.assertIn("lessons/game-design.md`", roles["game-designer"])
+        self.assertIn("lessons/engineering.md`", roles["game-designer"])
+
     def test_no_lessons_file_is_over_the_limit_and_a_full_one_still_installs(self):
         done = self.box.install("lessons")
         self.assertEqual(done.returncode, 0, done.stderr)
         counts = dict(re.findall(r"^([a-z-]+): (\d+) of 30 ", done.stdout, re.M))
-        self.assertEqual(sorted(counts), ["all", "art", "audio", "engineering", "release", "track", "vehicle-art"])
+        self.assertEqual(sorted(counts), ["all", "art", "audio", "engineering", "game-design", "release", "track", "vehicle-art"])
         self.assertTrue(all(int(n) <= 30 for n in counts.values()), counts)
         self.assertNotIn("warning:", self.installed().stdout)
         copy = self.copy_with(-6)

@@ -8,7 +8,7 @@ One entry per rule, newest first:
 
     - **The rule, in one line.** Why, in a sentence or two. *Evidence:* project, date, and the commit, picture or document that shows it.
 
-The file an entry lives in is its scope. Here, for every project: `all.md` (every worker), `engineering.md`, `release.md`. In a pack, for one kind of project: `packs/gamedev/lessons/` has `art.md` (anything seen), `vehicle-art.md`, `audio.md` and `track.md` (roads to be driven). Use the narrowest file that fits. A new scope is a new file, listed on the `lessons:` line of each role that should read it.
+The file an entry lives in is its scope. Here, for every project: `all.md` (every worker), `engineering.md`, `release.md`. In a pack, for one kind of project: `packs/gamedev/lessons/` has `art.md` (anything seen), `vehicle-art.md`, `audio.md`, `track.md` (roads to be driven) and `game-design.md` (players and rules). Use the narrowest file that fits. A new scope is a new file, listed on the `lessons:` line of each role that should read it.
 
 ## Life of a lesson
 
