@@ -204,8 +204,9 @@ the log alone then says what belongs together, and a job without a subject has a
 | `decided` | What you answered, by revision, where the log has no decision line. It does not count for later revisions |
 | `launch` | See below |
 
-**For the root, with every new result:** say in the log which subject it is about and what it is for, and add the job to this file
-before you post the result, with what the person should look at first. Then check both. Neither command opens or writes anything:
+**For the root, or the project's coordinator (guide, section 7.17), with every new result:** say in the log which subject it is
+about and what it is for, and add the job to this file before you post the result, with what the person should look at first. Then
+check both. Neither command opens or writes anything:
 
 ```sh
 python3 integrations/herdr-catchup/mods/hm-catchup/subjects.py words --file ~/.config/herdr-app/catchup/nettle.json --project ~/games/nettle
@@ -254,9 +255,9 @@ search.
 It keeps up by watching the folder of each log. Where Herdr can't watch one, the panel looks every 30 seconds.
 
 **For the root:** a read line with `via Herdr panel` in it is the person's own press. Treat it like "read J15 r1".
-Never write one or press the button yourself: use the made-up project to try it. Add to the log with `>>`. If
-you write the whole file again at the same moment as a press, the press can be lost: the panel then shows that
-result as unread again.
+Never write one or press the button yourself: use the made-up project to try it. Add to the log with `>>`, or with
+`coordinator log`, which waits while the panel writes. If you write the whole file again at the same moment as a
+press, the press can be lost: the panel then shows that result as unread again.
 
 ## Tests
 
