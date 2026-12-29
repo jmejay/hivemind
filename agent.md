@@ -187,6 +187,7 @@ J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: 
 J3 closed · t4d killed and removed · branch kept, not merged
 J3 r1 reported · 28 Dec 17:40
 J3 r1 read · "read J3" (the person, 28 Dec 18:20)
+J3 r1 decision · "yes, good in rain, join it" (the person, 28 Dec 18:40)
 ```
 
 The log is what lets a fresh root carry on (7.12). If it is not in the log, the next root does not know it. Every job is in it in full, routine ones too: dispatch, handoff, lessons, result and closing. What the person is shown is a choice made on top of it, and never a reason to leave a line out.
@@ -207,7 +208,7 @@ A closed worker is not a told person. The log keeps the two apart, and it is the
     - **A job ID alone means the latest result of that job you had posted when they said it.** Tell them which one you marked. An earlier one stays unread and is named in your answer. One that is pending, or that you posted after their words, is not touched. "Read all" means what your last list showed.
     - **A card's name means all of it.** "Read Nettle" gets a `read` line for each result of that card that you had posted and that is still unread.
     - **If the job has no posted result,** mark nothing, say so, and post what is missing. If it was already read, say so and write nothing.
-    - **Read is not approved, and approved is not read.** A decision or playtest closes only with the person's answer in the decision list, in their words, with the date, and a `decision` line in the log for the job that asked. That answer does not mark the result read.
+    - **Read is not approved, and approved is not read.** A decision or playtest closes only with the person's answer in the decision list, in their words, with the date, and a `decision` line in the log for the result that asked (Cards, below). That answer settles the result and takes it off the list. It does not mark it read, and no `read` line is written for it.
 6. **More on the same job is a new result.** A later part, or a later stage (joined, built, live), gets the next number, says only what is new, and is pending and then unread on its own. If two results of one job are both pending, post both.
 
 **Catch the person up** when you resume, after a compaction, when the person comes back after a while, and whenever they ask for status. Run this over every dated log, not only today's (use your project's log folder):
@@ -216,14 +217,16 @@ A closed worker is not a told person. The log keeps the two apart, and it is the
 awk 'function part(name,  f, i, n, v) {n=split($0, f, " · "); for (i=2; i<=n; i++) if (index(f[i], name": ")==1) v=substr(f[i], length(name)+3); return v}
      function card(k,  j, s) {j=k; sub(/ .*/, "", j); s=subject[j]; if (tell[k]) s=s (s ? ", " : "") tell[k]; return s ? "  ["s"]" : ""}
      /^J[0-9]+ r[0-9]+ result /{k=$1" "$2; line[k]=FILENAME": "$0; has[$1]; delete owed[$1]; tell[k]=part("tell"); if (part("subject")) subject[$1]=part("subject")}
-     /^J[0-9]+ r[0-9]+ tell · /{split($0, f, " · "); tell[$1" "$2]=f[2]}
+     /^J[0-9]+ r[0-9]+ tell · /{split($0, f, " · "); tell[$1" "$2]=f[2]; delete settled[$1" "$2]}
      /^J[0-9]+ subject · /{split($0, f, " · "); subject[$1]=f[2]}
+     /^J[0-9]+ r[0-9]+ decision · /{if (($1" "$2) in told) settled[$1" "$2]}
+     /^J[0-9]+ decision · /{for (k in told) if (index(k, $1" ")==1) settled[k]}
      /^J[0-9]+ no result /{has[$1]; delete owed[$1]}
      /^J[0-9]+ r[0-9]+ reported /{told[$1" "$2]=FILENAME": "$0}
      /^J[0-9]+ r[0-9]+ read · ".+" \(the person, .+\)/{if (($1" "$2) in told) seen[$1" "$2]}
      /^J[0-9]+ handoff /{owed[$1]=FILENAME": "$0}
      /^J[0-9]+ closed /{if (!($1 in has) && !($1 in owed)) owed[$1]=FILENAME": "$0}
-     END{for (k in line) if (tell[k]!="history" && !(k in seen)) print (k in told ? "UNREAD " : "PENDING ") line[k] card(k)
+     END{for (k in line) if (tell[k]!="history" && !(k in seen) && !(k in settled)) print (k in told ? "UNREAD " : "PENDING ") line[k] card(k)
          for (k in told) if (!(k in line)) print "NO RESULT " told[k]
          for (j in owed) print "NO RESULT " owed[j]}' docs/runs/worker-log-*.md | sort
 ```
@@ -241,7 +244,7 @@ It reads the logs in the order of their names, so date them `2026-12-28`, give e
 
 The person follows subjects: a car, a track, the sound, a release. They do not follow jobs. Each subject has **one card**, and it changes as the work does. The newest result with news for them is its face. Everything else about the subject, each job, review and older version, is the card's history, there to be opened or searched.
 
-**Name the card when you dispatch,** with a line right after the dispatch line: `J3 subject · Nettle`. Use the name the person uses, spelled the same every time, and look for an existing card first. A review, a check, a viewer entry or any other job that serves a subject goes on that subject's card and never gets one of its own. A result line repeats the name in its `subject` field.
+**Name the card when you dispatch,** with a line right after the dispatch line: `J3 subject · Nettle`. Use the name the person uses, spelled the same every time (capitals do not matter), and look for an existing card first. A review, a check, a viewer entry or any other job that serves a subject goes on that subject's card and never gets one of its own. A result line repeats the name in its `subject` field.
 
 **Decide what to tell when you write the result.** `tell` is one word:
 
@@ -258,7 +261,11 @@ The person follows subjects: a car, a track, the sound, a release. They do not f
 - **No message for each routine job.** Not when it starts, not when it ends, and not as "nothing for you here". If they ask what else happened, answer from the log.
 - **A review feeds the card.** A blind look that finds nothing new is `history`. When what it found is fixed and there is a version to try, that version is the news, and brings the card back.
 
-**A tick is not a decision.** "Read", or a press on a panel's tick, says that they saw it. An open decision or playtest stays on the card, whatever came after it and whether or not it is read, until they answer. Then write their words for the job that asked: `J3 decision · "keep the amber band" (the person, 28 Dec 18:20)`. An answer does not mark anything read, either.
+**A tick is not a decision.** "Read", or a press on a panel's tick, says that they saw it. An open decision or playtest stays on the card, whatever came after it and whether or not it is read, until they answer. Then write their words for the result that asked: `J3 r1 decision · "keep the amber band" (the person, 28 Dec 18:20)`.
+
+- **An answered result is settled.** It goes to the card's history and is not listed again. Write no `read` line for it: they did not say so.
+- **Name the result.** `J3 r2 decision · …` answers r2 only. `J3 decision · …` answers every result of J3 that you had posted by then, so use it only when it does. One you had not posted is never settled by either.
+- **Still something open after the answer?** Add `J3 r1 tell · decide · P2 is still open`, and it is back.
 
 **To change where a result belongs, add a line. Never edit one that is there.** The last such line counts, over the fields in the result line:
 
@@ -268,11 +275,11 @@ J3 r1 tell · history · superseded by J8 r1, which asks P1 again
 J6 r1 tell · issue · the lamps vanish in fog, found by J9
 ```
 
-A result the person was told about leaves the list without a `read` line in only three cases: a newer one replaced it, the problem or blocker in it is settled, or it should never have been told. Say which in that line. A question it still asks is first repeated in the newer result, or it stays. A long list is no reason.
+A result the person was told about leaves the list without a `read` line in only four cases: they answered what it asked, a newer one replaced it, the problem or blocker in it is settled, or it should never have been told. For the last three, say which in a `tell · history` line. A question it still asks is first repeated in the newer result, or it stays. A long list is no reason.
 
 **Work on the way of working is another project.** Changes to hivemind, to your panels or to other tools of the root have a run log of their own, in that project's folder, with their own cards. They do not go in the log of the game or the site that happened to need them. If they are in there already, leave the lines and give those jobs a subject of their own, such as `J73 subject · Hivemind`.
 
-**Logs from before this rule** stay as they are. A result without `tell` is pending and then unread, as it always was, and a job without a subject is a card by itself. A panel may keep its own list of which older job belongs to which card. A `subject` or `tell` line in the log wins over it.
+**Logs from before this rule** stay as they are. A result without `tell` is pending and then unread, as it always was, unless a `decision` line settled it, and a job without a subject is a card by itself. A panel may keep its own list of which older job belongs to which card. A `subject` or `tell` line in the log wins over it.
 
 ### 7.10 Permissions, trust and the automatic reviewer
 

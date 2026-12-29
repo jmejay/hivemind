@@ -116,7 +116,7 @@ J11 r1 reported · 29 Dec 10:02
 J12 r1 reported · 29 Dec 10:02
 J3 r1 read · "read Nettle" (the person, 29 Dec 10:15)
 J11 r1 read · "read Nettle" (the person, 29 Dec 10:15)
-J11 decision · "I like them, keep them" (the person, 29 Dec 10:15)
+J11 r1 decision · "I like them, keep them" (the person, 29 Dec 10:15)
 ```
 
 P4 is closed by the last line, not by the two before it. Music is still unread, and D6 is still open. J9 and J10 were never mentioned, and are in the Nettle's history for whoever looks.

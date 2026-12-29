@@ -28,7 +28,7 @@ and checks that keeps that team honest, and the loop that feeds what it learns b
 - **You hear what matters.** You follow subjects, not jobs: each has one card that changes as the work does.
   You are told when there is something to decide or approve, something ready to try, a significant problem, or
   something only you can unblock, in plain words, with the proof or how to try it. It stays on the list, across
-  restarts and days, until you say "read J3" or "read Nettle". Reading is not approving: open decisions come back
+  restarts and days, until you say "read J3" or "read Nettle", or answer it. Reading is not approving: open decisions come back
   until you answer. Routine work is not announced, but every job is reviewed and is in the dated run log.
 - **Parallel work without collisions.** One worktree for each worker, scope stated as paths, and work that
   builds on another job waits until that job's result is released.

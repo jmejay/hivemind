@@ -1256,6 +1256,18 @@ class CardsTest(ResultsCase):
         self.log("2026-12-28", "J8 r1 reported · 28 Dec 10:00", 'J8 r1 read · "read J8" (the person, 28 Dec 10:05)')
         self.assertEqual(self.keys(), ["UNREAD J3 r1"])
 
+    def test_an_answer_settles_what_it_answers_and_nothing_the_person_was_not_shown(self):
+        answer = '{} decision · "keep the amber band" (the person, 28 Dec 18:20)'
+        self.log("2026-12-28", "J3 r1 result · stage: partial · what: front", "J3 r1 reported · 28 Dec 09:10", "J3 r2 result · stage: branch · what: rear",
+                 "J3 r2 reported · 28 Dec 10:10", "J30 r1 result · stage: branch · what: menus", "J30 r1 reported · 28 Dec 10:10", answer.format("J3 r1"))
+        self.assertEqual(self.keys(), ["UNREAD J3 r2", "UNREAD J30 r1"])  # it names a result: the other question stays open
+        self.log("2026-12-28", "J3 r3 result · stage: built · what: both", answer.format("J3"))
+        self.assertEqual(self.keys(), ["PENDING J3 r3", "UNREAD J30 r1"])  # it names the job: what was shown is settled, r3 was not shown
+        self.log("2026-12-28", "J3 r3 reported · 28 Dec 19:00")
+        self.assertEqual(self.keys(), ["UNREAD J3 r3", "UNREAD J30 r1"])  # and those words were no answer to it
+        self.log("2026-12-29", "J3 r2 tell · decide · P2 is still open")
+        self.assertEqual(self.keys(), ["UNREAD J3 r2", "UNREAD J3 r3", "UNREAD J30 r1"])
+
     def test_a_log_from_before_cards_prints_exactly_what_it_did(self):
         self.log("2026-12-27", self.RESULT.format("nothing"), "J3 r1 reported · 27 Dec 18:05", "J5 handoff · commit 5e6f7a8")
         self.log("2026-12-28", "J8 r1 result · stage: live · what: tell: history is a word in here, and so is subject: menus")
@@ -1270,7 +1282,7 @@ class CardsTest(ResultsCase):
         rule = guide.split("#### Cards: what the person sees")[1].split("\n### ")[0]
         self.assertEqual(re.findall(r"^\| `([a-z]+)` \|", rule, re.M), ["decide", "ready", "issue", "blocked", "history"])
         for needed in ("one card", "Quiet is not unreviewed", "Never `history` for", "superseded by", "A tick is not a decision",
-                       "stays on the card", "a run log of their own", "Never edit", "before this rule"):
+                       "stays on the card", "a run log of their own", "`J3 r2 decision · …`", "Never edit", "before this rule"):
             self.assertIn(needed, rule)
         self.assertIn("one card for each subject", guide.split("## 6. Starting a root")[1].split("\n## ")[0])
         routing = (SRC / "routing.md").read_text()
