@@ -10,7 +10,7 @@ import { v_flex, h_flex, Button, Scrollbar, ScrollHandle } from "gpui-base";
 import { exec, watchFolder, focused, terminals, spaces, props, appHome, theme, nextCommand, pickFolder, run, checking, closeOverlay } from "herdr";
 
 const LOG = /^worker-log-.*\.md$/;
-const MOST = 50;              // rows in one section; the header counts them all. Herdr stops a drawing that takes over 50 ms
+const MOST = 50;              // results drawn, unread ones first; the headings count them all. Herdr stops a drawing after 50 ms
 const LOOK_EVERY = 30000;     // only where the folder cannot be watched
 const SAFE = /^[ -~]*$/;       // most texts, and quicker to see than to clean
 const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
@@ -372,9 +372,9 @@ export default class CatchUp extends View {
     const { board, rows } = this;
     const header = this.header(t), menu = this.menu ? this.chooser(t) : null;
     const list = [];
-    const more = (n, say) => { if (n > 0) list.push(div().flex_none().px(12).py(8).text_color(t.muted).child(`${n} more, ${say}`)); };
-    const section = (id, label, hint, draw) => {
-      const all = board.counts[id], drawn = board[id].slice(0, MOST);
+    const more = (n, say) => { if (n > 0) list.push(div().flex_none().px(12).py(8).text_color(t.muted).child(`${n} ${say}`)); };
+    const section = (id, label, hint, room, draw) => {
+      const all = board.counts[id], drawn = board[id].slice(0, room);
       if (!all) return;
       list.push(this.heading(t, id, label, all, hint), ...drawn.map(draw));
       more(all - drawn.length, "not shown here");
@@ -387,9 +387,10 @@ export default class CatchUp extends View {
       list.push(this.heading(t, "unread", "Unread", this.unreadCount(),
         rows.length ? "“I read it” adds a line to the run log. It approves nothing." : "Nothing unread: every result posted to you is marked read."));
       for (const row of rows.slice(0, MOST)) list.push(this.unread(t, row, list.length));
-      more(Math.max(0, rows.length - MOST) + this.rest, "shown as you mark these read");
-      section("pending", "Pending", "Finished, but the root has not posted these to you yet.", (item) => this.result(t, item, `finished ${day(item.log)}`));
-      section("missing", "No result written", "Finished, and nobody wrote down what came of it. Ask the root.",
+      more(Math.max(0, rows.length - MOST) + this.rest, "more, shown as you mark these read");
+      section("pending", "Pending", "Finished, but the root has not posted these to you yet.", Math.max(0, MOST - rows.length),
+        (item) => this.result(t, item, `finished ${day(item.log)}`));
+      section("missing", "No result written", "Finished, and nobody wrote down what came of it. Ask the root.", MOST,
         (item) => div().flex_none().px(12).py(6).border_t(1).border_color(t.border).child(plain(item.line)));
     }
     return v_flex().id("hm-catchup").role("region").accessibility_label("Catch Up").size_full().min_h(0).overflow_hidden()

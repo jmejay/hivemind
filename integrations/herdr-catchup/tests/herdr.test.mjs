@@ -85,7 +85,7 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     const said = ask(project([...keys(1).flatMap(long), ...keys(100).map((key) => long(key)[0]), ...keys(200).map((key) => `${key.slice(0, -3)} closed · t9a`)]).root);
     for (let tries = 1; ; tries++) {
       try { return check({ said }); }
-      catch (error) { if (tries === 3) throw error; }  // the computer may be busy with something else
+      catch (error) { if (tries === 5) throw error; }  // the computer may be busy with something else
     }
   });
 

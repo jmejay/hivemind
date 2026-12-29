@@ -13,8 +13,8 @@ an **I read it** button for each result. It shows what the catch-up command in t
 - **No result written** is a job that ended without a result line. Ask the root about it.
 
 Each result shows the job and revision, the stage, what you can now do or see, the proof, what it needs from
-you and the next step. Each part shows the first 50 and counts them all. The rest of the unread ones come up as
-you mark these read. Opening, refreshing, scrolling or changing project never marks anything.
+you and the next step. The panel shows up to 50 results, unread ones first, and counts them all. The rest come
+up as you mark these read. Opening, refreshing, scrolling or changing project never marks anything.
 
 ## What a press does
 

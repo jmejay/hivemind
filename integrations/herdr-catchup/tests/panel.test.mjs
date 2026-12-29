@@ -116,11 +116,12 @@ describe("looking", () => {
     assert.equal(engine.button("read-J4-r1").props.accessibility_label, "I read it: J4 r1, No summary written down");
   });
 
-  test("a very long list draws the first 50 and says how many more there are", async () => {
+  test("a very long list draws 50 results, unread ones first, and says how many more there are", async () => {
     const all = Array.from({ length: 53 }, (_, i) => `J${i + 1} r1`);
     const engine = await panel(new Project("nettle", [...all.flatMap((key) => posted(key)), ...Array.from({ length: 51 }, (_, i) => result(`J${i + 60} r1`))]));
     assert.deepEqual(keys(engine), all.slice(0, 50));
-    assert.deepEqual(engine.text.match(/^\d+ more.*$/gm), ["3 more, shown as you mark these read", "1 more, not shown here"]);
+    assert.equal(order(engine).length, 50);
+    assert.deepEqual(engine.text.match(/^\d+ (more|not).*$/gm), ["3 more, shown as you mark these read", "51 not shown here"]);
     assert.match(words(engine.find("count")), /^53 unread · 51 pending$/);
     assert.match(words(engine.find("pending")), /51/);
     assert.ok(engine.execs.every((call) => call.args.join(" ").includes("list --most 50 ")));  // a log of any length costs the same
@@ -132,9 +133,16 @@ describe("looking", () => {
     let_go();
     await engine.settle();
     assert.match(words(engine.find("count")), /^52 unread/);
-    assert.equal(order(engine).length, 100);  // the one just read stays, and the next one waits
+    assert.equal(order(engine).length, 50);  // the one just read stays, and the next one waits
     await engine.hover(false);
     assert.deepEqual(keys(engine), all.slice(1, 51));
+  });
+
+  test("pending results get the room that unread ones leave, and every part says what is not shown", async () => {
+    const many = (from, line) => Array.from({ length: 51 }, (_, i) => line(`J${from + i}`));
+    const engine = await panel(new Project("nettle", [...posted("J1 r1"), ...posted("J2 r1"), ...many(60, (job) => result(`${job} r1`)), ...many(200, (job) => `${job} closed · t9a`)]));
+    assert.equal(order(engine).length, 50);
+    assert.deepEqual(engine.text.match(/^\d+ (more|not).*$/gm), ["3 not shown here", "1 not shown here"]);
   });
 
   test("nothing left to read is said, with what is still pending below it", async () => {
