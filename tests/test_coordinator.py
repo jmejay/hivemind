@@ -19,11 +19,11 @@ import sys
 import threading
 import time
 import unittest
-from datetime import date
+from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_hivemind import FABLE_HIGH, OTHER_USER, ROLES, SRC, STAND_IN, Base, HcCase, ResultsCase, fenced  # noqa: E402
+from test_hivemind import FABLE_HIGH, JME, OTHER_USER, ROLES, SRC, STAND_IN, Base, HcCase, ResultsCase, fenced  # noqa: E402
 
 # The same stand-in agent, with a letter box for each terminal: a root and its coordinator work in one folder.
 BY_ADDRESS = STAND_IN.replace("os.path.basename(os.getcwd())", 'os.environ["HC_TERMINAL_ID"]')
@@ -524,7 +524,7 @@ class UpTest(CoordinatorCase):
                    "D2 asked · Nettle · keep the amber band? · from: J3", 'D2 decided · "keep it" (the person, 29 Dec)', "J8 dispatched · j8-menu",
                    "P2 asked · Nettle · drive it in rain · from: J3", 'P2 tried · "I can see them" (the person, 29 Dec)')
         before = self.log_of(project).read_text()
-        for key, why in (("J3 r1", "tell: ready"), ("J4 r1", "tell: history"), ("J5 r1", "tell: issue"), ("J6 r1", "answered"), ("J7", "J7 resumed"),
+        for key, why in (("J3 r1", "tell: ready"), ("J4 r1", "tell: history"), ("J5 r1", "tell: issue"), ("J6 r1", "J6 r1 decision"), ("J7", "J7 resumed"),
                          ("D2", "D2 decided"), ("P2", "P2 tried"), ("J8", "no line"), ("J9 r1", "no line")):
             done = self.up(coordinator, *key.split())
             self.assertEqual(done.returncode, 1, key)
@@ -550,6 +550,26 @@ class UpTest(CoordinatorCase):
                          ["J3 sent to root", "D5 sent to root", "P7 sent to root", "J4 r1 sent to root"])
         self.write(project, "J3 resumed · the person said no", "J3 blocked · asks to delete art/new/")  # another question is news again
         self.assertEqual(self.up(coordinator, "J3").returncode, 0)
+
+    def test_a_question_that_was_put_off_stays_down_until_the_log_says_it_is_open_again(self):
+        project, root, coordinator = self.coordinated("later")
+        said = '"not now" (the person, 29 Dec 10:20)'
+        self.write(project, *(f"{number} asked · Nettle · {what} · from: J3" for number, what in (
+                       ("D2", "the name of the second stage"), ("D4", "which engine?"), ("D5", "how wide is the band?"), ("D9", "the band again"), ("P1", "drive it in rain"))),
+                   "D2 waits · J16's three names", 'D4 decided · "the six" (the person, 29 Dec 10:20)', f"D4 reopened · {said}",
+                   f"D5 deferred · {said} · back: when J8 hands off", "D9 same as D5", f"P1 skipped · {said}")
+        before = self.log_of(project).read_text()
+        for key, why in (("D2", "D2 waits"), ("D4", "D4 reopened"), ("D5", "D5 deferred"), ("D9", "D9 same as D5"), ("P1", "P1 skipped")):
+            done = self.up(coordinator, key)
+            self.assertEqual(done.returncode, 1, key)
+            self.assertIn(why, done.stderr, key)
+        self.assertEqual(self.log_of(project).read_text(), before)
+        self.assertEqual(self.tool(coordinator, "log", "D5 open · J8 has handed off", "D2 open · J16's three names are there").returncode, 0)
+        self.assertEqual(self.up(coordinator, "D5", "D2").returncode, 0)
+        self.until(lambda: self.inbox(root), "the message")
+        for needed in ("how wide is the band?", "J8 has handed off", "the name of the second stage", "J16's three names are there"):
+            self.assertIn(needed, self.inbox(root)[0])
+        self.assertIn("was sent", self.up(coordinator, "D5").stderr)
 
     def test_what_could_not_be_delivered_is_not_written_down_as_sent(self):
         project, root, coordinator = self.coordinated("busy")
@@ -797,6 +817,53 @@ class NewRootTest(CoordinatorCase):
         self.assertEqual(self.got(coordinator)["labels"]["root"], second)
         self.hc("keys", coordinator, "b")  # hc goes on telling the one that started it, which is no longer its root
         self.until(lambda: any(f"{coordinator} {self.got(coordinator)['name']} is blocked" in m for m in self.inbox(second)), "its root hears of it")
+
+
+class PutOffTest(CoordinatorCase):
+    """What the person put off stays put off, whoever comes and goes, and comes back on its day."""
+
+    def test_it_outlives_the_coordinator_the_root_the_day_and_the_next_install(self):
+        project, root, first = self.coordinated("put-off")
+
+        def day(ahead: int) -> str:
+            return str(date.today() + timedelta(days=ahead))
+
+        def listed(ahead: int) -> str:
+            done = subprocess.run([sys.executable, "-I", "-B", str(self.box.data / "skills" / "guided-review" / "outstanding.py"),
+                                   "--logs", str(self.log_of(project).parent), "--today", day(ahead)], capture_output=True, text=True, timeout=30)
+            self.assertEqual((done.returncode, done.stderr), (0, ""))
+            return done.stdout
+
+        def stands(coordinator: str) -> None:
+            self.assertRegex(listed(0), r'(?m)^LATER D5 \[Nettle\] how wide is the band\?.*"after the weekend" \(the person')
+            self.assertIn("D5 deferred", self.tool(coordinator, "to-root", "D5").stderr)
+            self.assertIn("J9 waits for D5", self.tool(coordinator, "log", release).stderr)
+        release = "J8 released v1 · docs/a.md v1 at 7c6b5a4 · told J9"
+        self.assertEqual(self.tool(first, "log", "D5 asked · Nettle · how wide is the band? · from: J3", "J9 waits for J8 · decision: D5, how wide the band is (the person) · "
+                                   "source: docs/a.md · needs: it is built · released by: root · now: tools · held: the rest").returncode, 0)
+        self.assertEqual(self.tool(first, "to-root", "D5").returncode, 0)
+        self.assertEqual(self.tool(root, "log", f'D5 deferred · "after the weekend" (the person, 29 Dec 10:20) · back: {day(3)}', cwd=project).returncode, 0)
+        stands(first)
+
+        yesterday = self.log_of(project).with_name(f"worker-log-{day(-1)}.md")  # it is the next day now, and nobody is left
+        self.log_of(project).rename(yesterday)
+        before = yesterday.read_text()
+        for gone in (first, root):
+            self.hc("kill", gone)
+            self.until(lambda: self.got(gone)["state"] == "finished", "gone")
+        self.assertEqual(self.box.install("install", "--profile", str(JME)).returncode, 0)
+        root = self.root(project, "put-off-2")
+        self.assertEqual(self.tool(root, "start", cwd=project).returncode, 0)
+        second = self.coordinators(project)[0]
+        self.until(lambda: self.inbox(second), "its first message")
+        stands(second)
+        self.never(lambda: self.inbox(root), "a question that was put off, asked again")
+        self.assertEqual(yesterday.read_text(), before)
+
+        self.assertRegex(listed(3), r"(?m)^OPEN D5 \[Nettle\]")  # for the root's next review
+        self.assertEqual(self.tool(root, "log", 'D5 decided · "keep it at 12" (the person, 1 Jan 09:10)', cwd=project).returncode, 0)
+        self.assertNotIn("D5", listed(3))
+        self.assertEqual(self.tool(second, "log", release).returncode, 0)
 
 
 class FirstMessageTest(CoordinatorCase):

@@ -482,7 +482,7 @@ def write_log(args: argparse.Namespace) -> int:
 
 
 def question(key: str, log: list[str]) -> str:
-    """The newest line in the log that asks something under this key. Refused if it is not for the root, is settled or was sent."""
+    """The newest line in the log that asks something under this key. Refused if it is not for the root, is settled or put off, or was sent."""
     kind = "result" if " " in key else "blocked" if key[0] == "J" else "asked"
     line = tell = sent = settled = shown = None
     for text in log:
@@ -498,7 +498,10 @@ def question(key: str, log: list[str]) -> str:
             sent = rest
         elif words.startswith(f"{key} reported"):
             shown = text
-        elif (words in {"result": (f"{key} decision",), "asked": (f"{key} decided", f"{key} tried"), "blocked": (f"{key} resumed", f"{key} closed")}[kind]
+        elif kind == "asked" and words in (f"{key} open", f"{key} still open"):  # what it waited for has come
+            line, sent, settled = f"{line.splitlines()[0]}\n{text}", None, None
+        elif (kind == "asked" and re.match(rf"{key} (decided|tried|skipped|deferred|reopened|waits|same as)\b", text)
+              or words in {"result": (f"{key} decision",), "blocked": (f"{key} resumed", f"{key} closed")}.get(kind, ())
               or kind == "result" and shown and words == f"{key.split()[0]} decision"):
             settled = text
     if line is None:
@@ -506,7 +509,7 @@ def question(key: str, log: list[str]) -> str:
     if kind == "result" and tell not in ("decide", "blocked"):
         raise Refused(f"{key} has tell: {tell}. It is on its card, and the root reads it in the log. Only decide and blocked go up")
     if settled:
-        raise Refused(f"{key} is answered: {settled}")
+        raise Refused(f"{key} does not wait for the root now: {settled}")
     if sent:
         raise Refused(f"{key} was sent to the root already: {sent}")
     return line
