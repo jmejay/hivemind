@@ -3,13 +3,15 @@
 
     dashboard.py show   --file FILE                              what is declared for each job, as far as it is there, as JSON
     dashboard.py open   --file FILE --job J3 --rev r1 --id ID    opens one declared link, or names the tab to read it in
+    dashboard.py open   --file FILE --subject Nettle --id ID     the same for a link of a whole subject
     dashboard.py reveal --file FILE --job J3 --rev r1            shows the job's folder, or a file of it, in Finder
     dashboard.py launch --file FILE --job J3 --rev r1 --id ID    names the tab that starts a reviewed launcher
     dashboard.py run    --file FILE --job J3 --rev r1 --id ID    what that tab runs: checks it all again, then becomes it
 
 FILE is written by hand and kept with the person's Herdr. README.md says what may be in it, and nothing else says what can
 be opened or started: from a run log only a job and a revision ever come here. Everything is checked when it is drawn and
-again when it is pressed. No run log is read or written here. Stdlib only, Python 3.9 or newer.
+again when it is pressed. No run log is read or written here. The file also says which card a job is on: SUBJECTS.md has
+that part, and subjects.py joins it with the log. Stdlib only, Python 3.9 or newer.
 """
 from __future__ import annotations
 
@@ -24,8 +26,11 @@ import sys
 from pathlib import Path
 
 LARGEST = 1 << 20
-TOP = {"project", "controller", "places", "worktrees", "jobs"}
-PARTS = {"kind", "open", "reveal", "decided", "launch"}
+TOP = {"project", "controller", "places", "worktrees", "jobs", "views", "subjects"}
+PARTS = {"kind", "open", "reveal", "decided", "launch", "subject", "tell"}
+ABOUT = {"about", "also", "view", "open"}
+TELL = ("decide", "ready", "issue", "blocked", "history")  # why the person is told of a result, or that they are not
+DOT = " · "
 # What `open` shows. Anything else might be run by it, or end up in an app that uploads it: .md belongs to Notion on some Macs.
 VIEWED = {".html", ".htm", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".mp4", ".mov", ".wav", ".mp3"}
 READ = {".md", ".txt"}  # read in a terminal tab
@@ -45,6 +50,15 @@ def shaped(item, needed: tuple, lists: tuple = ()) -> bool:
     return (isinstance(item, dict) and set(needed) <= set(item) <= {*needed, *lists}
             and all(isinstance(item[name], str) and item[name].strip() for name in needed)
             and all(isinstance(item[name], list) and all(isinstance(word, str) for word in item[name]) for name in lists if name in item))
+
+
+def same(name: str) -> str:
+    """What two names of one subject have in common: capitals and spaces at the ends make no difference."""
+    return name.strip().casefold()
+
+
+def named(name) -> bool:
+    return isinstance(name, str) and bool(name.strip()) and DOT not in name and len(name) <= 60
 
 
 def wrong(key: str, entry) -> str | None:
@@ -125,11 +139,75 @@ class Dashboard:
             raise Refused(f"{name}: worktrees says {said['worktrees']}, which is not one of the places.")
         self.trees = self.worktrees(self.places.get(said.get("worktrees")))
         self.problems, self.jobs = [], {}
+        self.views = self.projects(said.get("views"))
+        self.subjects: dict[str, dict] = {}   # by name, as it is written in the file
+        self.names: dict[str, str] = {}       # and by every name it has, in the form `same` gives
+        self.describe(said.get("subjects", {}))
+        self.on: dict[str, str] = {}          # by job: its subject
+        self.tell: dict[str, str] = {}        # by result: a word of TELL, and what follows it
         for key, entry in said["jobs"].items():
+            if isinstance(entry, dict) and (why := self.sort(key, entry)):
+                self.problems.append(f"{key}: {why}")
             if why := wrong(key, entry):
                 self.problems.append(f"{key}: {why}")
             else:
                 self.jobs[key] = entry
+
+    def projects(self, views) -> list[str]:
+        """What the panel can show, one at a time. The first is where everything is that nobody put elsewhere."""
+        if views is None:
+            return [Path(self.project).name]
+        names = [view["name"].strip() for view in views if isinstance(view, dict) and set(view) == {"name"} and named(view["name"])] if isinstance(views, list) else []
+        if not names or len(names) != len(views) or len(set(map(same, names))) != len(names):
+            self.problems.append('views: it has to be a list like [{"name": "Rally"}, {"name": "Tools"}], with different names.')
+            return [Path(self.project).name]
+        return names
+
+    def describe(self, subjects) -> None:
+        """Takes over the cards. A mistake in one is named, and costs it only that part: its jobs stay together."""
+        if not isinstance(subjects, dict):
+            return self.problems.append("subjects: it has to be in braces, with a name for each.")
+        for name, said in subjects.items():
+            if not named(name) or same(name) in self.names:
+                self.problems.append(f"“{name}”: this is no name for a subject, or another one has it.")
+                continue
+            said, faults = said if isinstance(said, dict) else {"": None}, []
+            if unknown := set(said) - ABOUT:
+                faults.append(f"“{sorted(unknown)[0]}” is not known here.")
+            about, also, view, links = said.get("about"), said.get("also", []), said.get("view"), said.get("open", [])
+            if about is not None and not (isinstance(about, str) and about.strip()):
+                about = faults.append("“about” has to be words.")
+            if not isinstance(also, list) or not all(map(named, also)):
+                also = faults.append("“also” has to be a list of names.") or []
+            at = next((known for known in self.views if isinstance(view, str) and same(known) == same(view)), None)
+            if view is not None and at is None:
+                faults.append(f"its view “{view}” is not one of the views.")
+            if not isinstance(links, list) or not all(shaped(link, ("label", "path")) for link in links):
+                links = faults.append("“open” has to be a list, and everything in it needs label, path.") or []
+            self.names[same(name)] = name
+            self.subjects[name] = {"about": about, "also": also, "view": at or self.views[0], "open": links}
+            self.problems += [f"{name}: {fault}" for fault in faults]
+        for name, said in self.subjects.items():
+            for other in list(said["also"]):
+                if self.names.setdefault(same(other), name) != name:
+                    said["also"].remove(other)
+                    self.problems.append(f"{name}: “{other}” is the name of {self.names[same(other)]} already.")
+
+    def sort(self, key: str, entry: dict) -> str | None:
+        """Takes over which subject a job is on and what its results are told as, or says what is the matter with that."""
+        if not {"subject", "tell"} & set(entry):
+            return None
+        if not re.fullmatch(r"J[0-9]+", key):
+            return "“subject” and “tell” belong in the entry of the job itself." if re.fullmatch(r"J[0-9]+ r[0-9]+", key) else None
+        subject, tell = entry.get("subject"), entry.get("tell", {})
+        if "subject" in entry and not (isinstance(subject, str) and same(subject) in self.names):
+            return f"its subject “{subject}” is not one of the subjects."
+        if not isinstance(tell, dict) or not all(re.fullmatch(r"r[0-9]+", rev) and isinstance(told, str) and told.split(DOT)[0] in TELL for rev, told in tell.items()):
+            return f"“tell” has to say for each revision which of {', '.join(TELL)} it is, like {{\"r1\": \"ready · Drive it in rain\"}}."
+        if subject is not None:
+            self.on[key] = self.names[same(subject)]
+        self.tell.update({f"{key} {rev}": told for rev, told in tell.items()})
+        return None
 
     @staticmethod
     def worktrees(place: Path | None) -> dict[str, Path]:
@@ -187,6 +265,17 @@ class Dashboard:
                 continue
         raise Refused(f"Nothing is declared for {job} that could be shown in Finder.")
 
+    def offered(self, items: list[dict], check, gone: list[str]) -> list[dict]:
+        """The buttons for those that are there. Why the others are not goes to `gone`."""
+        kept = []
+        for item in items:
+            try:
+                check(item)
+                kept.append({"id": ident(item), "label": item["label"]})
+            except Refused as why:
+                gone.append(f"{item['label']}: {why}")
+        return kept
+
     def chosen(self, part: str, job: str, rev: str, id: str) -> dict:
         for item in self.entry(job, rev).get(part, []):
             if ident(item) == id:
@@ -200,18 +289,8 @@ class Dashboard:
         for key in [*self.jobs, *(job for job in self.trees if job not in self.jobs)]:
             job, _, rev = key.partition(" ")
             entry, gone = self.entry(job, rev), []
-
-            def good(part, check) -> list[dict]:
-                kept = []
-                for item in entry.get(part, []):
-                    try:
-                        check(item)
-                        kept.append({"id": ident(item), "label": item["label"]})
-                    except Refused as why:
-                        gone.append(f"{item['label']}: {why}")
-                return kept
-
-            links, launchers = good("open", self.shown_by_opening), good("launch", self.ready)
+            links = self.offered(entry.get("open", []), self.shown_by_opening, gone)
+            launchers = self.offered(entry.get("launch", []), self.ready, gone)
             if "reveal" in entry:
                 try:
                     self.located(entry["reveal"])
@@ -221,15 +300,27 @@ class Dashboard:
                 reveal = self.to_reveal(job, rev).name
             except Refused:
                 reveal = None
-            jobs[key] = {"kind": entry.get("kind"), "decided": entry.get("decided", {}), "open": links, "launch": launchers, "reveal": reveal, "gone": gone}
-        return {"ok": True, "project": self.project, "controller": self.controller, "jobs": jobs, "problems": self.problems}
+            told = {result.split(" ")[1]: words for result, words in self.tell.items() if result.split(" ")[0] == key}
+            jobs[key] = {"kind": entry.get("kind"), "decided": entry.get("decided", {}), "open": links, "launch": launchers, "reveal": reveal, "gone": gone,
+                         "subject": self.on.get(key), "tell": told}
+        subjects = {}
+        for name, subject in self.subjects.items():
+            gone = []
+            subjects[name] = {**subject, "open": self.offered(subject["open"], self.shown_by_opening, gone), "gone": gone}
+        return {"ok": True, "project": self.project, "controller": self.controller, "views": self.views, "subjects": subjects, "jobs": jobs, "problems": self.problems}
 
-    def open(self, job: str, rev: str, id: str) -> dict:
-        item = self.chosen("open", job, rev, id)
+    def open(self, id: str, job: str | None = None, rev: str | None = None, subject: str | None = None) -> dict:
+        if subject is None:
+            item, whose = self.chosen("open", job, rev, id), job
+        else:
+            whose = self.names.get(same(subject))
+            item = next((link for link in self.subjects.get(whose, {}).get("open", []) if ident(link) == id), None)
+            if item is None:
+                raise Refused(f"What is declared for {subject} changed since it was shown. Press ↻ and look again.")
         path = self.shown_by_opening(item)
         if path.is_file() and path.suffix.lower() in READ:
             reader = ["glow", "-p"] if path.suffix.lower() == ".md" and shutil.which("glow") else ["less"]
-            return {"ok": True, "tab": {"name": f"{job} {item['label']}", "folder": str(path.parent), "argv": [*reader, str(path)]}}
+            return {"ok": True, "tab": {"name": f"{whose} {item['label']}", "folder": str(path.parent), "argv": [*reader, str(path)]}}
         finder(str(path))
         return {"ok": True}
 
@@ -259,8 +350,14 @@ def main(argv: list[str]) -> int:
     for verb, needed in {"show": (), "open": ("job", "rev", "id"), "reveal": ("job", "rev"), "launch": ("job", "rev", "id"), "run": ("job", "rev", "id")}.items():
         sub = verbs.add_parser(verb, allow_abbrev=False)
         for name in ("file", *needed):
-            sub.add_argument(f"--{name}", required=True)
+            sub.add_argument(f"--{name}", required=verb != "open" or name in ("file", "id"))
+        if verb == "open":
+            sub.add_argument("--subject")
     args = vars(parser.parse_args(argv))
+    if args["verb"] == "open":  # a result's link or a subject's, and nothing in between
+        args = {name: given for name, given in args.items() if given is not None}
+        if {"job", "rev", "subject"} & set(args) not in ({"job", "rev"}, {"subject"}):
+            parser.error("open needs --job and --rev, or --subject")
     verb, file = args.pop("verb"), Path(os.path.abspath(os.path.expanduser(args.pop("file"))))
     try:
         for name, shape in (("job", r"J[0-9]+"), ("rev", r"r[0-9]+"), ("id", r"[0-9a-f]{12}")):

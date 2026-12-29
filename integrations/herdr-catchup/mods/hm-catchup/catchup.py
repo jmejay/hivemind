@@ -129,6 +129,7 @@ class Logs:
         self.read: dict[str, bytes] = {}  # and the line that says so
         self.owed: dict[str, tuple[str, bytes]] = {}
         self.tell: dict[str, bytes] = {}  # by result: why the person is told, `history` if they are not, and what follows the word
+        self.retold: set[str] = set()  # the results that got a `tell` line of their own
         self.subject: dict[str, bytes] = {}  # by job: the card it is on
         self.settled: dict[str, bytes] = {}  # by result: the last answer written after it was posted
         self.answers: list[tuple[str, str | None, bytes, str, int]] = []  # each one: job, revision, words, log, place
@@ -161,17 +162,18 @@ class Logs:
             self.place[key] = self.lines
             self.tell[key] = part(line, b"tell")
             if on := part(line, b"subject"):
-                self.subject[job] = on
+                self.put_on(job, on)
             self.began.pop(job, None)
             settled.add(job)
             self.owed.pop(job, None)
         elif found := TELL.match(line):
             self.tell[key_of(found)] = line.split(DOT, 1)[1]
+            self.retold.add(key_of(found))
             self.settled.pop(key_of(found), None)
             if word_of(self.tell[key_of(found)]) != b"history":
                 self.place[key_of(found)] = self.lines
         elif found := SUBJECT.match(line):
-            self.subject[found[1].decode()] = line.split(DOT)[1]
+            self.put_on(found[1].decode(), line.split(DOT)[1])
         elif found := NO_RESULT.match(line):
             settled.add(found[1].decode())
             self.owed.pop(found[1].decode(), None)
@@ -193,6 +195,10 @@ class Logs:
             job = found[1].decode()
             if job not in settled and job not in self.owed:
                 self.owed[job] = (name, line)
+
+    def put_on(self, job: str, subject: bytes) -> None:
+        self.subject.pop(job, None)  # so that the one written last is also the last in here
+        self.subject[job] = subject
 
     def told(self, key: str) -> bool:
         """Whether this result is still something for the person: not history, not answered and not read."""
@@ -268,6 +274,15 @@ def fields(line: str) -> dict:
     return said
 
 
+def whole(given: str) -> Path:
+    return Path(os.path.abspath(os.path.expanduser(given)))
+
+
+def project_said(root: Path, folder: Path) -> dict:
+    named = root.parent.parent if root.parts[-2:] == ("docs", "runs") else root
+    return {"name": named.name, "root": str(root), "logs": str(folder)}
+
+
 def described(logs: Logs, key: str) -> dict:
     """One result, as the log has it."""
     (job, rev), (name, raw) = key.split(" "), logs.results[key]
@@ -287,9 +302,8 @@ def listing(root: Path, most: int | None = None) -> dict:
     for key, (name, raw) in [*((k, v) for k, v in logs.reported.items() if k not in logs.results), *logs.owed.items()]:
         job, _, rev = key.partition(" ")
         missing.append({"job": job, "rev": rev or None, "log": name, "line": raw.decode(errors="replace")})
-    named = root.parent.parent if root.parts[-2:] == ("docs", "runs") else root
     lists = {"unread": unread, "pending": pending, "missing": missing}
-    return {"ok": True, "project": {"name": named.name, "root": str(root), "logs": str(folder)}, "hold": logs.hold(),
+    return {"ok": True, "project": project_said(root, folder), "hold": logs.hold(),
             "counts": {name: len(items) for name, items in lists.items()}, **{name: items[:most] for name, items in lists.items()},
             "read": [k for k in logs.read if k in logs.results]}
 
@@ -358,13 +372,12 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     if args.verb == "mark" and not len(args.job) == len(args.rev) == len(args.seal):
         parser.error("every --job needs its own --rev and --seal")
-    folder = lambda given: Path(os.path.abspath(os.path.expanduser(given)))
     try:
         if args.verb == "mark":
             first, *more = zip(args.job, args.rev, args.seal)
-            said = mark(folder(args.project), *first, *more)
+            said = mark(whole(args.project), *first, *more)
         else:
-            said = listing(folder(args.project) if args.project else project_of([folder(start) for start in args.starts]), args.most)
+            said = listing(whole(args.project) if args.project else project_of([whole(start) for start in args.starts]), args.most)
     except Refused as why:
         said = {"ok": False, "why": str(why)}
     print(json.dumps(said))

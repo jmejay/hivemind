@@ -150,6 +150,69 @@ class ShowTest(Base):
                 self.assertIn("nettle.json", said["why"])
 
 
+class SubjectsTest(Base):
+    """Which card a job is on, which project a card is in, and what older results are told as."""
+
+    def test_subjects_views_and_what_is_told_are_passed_on(self):
+        self.put(self.gallery / "nettle.html")
+        self.declare({"J3": {"subject": "nettle ", "tell": {"r1": "decide · Approve the lamps", "r2": "history"}}, "J4": {"subject": "Panel"}},
+                     views=[{"name": "Rally"}, {"name": "Tools"}],
+                     subjects={"Nettle": {"about": "Small rally car", "also": ["Old Nettle"], "open": [{"label": "Gallery", "path": "gallery/nettle.html"}]},
+                               "Panel": {"view": "Tools"}})
+        said = self.show()
+        self.assertEqual((said["problems"], said["views"]), ([], ["Rally", "Tools"]))
+        nettle, panel = said["subjects"]["Nettle"], said["subjects"]["Panel"]
+        self.assertEqual((nettle["about"], nettle["also"], nettle["view"], [link["label"] for link in nettle["open"]]),
+                         ("Small rally car", ["Old Nettle"], "Rally", ["Gallery"]))
+        self.assertEqual((panel["about"], panel["also"], panel["view"], panel["open"], panel["gone"]), (None, [], "Tools", [], []))
+        self.assertEqual((said["jobs"]["J3"]["subject"], said["jobs"]["J3"]["tell"]), ("Nettle", {"r1": "decide · Approve the lamps", "r2": "history"}))
+        self.assertEqual(said["jobs"]["J4"]["tell"], {})
+
+    def test_a_file_from_before_there_were_subjects_still_works(self):
+        self.declare({"J3": {"kind": "Car model"}})
+        said = self.show()
+        self.assertEqual((said["problems"], said["views"], said["subjects"], said["jobs"]["J3"]["subject"]), ([], ["nettle"], {}, None))
+
+    def test_a_page_of_a_subject_is_opened_and_only_that_one(self):
+        self.put(self.gallery / "nettle.html"), self.put(self.gallery / "a.html")
+        self.declare({"J3": {"subject": "Nettle", "open": [{"label": "Page", "path": "gallery/a.html"}]}},
+                     subjects={"Nettle": {"open": [{"label": "Gallery", "path": "gallery/nettle.html"}, {"label": "Gone", "path": "gallery/gone.html"}]}})
+        said = self.show()
+        link = said["subjects"]["Nettle"]["open"]
+        self.assertEqual([one["label"] for one in link], ["Gallery"])
+        self.assertIn("Gone: gallery/gone.html is not there", said["subjects"]["Nettle"]["gone"][0])
+        self.assertTrue(self.ask("open", "--subject", "nettle", "--id", link[0]["id"])["ok"])
+        self.assertEqual(self.called(), [["open", str(self.gallery / "nettle.html")]])
+        for args in (("--subject", "Nettle", "--id", said["jobs"]["J3"]["open"][0]["id"]), ("--subject", "Gorse", "--id", link[0]["id"]),
+                     ("--job", "J3", "--rev", "r1", "--id", link[0]["id"])):
+            self.assertFalse(self.ask("open", *args)["ok"], args)
+        self.assertEqual(len(self.called()), 1)
+
+    def test_a_mistake_is_named_and_does_not_take_the_links_away(self):
+        self.put(self.gallery / "a.html")
+        page = {"open": [{"label": "Page", "path": "gallery/a.html"}]}
+        self.declare({"J1": {**page, "subject": "Nettel"}, "J2": {**page, "tell": {"r1": "maybe"}}, "J3": {**page, "tell": "history"}, "J4": {**page, "tell": {"one": "history"}},
+                      "J5 r1": {**page, "subject": "Nettle"}, "J6": {**page, "subject": 3}, "J7": {**page, "tell": {"r1": "decide · which"}, "subject": "Nettle"}},
+                     subjects={"Nettle": {}, "Gorse": {"view": "Nowhere"}, "Kestrel": {"also": "Turbo"}, "Marlin": {"abuot": "x"}, " ": {}, "Orca": {"also": ["nettle"]}})
+        said = self.show()
+        problems = {p.split(": ")[0]: p for p in said["problems"]}
+        self.assertEqual(sorted(problems), sorted(["J1", "J2", "J3", "J4", "J5 r1", "J6", "Gorse", "Kestrel", "Marlin", "“ ”", "Orca"]))
+        self.assertIn("Nettel", problems["J1"])
+        for key in ("J1", "J2", "J3", "J4", "J5 r1", "J6", "J7"):
+            self.assertEqual([link["label"] for link in said["jobs"][key]["open"]], ["Page"], key)
+            if key != "J7":
+                self.assertEqual((said["jobs"][key]["subject"], said["jobs"][key]["tell"]), (None, {}), key)
+        self.assertEqual(sorted(said["subjects"]), ["Gorse", "Kestrel", "Marlin", "Nettle", "Orca"])  # no reason to break a card up
+        self.assertEqual((said["subjects"]["Gorse"]["view"], said["subjects"]["Orca"]["also"]), (said["views"][0], []))
+
+    def test_views_that_make_no_sense_are_named_and_one_is_left(self):
+        for views in ([], "Rally", [{"name": ""}], [{"name": "Rally"}, {"name": "rally"}], [{"title": "Rally"}], ["Rally"]):
+            with self.subTest(views=views):
+                self.declare({}, views=views)
+                said = self.show()
+                self.assertEqual((said["views"], [p.split(": ")[0] for p in said["problems"]]), (["nettle"], ["views"]))
+
+
 class OpenTest(Base):
     """A press opens exactly the one declared thing, or nothing."""
 
