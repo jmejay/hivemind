@@ -10,6 +10,9 @@
 # label: hc run --label launcher=<name> ... That holds for that terminal only,
 # and it fails closed too: an unknown name, or a label that cannot be read,
 # starts nothing, and the role's usual launcher is not used in its place.
+#
+# In a project that has a coordinator (section 7.17 of the guide) it also asks
+# bin/coordinator whether this terminal may start: see `check` there.
 set -u
 die() { printf 'hivemind launch: %s\n' "$1" >&2; exit "${2:-78}"; }
 
@@ -19,9 +22,10 @@ here=$(cd "$(dirname "$0")/.." && pwd -P) || die "cannot find my own folder" 70
 if [ -n "${HC_TERMINAL_ID:-}" ]; then
   command -v hc >/dev/null 2>&1 || die "this is hc terminal $HC_TERMINAL_ID but hc is not on PATH, so its launcher label cannot be read. Nothing was started." 127
   command -v python3 >/dev/null 2>&1 || die "python3 not found, so this terminal's launcher label cannot be read. Nothing was started." 127
-  picked=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null |
-    python3 -I -B -c 'import json, sys; print((json.load(sys.stdin).get("labels") or {}).get("launcher", ""))' 2>/dev/null) ||
+  facts=$(hc get "$HC_TERMINAL_ID" --json 2>/dev/null |
+    python3 -I -B -c 'import json, sys; t = json.load(sys.stdin); print(t.get("template") or "", (t.get("labels") or {}).get("launcher", ""), sep="|")' 2>/dev/null) ||
     die "cannot read the labels of terminal $HC_TERMINAL_ID from hc. Nothing was started." 70
+  picked=${facts#*|}
   if [ -n "$picked" ]; then
     case $picked in *[!A-Za-z0-9_-]*) die "bad launcher label: $picked" 64 ;; esac
     [ -f "$here/launchers/$picked" ] || die "this terminal's label asks for launcher \"$picked\", which the installed profile does not have. Nothing was started, and the role's usual launcher was not used in its place." 78
@@ -29,6 +33,10 @@ if [ -n "${HC_TERMINAL_ID:-}" ]; then
     while IFS= read -r word || [ -n "$word" ]; do set -- "$@" "$word"; done < "$here/launchers/$picked"
     [ $# -ge 1 ] || die "launcher file $here/launchers/$picked is empty" 70
     printf 'hivemind launch: launcher %s, asked for by this terminal: %s\n' "$picked" "$*" >&2
+  fi
+  # Started as a role: with a coordinator, only it starts workers, and only once each. What the check says is the reason.
+  if [ -n "${facts%%|*}" ]; then
+    why=$(python3 -I -B "$here/bin/coordinator" check "$HC_TERMINAL_ID" 2>&1) || die "${why:-the check for a coordinator failed}. Nothing was started." 78
   fi
 fi
 

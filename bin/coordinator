@@ -1,0 +1,535 @@
+#!/usr/bin/env python3
+"""The one coordinator of a project, between the root and its workers (section 7.17 of the guide, agent.md).
+
+For the root:
+    coordinator start [--launcher NAME] [--log DIR] [--take-over] ["what the person authorised"]
+                                       start the project's coordinator, or find the live one again
+For the coordinator:
+    coordinator to-root J3 r1 J7 D5    send up, once, what these lines of the run log ask
+    coordinator to-root --asked "the root's question" "the answer"
+For both:
+    coordinator status                 this project's live workers, and who hears from each
+    coordinator log "a line" ...       add lines to today's run log
+Run by the system itself:
+    coordinator check TERMINAL         bin/launch asks whether this terminal may start as the role it was given
+    coordinator watch                  tell whoever took a lost parent's place what hc would have told the parent
+
+hc decides who hears that a terminal is blocked or has ended: its parent, by address, set once when it starts. And the first
+message names whoever ran `hc run`, not `--parent`. So a worker reports to the coordinator only if the coordinator itself
+started it. `check` refuses the other ways, and `watch` covers what is left without a parent. Stdlib only.
+"""
+from __future__ import annotations
+
+import argparse
+import fcntl
+import functools
+import glob
+import hashlib
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+from datetime import date, datetime
+from pathlib import Path
+
+SCRIPT = Path(__file__).resolve()
+INSTALLED = SCRIPT.parents[1]
+ME = os.environ.get("HC_TERMINAL_ID", "")
+PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
+CARRY_ON = ("Nothing new is authorised with this message. Read the run log and look what is live, and carry on from the "
+            "first unfinished step of what the log says was authorised.")
+ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision)|D\d+ decided)\b")  # what the person was shown, and what they said
+ITEM = r"(?:J\d+ r\d+|[JD]\d+)"
+
+
+class Refused(Exception):
+    """Why nothing was done, in words for whoever asked."""
+
+
+def run(*argv: str, **more) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=180, stdin=subprocess.DEVNULL, **more)
+
+
+# --- what hc knows
+
+def terminals() -> dict[str, dict]:
+    """Every terminal, live and finished, by address. One question, so that all of it is of the same moment."""
+    question = json.dumps({"jsonrpc": "2.0", "id": 1, "method": "terminal.list", "params": {"all": True}})
+    try:
+        done = subprocess.run(["hc", "connect"], input=question + "\n", capture_output=True, text=True, timeout=60)
+        return {t["address"]: t for t in json.loads(done.stdout.splitlines()[0])["result"]["terminals"]}
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, IndexError, TypeError):
+        raise Refused("hc did not say which terminals there are")
+
+
+def live(everything: dict[str, dict]) -> dict[str, dict]:
+    return {address: t for address, t in everything.items() if t["state"] == "live"}
+
+
+def protocol(terminal: dict | None) -> str | None:
+    """`worker`, `blind` or `coordinator` for a terminal started as one of the installed roles. None for any other, like a root."""
+    name = (terminal or {}).get("template")
+    known = INSTALLED / "roles" / str(name)
+    return known.read_text().strip() if name and known.is_file() else None
+
+
+def label(terminal: dict, name: str) -> str:
+    return (terminal.get("labels") or {}).get(name, "")
+
+
+def state(terminal: dict) -> str:
+    return (terminal.get("status") or {}).get("state", "")
+
+
+def named(terminal: dict) -> str:
+    return " ".join(word for word in (terminal["address"], terminal.get("name")) if word)
+
+
+def called(terminal: dict) -> str:
+    return named(terminal) + (f" ({state(terminal)})" if state(terminal) else "")
+
+
+def send(address: str, text: str, *options: str) -> str | None:
+    """None when it was typed, or hc's reason. While the other program asks a permission question hc types nothing and keeps nothing."""
+    done = run("hc", "send", *options, address, text)
+    if done.returncode == 0:
+        return None
+    try:
+        return json.loads(done.stderr)["error"]["message"]
+    except (ValueError, KeyError, TypeError):
+        return done.stderr.strip() or f"hc send ended with {done.returncode}"
+
+
+# --- which project, and who runs it
+
+@functools.lru_cache(maxsize=None)
+def project_of(folder: str) -> str | None:
+    """The main checkout of the repository a folder is in, so that all its worktrees are one project. None outside a repository."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    done = run("git", "-C", folder, "rev-parse", "--git-common-dir", env={**env, "LC_ALL": "C"})
+    if done.returncode:
+        if "not a git repository" in done.stderr:
+            return None
+        raise Refused(f"git could not say which project {folder} is in: {done.stderr.strip()}")
+    common = Path(folder, done.stdout.strip()).resolve()
+    return str(common.parent if common.name == ".git" else common)
+
+
+def name_for(project: str) -> str:
+    """hc keeps names unique among live terminals, which is what makes it one for each project. It says nothing about the
+    project, because hc tells a blind reviewer the name of whoever starts it."""
+    return "coord-" + hashlib.sha256(project.encode()).hexdigest()[:6]
+
+
+def coordinator_of(project: str, alive: dict[str, dict]) -> dict | None:
+    return next((t for t in alive.values() if t["name"] == name_for(project) and protocol(t) == "coordinator"), None)
+
+
+def served(worker: dict, everything: dict[str, dict]) -> str | None:
+    """The project a worker's job number belongs to: its coordinator's, or else the one its folder is in."""
+    parent = everything.get(worker["parent"] or "")
+    if protocol(parent) == "coordinator":
+        return project_of(parent["cwd"]) or parent["cwd"]
+    return project_of(worker["cwd"])
+
+
+def workers_of(project: str, everything: dict[str, dict]) -> list[dict]:
+    return [t for t in live(everything).values() if protocol(t) in ("worker", "blind") and served(t, everything) == project]
+
+
+def orphans(project: str, everything: dict[str, dict]) -> list[dict]:
+    """Live workers whose parent is gone, and a coordinator that has another root now: hc does not tell the right one about them."""
+    alive = live(everything)
+    chief = coordinator_of(project, alive)
+    lost = [t for t in workers_of(project, everything) if t["parent"] and t["parent"] not in alive]
+    return lost + ([chief] if chief and chief["parent"] != label(chief, "root") else [])
+
+
+def this_project(args: argparse.Namespace, everything: dict[str, dict]) -> str:
+    """The one of --project, or a coordinator's own, or the one this folder is in."""
+    me = everything.get(ME)
+    folder = os.path.realpath(args.project or (me["cwd"] if protocol(me) == "coordinator" else os.getcwd()))
+    return project_of(folder) or folder
+
+
+# --- check: what the launcher asks before it starts anything
+
+def check(args: argparse.Namespace) -> int:
+    """Refuses what would break the pattern. Where no coordinator has a part in it, everything is as it was without one."""
+    everything = terminals()
+    alive, me = live(everything), everything.get(args.terminal)
+    if not me:
+        raise Refused(f"hc does not list terminal {args.terminal}")
+    parent = alive.get(me["parent"] or "")
+    if protocol(me) == "coordinator":
+        if protocol(parent):
+            raise Refused(f"only a root starts a coordinator, and {called(parent)} is a {parent['template']}")
+        if not parent:
+            raise Refused("a coordinator needs a live root as its parent, so that somebody hears when it stops")
+        if me["name"] != name_for(project_of(me["cwd"]) or me["cwd"]):
+            raise Refused(f"start a coordinator with {SCRIPT} start, which gives it the one name its project has")
+    elif protocol(me) and any(protocol(t) == "coordinator" for t in everything.values()):
+        check_worker(me, parent, project_of(me["cwd"]), everything)
+    return 0
+
+
+def check_worker(me: dict, parent: dict | None, project: str | None, everything: dict[str, dict]) -> None:
+    alive = live(everything)
+    chief = coordinator_of(project, alive) if project else None
+    if protocol(parent) in ("worker", "blind") and (chief or any(protocol(t) == "coordinator" for t in above(parent, everything))):
+        raise Refused(f"{called(parent)} is a worker, and workers do not start workers. The coordinator does: ask it")
+    if parent and not project and protocol(parent) != "coordinator":  # outside every project it belongs to whoever starts it
+        chief = next((t for t in alive.values() if protocol(t) == "coordinator" and parent["address"] in (t["parent"], label(t, "root"))), None)
+    if chief and chief is not parent:
+        raise Refused(f"{project or 'this root'} has a coordinator, {called(chief)}, and only it starts workers. "
+                      f"Give it the job: hc send {chief['name']} \"…\"")
+    if protocol(parent) != "coordinator":
+        return
+    job = label(me, "job")
+    if not re.fullmatch(r"J\d+", job):
+        raise Refused("a worker needs its job's number, --label job=J3: the log, the card and the look for a second worker go by it")
+    for other in alive.values():
+        if other is me or protocol(other) in (None, "coordinator") or began(other) > began(me):
+            continue
+        advice = "Use that one, with hc send, or close it first"
+        if os.path.realpath(other["cwd"]) == os.path.realpath(me["cwd"]):
+            raise Refused(f"{called(other)} is already at work in {me['cwd']}. {advice}")
+        if (protocol(me) == "worker" and (other["template"], label(other, "job")) == (me["template"], job)
+                and served(other, everything) == served(me, everything)):
+            raise Refused(f"{job} already has a {me['template']}: {called(other)}. {advice}")
+    if protocol(me) == "blind":
+        check_blind(me, project)
+
+
+def above(terminal: dict, everything: dict[str, dict]) -> list[dict]:
+    """Who started it, who started that one, and so on."""
+    chain = []
+    while (terminal := everything.get(terminal["parent"] or "")) and terminal not in chain:
+        chain.append(terminal)
+    return chain
+
+
+def began(terminal: dict) -> tuple:
+    """Of two that are the same, the later one gives way, also when they started in the same millisecond."""
+    return terminal["created_ms"], len(terminal["address"]), terminal["address"]
+
+
+def check_blind(me: dict, project: str | None) -> None:
+    folder = me["cwd"]
+    if telling := sorted(set(me["labels"]) - {"job", "launcher"}):
+        raise Refused(f"a blind reviewer gets no label but job and launcher, because it can read its own labels: {', '.join(telling)}")
+    if project:
+        raise Refused(f"a blind reviewer gets a folder outside every project, and {folder} is in {project}")
+    names = sorted(n for n in os.listdir(folder) if n != ".DS_Store")
+    if telling := [n for n in names if not n.lower().endswith(PICTURES) or not os.path.isfile(os.path.join(folder, n))]:
+        raise Refused(f"a blind reviewer's folder holds nothing but its pictures, and {folder} has {', '.join(telling[:3])} in it")
+    if not names:
+        raise Refused(f"there is no picture in {folder}: put a copy there before the reviewer starts")
+
+
+# --- start: one coordinator, or the one there is
+
+def start(args: argparse.Namespace) -> int:
+    everything = terminals()
+    alive = live(everything)
+    if ME not in alive:
+        raise Refused("start a coordinator from the root's own Herdr terminal: hc tells that one when it stops")
+    if protocol(alive[ME]):
+        raise Refused(f"only a root starts a coordinator, and {called(alive[ME])} is a {alive[ME]['template']}")
+    project = this_project(args, everything)
+    name, chief = name_for(project), coordinator_of(project, alive)
+    logs = log_folder(project, everything, args.log)
+    text = f"Project: {project}. You are {name}. The root is {ME}. Run log: {logs}/worker-log-<date>.md. {args.brief or CARRY_ON}"
+    code = None
+    if not chief:
+        launcher = ["--label", f"launcher={args.launcher}"] if args.launcher else []
+        done = run("hc", "run", "--bg", "--json", "--outlive-parent", "--name", name, "--label", f"root={ME}", "--label", f"log={logs}",
+                   *launcher, "--cwd", project, "coordinator", text)
+        if done.returncode == 0:
+            code = started(json.loads(done.stdout), project, logs)
+        else:  # another start may have been a moment earlier
+            chief = coordinator_of(project, live(terminals()))
+            if not chief:
+                raise Refused(f"hc did not start it: {done.stderr.strip()}")
+    if code is None:
+        code = found(chief, args, project, text, alive)
+    everything = terminals()
+    look_after(project, everything)
+    if others := [w for w in workers_of(project, everything) if (everything.get(w["parent"] or "") or {}).get("state") == "live"
+                  and protocol(everything[w["parent"]]) != "coordinator"]:
+        print("Started before, so they go on reporting to whoever started them. hc cannot move them:")
+        print("\n".join(line_for(w, everything) for w in others))
+    return code
+
+
+def started(said: dict, project: str, logs: Path) -> int:
+    if (said.get("first_message") or {}).get("sent"):
+        print(f"started: {named(said)}, the coordinator of {project}. It has your text and reports to {ME}. Run log: {logs}")
+        return 0
+    return still_asking(said)
+
+
+def still_asking(chief: dict) -> int:
+    print(f"{named(chief)} has not had its first message. Its screen says:", file=sys.stderr)
+    print("\n".join(run("hc", "read", chief["address"]).stdout.strip().splitlines()[-8:]), file=sys.stderr)
+    if chief["address"] in live(terminals()):
+        print("A question there is the person's to answer. Then run the same command again, and it sends your text.", file=sys.stderr)
+    return 1
+
+
+def found(chief: dict, args: argparse.Namespace, project: str, text: str, alive: dict[str, dict]) -> int:
+    root = label(chief, "root")
+    if root != ME:
+        if root in alive and not args.take_over:
+            raise Refused(f"{called(chief)} works for another root that is still live, {called(alive[root])}. "
+                          f"If you take that one's place, say so: {SCRIPT} start --take-over")
+        relabel(chief, f"root={ME}")
+    if args.log:
+        relabel(chief, f"log={log_folder(project, {}, args.log)}")
+    if (chief.get("first_message") or {}).get("sent") is False and not chief["turn"] and not label(chief, "briefed"):
+        if state(chief) == "blocked":
+            return still_asking(chief)
+        if state(chief) == "idle":  # hc does not send it later by itself, and never corrects what it says about it
+            if why := send(chief["address"], f"{role_text()}\n\n{text}", "--if", "idle"):
+                raise Refused(f"its first message could not be sent: {why}")
+            relabel(chief, "briefed=by-hand")
+            print(f"{named(chief)}, the coordinator of {project}, has its role and your text now.")
+            return 0
+    print(f"already live: {called(chief)}, the coordinator of {project}. Nothing was started.")
+    if root != ME and (why := send(chief["address"], f"The root is now {ME}, in place of {root}.")):
+        print(f"It could not be told that you are its root now ({why}). What it sends up reaches you all the same.")
+    if args.brief:
+        print(f"Your text was not sent, because it may have it already. If it is news: hc send {chief['name']} \"…\"")
+    return 0
+
+
+def relabel(terminal: dict, pair: str) -> None:
+    done = run("hc", "label", terminal["address"], pair)
+    if done.returncode:
+        raise Refused(f"hc could not label {named(terminal)} with {pair}: {done.stderr.strip()}")
+
+
+def role_text() -> str:
+    """The coordinator's role, as hc sends it with a first message."""
+    files = json.loads((INSTALLED / "manifest.json").read_text())["files"]
+    return Path(next(f for f in files if f.endswith("/templates/coordinator.md"))).read_text().split("\n---\n", 1)[1].strip()
+
+
+# --- status: who is at work, and who hears from them
+
+def line_for(worker: dict, everything: dict[str, dict]) -> str:
+    alive = live(everything)
+    parent = alive.get(worker["parent"] or "")
+    if protocol(parent) == "coordinator":
+        hears = "the coordinator hears from it"
+    elif parent:
+        hears = f"{parent['address']} hears from it"
+    elif not worker["parent"]:
+        hears = "started without a parent: nobody hears from it"
+    elif any(t["name"] == f"{name_for(served(worker, everything) or '')}-watch" for t in alive.values()):
+        hears = f"{worker['parent']} is gone: the watch passes on what happens to it"
+    else:
+        hears = f"{worker['parent']} is gone, and nobody hears from it until the root runs start again"
+    return " · ".join(["  " + called(worker), worker["template"], label(worker, "job") or "no job label", worker["cwd"], hears])
+
+
+def status(args: argparse.Namespace) -> int:
+    everything = terminals()
+    project = this_project(args, everything)
+    chief = coordinator_of(project, live(everything))
+    if chief:
+        print(f"{called(chief)} is the coordinator of {project}, for the root {label(chief, 'root')}. Run log: {label(chief, 'log')}")
+    else:
+        print(f"no coordinator is live for {project}. Its root starts one with: {SCRIPT} start \"what the person authorised\"")
+    workers = workers_of(project, everything)
+    print("\n".join(line_for(w, everything) for w in workers) or "  no live workers")
+    return 0
+
+
+# --- watch: for whoever has lost its parent
+
+def look_after(project: str, everything: dict[str, dict]) -> None:
+    """Starts the watch, if somebody here has lost its parent and no watch is live. It is the coordinator's child, but outlives it."""
+    alive = live(everything)
+    chief, name = coordinator_of(project, alive), f"{name_for(project)}-watch"
+    if chief and orphans(project, everything) and not any(t["name"] == name for t in alive.values()):
+        done = run("hc", "run", "--bg", "--json", "--outlive-parent", "--parent", chief["address"], "--name", name, "--cwd", project,
+                   sys.executable, str(SCRIPT), "watch", "--project", project)
+        if done.returncode and "name_taken" not in done.stderr:
+            raise Refused(f"hc did not start the watch over the workers from before: {done.stderr.strip()}")
+
+
+def news(terminal: dict) -> str | None:
+    """What hc would have told the parent."""
+    if terminal["state"] != "live":
+        how = f"signal {terminal['signal']}" if terminal.get("signal") else f"exit {terminal.get('exit_code')}"
+        return f"{named(terminal)} exited ({how}). Read: hc read {terminal['address']}"
+    if state(terminal) in ("blocked", "error"):
+        kind = (terminal.get("status") or {}).get("kind")
+        return f"{named(terminal)} is {state(terminal)}{f' ({kind})' if kind else ''}. See: hc read {terminal['address']}"
+    return None
+
+
+def watch(args: argparse.Namespace) -> int:
+    """A worker's news goes to the project's coordinator, the coordinator's own to its root, whoever they are by now."""
+    told: dict[str, int | None] = {}  # the time hc gives a change: a second question straight after the first is news too
+    while True:
+        everything = terminals()
+        project, alive = this_project(args, everything), live(everything)
+        lost = orphans(project, everything)
+        told.update({t["address"]: None for t in lost if t["address"] not in told})
+        waiting = False
+        for address in [a for a in told if a in everything]:
+            terminal, text = everything[address], news(everything[address])
+            if text and terminal["status_ms"] != told[address]:
+                chief = protocol(terminal) == "coordinator"
+                hears = alive.get(label(terminal, "root")) if chief else coordinator_of(project, alive)
+                if not hears:
+                    continue
+                if send(hears["address"], text):  # it is asking the person something: again in a moment
+                    waiting = True
+                    continue
+            told[address] = terminal["status_ms"]
+        if not lost and not waiting:
+            print("Nobody here is without a parent any more: hc itself tells the coordinator about its workers.")
+            return 0
+        time.sleep(2)
+
+
+# --- the run log, and what goes up from it
+
+def log_folder(project: str, everything: dict[str, dict], asked: str | None = None) -> Path:
+    """Where the project keeps its run logs. Found when a coordinator starts, and from then on its label says it, also after its end."""
+    if asked:
+        if not os.path.isdir(asked):
+            raise Refused(f"there is no folder {asked}")
+        return Path(os.path.realpath(asked))
+    earlier = [t for t in everything.values() if t["name"] == name_for(project) and protocol(t) == "coordinator" and label(t, "log")]
+    if earlier:
+        return Path(label(max(earlier, key=began), "log"))
+    holding = sorted({os.path.dirname(path) for depth in ("", "*/", "*/*/")
+                      for path in glob.glob(f"{glob.escape(project)}/{depth}worker-log-*.md")})
+    if len(holding) > 1:
+        raise Refused(f"there are run logs in {' and in '.join(holding)}. Say which folder is the right one: --log DIR")
+    return Path(holding[0] if holding else project)
+
+
+def append(folder: Path, lines: list[str]) -> None:
+    """At the end of today's log. The root and the Catch Up panel write there too, so it takes the lock that the panel takes."""
+    with (folder / f"worker-log-{date.today()}.md").open("a+b", buffering=0) as log:
+        for _ in range(100):
+            try:
+                fcntl.flock(log, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                break
+            except BlockingIOError:
+                time.sleep(0.1)
+        else:
+            raise Refused("the log is locked by another program. Nothing was written in it: try again")
+        size = os.fstat(log.fileno()).st_size
+        whole = not size or os.pread(log.fileno(), 1, size - 1) == b"\n"
+        log.write((("" if whole else "\n") + "".join(f"{line}\n" for line in lines)).encode())
+
+
+def write_log(args: argparse.Namespace) -> int:
+    everything = terminals()
+    writer = protocol(everything.get(ME))
+    if writer in ("worker", "blind"):
+        raise Refused("a worker writes nothing in the run log: say it in your handoff")
+    lines = [line.strip() for text in args.line for line in text.splitlines() if line.strip()]
+    for line in lines:
+        if writer == "coordinator" and ROOTS_OWN.match(line):
+            raise Refused(f"only the root writes \"{line[:60]}\": it says what the person was shown or what they said. Nothing was written")
+    append(log_folder(this_project(args, everything), everything), lines)
+    return 0
+
+
+def question(key: str, log: list[str]) -> str:
+    """The newest line in the log that asks something under this key. Refused if it is not for the root, is settled or was sent."""
+    kind = "result" if " " in key else "asked" if key[0] == "D" else "blocked"
+    line = tell = sent = settled = shown = None
+    for text in log:
+        words, _, rest = text.partition(" · ")
+        if words == f"{key} {kind}":
+            line, sent, settled, shown = text, None, None, None
+            tell = next((part[6:] for part in rest.split(" · ") if part.startswith("tell: ")), None)
+        elif line is None:
+            continue
+        elif words == f"{key} tell":  # moved, or something in it is open again
+            tell, sent, settled = rest.split(" · ")[0], None, None
+        elif words == f"{key} sent to root":
+            sent = rest
+        elif words.startswith(f"{key} reported"):
+            shown = text
+        elif (words in {"result": (f"{key} decision",), "asked": (f"{key} decided",), "blocked": (f"{key} resumed", f"{key} closed")}[kind]
+              or kind == "result" and shown and words == f"{key.split()[0]} decision"):
+            settled = text
+    if line is None:
+        raise Refused(f"there is no line \"{key} {kind} · …\" in the log. Write it first: the root gets what the log says")
+    if kind == "result" and tell not in ("decide", "blocked"):
+        raise Refused(f"{key} has tell: {tell}. It is on its card, and the root reads it in the log. Only decide and blocked go up")
+    if settled:
+        raise Refused(f"{key} is answered: {settled}")
+    if sent:
+        raise Refused(f"{key} was sent to the root already: {sent}")
+    return line
+
+
+def to_root(args: argparse.Namespace) -> int:
+    everything = terminals()
+    me = live(everything).get(ME)
+    if protocol(me) != "coordinator":
+        raise Refused("only the coordinator sends to the root with this")
+    said, keys, folder = " ".join(args.what).strip(), [], log_folder(this_project(args, everything), everything)
+    if args.asked is not None:
+        if not args.asked.strip() or not said:
+            raise Refused("a summary goes up only when the root asked for one: --asked \"its question\" \"the answer\"")
+        text = f"You asked: \"{args.asked.strip()}\" {said}"
+    else:
+        if not re.fullmatch(rf"{ITEM}(?: {ITEM})*", said):
+            raise Refused("say which lines of the log: J3 r1 (a result), J3 (its blocker) or D5 (a decision)")
+        keys = list(dict.fromkeys(re.findall(ITEM, said)))
+        log = [line for path in sorted(folder.glob("worker-log-*.md")) for line in path.read_text().splitlines()]
+        text = "\n".join([f"From the run log in {folder}, for you or the person to settle:", *(question(key, log) for key in keys),
+                          f"Once it is settled, write the answer in the log and tell me: hc send {me['name']} \"…\""])
+    if why := send(label(me, "root"), text):
+        raise Refused(f"not delivered: {why}. Nothing was written in the log. Try again at your next check")
+    if keys:
+        append(folder, [f"{key} sent to root · {label(me, 'root')} · {datetime.now().strftime('%-d %b %H:%M')}" for key in keys])
+    return 0
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(prog="coordinator", description="The one coordinator of a project.", allow_abbrev=False)
+    verbs = parser.add_subparsers(dest="verb", required=True)
+
+    def verb(name: str, does, about: str, project: bool = True) -> argparse.ArgumentParser:
+        one = verbs.add_parser(name, help=about, description=about, allow_abbrev=False)
+        one.set_defaults(does=does)
+        if project:
+            one.add_argument("--project", metavar="DIR", help="a folder of the project (default: this one)")
+        return one
+
+    one = verb("start", start, "for the root: start the project's coordinator, or find the live one again")
+    one.add_argument("--launcher", metavar="NAME", help="another launcher of the installed profile than the role's usual one")
+    one.add_argument("--log", metavar="DIR", help="the folder of the project's run logs, if it cannot be found")
+    one.add_argument("--take-over", action="store_true", help="become its root although the one before is still live")
+    one.add_argument("brief", nargs="?", help="what the person authorised, in their words, with its scope and limits")
+    one = verb("to-root", to_root, "for the coordinator: send up, once, what these lines of the run log ask")
+    one.add_argument("--asked", metavar="QUESTION", help="the root's own question, for a summary that it asked for")
+    one.add_argument("what", nargs="+", help="J3 r1, J3 or D5, one or more; with --asked, the answer")
+    verb("status", status, "this project's live workers, and who hears from each")
+    verb("log", write_log, "add lines to today's run log").add_argument("line", nargs="+")
+    verb("check", check, "asked by bin/launch", project=False).add_argument("terminal")
+    verb("watch", watch, "started by `start`, for workers whose parent is gone")
+    args = parser.parse_args(argv)
+    try:
+        return args.does(args)
+    except (Refused, OSError, subprocess.SubprocessError) as why:
+        print(why if args.verb == "check" else f"hivemind coordinator: {why}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

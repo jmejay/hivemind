@@ -1,0 +1,694 @@
+"""Tests for the coordinator between the root and the workers (the guide, section 7.17). Stdlib only, offline.
+
+They run the installed `bin/coordinator` and `bin/launch` against the real hc, in a private session with a throwaway
+home (never the user's core). The agents are stand-ins that report their status the way agent programs do and write
+down every message they get, so what these tests show is who hc really tells, and not what a page says about it.
+"""
+from __future__ import annotations
+
+import fcntl
+import json
+import os
+import re
+import shlex
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import unittest
+from datetime import date
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from test_hivemind import FABLE_HIGH, OTHER_USER, ROLES, SRC, STAND_IN, Base, HcCase  # noqa: E402
+
+# The same stand-in agent, with a letter box for each terminal: a root and its coordinator work in one folder.
+BY_ADDRESS = STAND_IN.replace("os.path.basename(os.getcwd())", 'os.environ["HC_TERMINAL_ID"]')
+PNG = b"\x89PNG\r\n\x1a\n"
+
+
+class InstalledTest(Base):
+    def test_the_role_comes_with_its_helper_and_every_path_in_it_is_real(self):
+        self.installed()
+        data, text = self.box.data, (self.box.templates / "coordinator.md").read_text()
+        helper = data / "bin" / "coordinator"
+        self.assertEqual(self.box.command("coordinator"), f"{data / 'bin' / 'launch'} {FABLE_HIGH}")
+        self.assertTrue(os.access(helper, os.X_OK))
+        self.assertEqual(helper.read_bytes(), (SRC / "bin" / "coordinator").read_bytes())
+        for place in (helper, data / "agent.md", data / "routing.md", data / "skills" / "coordinate" / "SKILL.md",
+                      data / "skills" / "blind-review" / "SKILL.md", self.box.templates / "coordinator.md"):
+            self.assertIn(f"`{place}", text)
+            self.assertTrue(place.is_file(), place)
+        for name in [*ROLES, "coordinator"]:  # no gap left in any role
+            self.assertNotRegex((self.box.templates / f"{name}.md").read_text(), r"\{[a-z]+\}")
+        kinds = {p.name: p.read_text().strip() for p in (data / "roles").iterdir()}
+        self.assertEqual(kinds, {**{role: "worker" for role in ROLES}, "visual-reviewer": "blind", "coordinator": "coordinator"})
+
+    def test_its_rules_say_what_only_the_person_and_the_root_may_do(self):
+        self.installed()
+        text = (self.box.templates / "coordinator.md").read_text()
+        for needed in ("Do what was authorised, and no more", "a finished job is not a go", "You start every worker yourself", "No manager under you",
+                       "Three things go up to the root, and nothing else", "You are not the person", "Never answer a permission question",
+                       "Never release a hold while one of its conditions is open", "Never write a `reported`, `read` or `decision` line",
+                       "A blind reviewer is told nothing", "It counts when the root has written it in the log", "The log is your memory"):
+            self.assertIn(needed, text)
+        for role in ROLES:  # and nobody else is told that they could be one
+            self.assertNotIn("skills/coordinate/", (self.box.templates / f"{role}.md").read_text(), role)
+
+    def test_a_profile_from_before_the_role_stops_the_install_and_leaves_the_old_one_working(self):
+        self.installed()
+        before = self.box.files()
+        profile = self.box.root / "mine.conf"
+        profile.write_text(OTHER_USER.replace("coordinator = mine\n", ""))
+        done = self.box.install("install", "--profile", str(profile))
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("the profile gives no launcher for role 'coordinator'; add it under [roles]", done.stderr)
+        self.assertEqual(self.box.files(), before)
+
+
+@unittest.skipUnless(shutil.which("hc") and shutil.which("zsh") and shutil.which("git"), "hc, zsh and git are needed")
+class CoordinatorCase(HcCase):
+    """A root, its project and stand-in agents. `hc keys` here is the person's hand at the keyboard."""
+    zshrc = "codexjj() { claudejj }\nclaudejj() { %s \"$HOME/stand-in.py\" }\n" % shlex.quote(sys.executable)
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        (cls.box.home / "stand-in.py").write_text(BY_ADDRESS)
+        cls.script = str(cls.box.data / "bin" / "coordinator")
+
+    # --- the people and places of a test
+
+    def project(self, name: str) -> Path:
+        """A repository with one commit and today's run log."""
+        folder = self.box.work / name
+        (folder / "docs" / "runs").mkdir(parents=True)
+        self.git(folder, "init", "-q", "-b", "main")
+        self.git(folder, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "base")
+        self.log_of(folder).write_text("the run starts\n")
+        return folder
+
+    def git(self, folder: Path, *args: str) -> None:
+        done = subprocess.run(["git", "-C", str(folder), *args], env=self.box.env, capture_output=True, text=True, timeout=30)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def worktree(self, project: Path, name: str) -> Path:
+        folder = self.box.work / f"{project.name}-{name}"
+        self.git(project, "worktree", "add", "-q", "-b", name, str(folder))
+        return folder
+
+    @staticmethod
+    def log_of(project: Path) -> Path:
+        return project / "docs" / "runs" / f"worker-log-{date.today()}.md"
+
+    def root(self, project: Path, name: str) -> str:
+        address = self.started("--name", name, "--cwd", str(project), sys.executable, str(self.box.home / "stand-in.py"))["address"]
+        self.addCleanup(self.hc, "kill", address)
+        self.until(lambda: self.status(address) == "idle", f"{name} is ready")
+        return address
+
+    def coordinated(self, name: str) -> tuple[Path, str, str]:
+        """A project, its root and its coordinator."""
+        project = self.project(name)
+        root = self.root(project, f"{name}-root")
+        done = self.tool(root, "start", "Authorised: the lamps.", cwd=project)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        coordinator = self.coordinators(project)[0]
+        self.addCleanup(self.close_all, project)
+        self.until(lambda: self.inbox(coordinator), "the coordinator's first message")
+        return project, root, coordinator
+
+    # --- acting as one of them
+
+    def by(self, terminal: str, *args: str) -> subprocess.CompletedProcess:
+        """An hc command typed in that terminal: hc takes the caller from this variable."""
+        return subprocess.run(["hc", *args], env=dict(self.box.env, HC_TERMINAL_ID=terminal), capture_output=True, text=True,
+                              timeout=120, stdin=subprocess.DEVNULL)
+
+    def tool(self, terminal: str | None, *args: str, cwd: Path | None = None) -> subprocess.CompletedProcess:
+        env = dict(self.box.env, HC_TERMINAL_ID=terminal) if terminal else self.box.env
+        return subprocess.run([self.script, *args], env=env, cwd=cwd or self.box.work, capture_output=True, text=True,
+                              timeout=120, stdin=subprocess.DEVNULL)
+
+    def dispatch(self, by: str, name: str, role: str, folder: Path, *options: str, job: str | None = "J3",
+                 task: str = "J3. Goal: the lamps.") -> dict:
+        """The guide's command, from the terminal `by`. What came of it is what hc says once the launcher has had its say."""
+        label = ["--label", f"job={job}"] if job else []
+        done = self.by(by, "run", "--bg", "--outlive-parent", *options, "--name", name, *label, "--cwd", str(folder), role, task)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        address = json.loads(done.stdout)["address"]
+        self.addCleanup(self.hc, "kill", address)
+        self.until(lambda: self.got(address)["state"] == "finished" or self.status(address), f"{name} started or was refused")
+        return self.got(address)
+
+    def refused(self, facts: dict, *needed: str) -> None:
+        said = re.sub(r"\s+", " ", self.hc("read", facts["address"]).stdout)
+        self.assertEqual((facts["state"], facts["exit_code"]), ("finished", 78), said)
+        for words in ("hivemind launch:", "Nothing was started", *needed):
+            self.assertIn(words, said)
+
+    # --- looking
+
+    def coordinators(self, project: Path) -> list[str]:
+        live = json.loads(self.hc("ls", "--json").stdout)["terminals"]
+        return [t["address"] for t in live if t.get("template") == "coordinator" and t["cwd"] == str(project)]
+
+    def close_all(self, project: Path) -> None:
+        for terminal in json.loads(self.hc("ls", "--json").stdout)["terminals"]:
+            if terminal["cwd"].startswith(str(project)):
+                self.hc("kill", terminal["address"])
+
+    def inbox(self, address: str) -> list[str]:
+        path = self.box.home / f"got-{address}.jsonl"
+        return [json.loads(line) for line in path.read_text().splitlines()] if path.exists() else []
+
+    def status(self, terminal: str) -> str:
+        return (self.got(terminal).get("status") or {}).get("state", "")
+
+    def until(self, check, what: str) -> None:
+        for _ in range(100):
+            if check():
+                return
+            time.sleep(0.1)
+        self.fail(f"never happened: {what}")
+
+    def never(self, check, what: str) -> None:
+        """Long enough for hc to have typed it: a note or a message reaches a stand-in within a second."""
+        time.sleep(2.5)
+        self.assertFalse(check(), what)
+
+
+class OneCoordinatorTest(CoordinatorCase):
+    """One for each project, started by its root, and no manager under a manager."""
+
+    def test_the_root_starts_one_and_repeating_it_starts_nothing(self):
+        project, root, coordinator = self.coordinated("lone")
+        facts = self.got(coordinator)
+        self.assertEqual((facts["template"], facts["parent"], facts["labels"]["root"], facts["die_with_parent"]),
+                         ("coordinator", root, root, False))
+        first = self.inbox(coordinator)[0]
+        for needed in ("Authorised: the lamps.", f"Project: {project}", f"The root is {root}", self.script):
+            self.assertIn(needed, first)
+        again = self.tool(root, "start", "Authorised: the lamps.", cwd=self.worktree(project, "elsewhere"))  # a worktree is the same project
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn(f"already live: {coordinator}", again.stdout)
+        self.assertIn("was not sent", again.stdout)  # or a job repeated after a restart would be done twice
+        self.assertEqual(self.coordinators(project), [coordinator])
+        self.never(lambda: len(self.inbox(coordinator)) > 1, "a second first message")
+
+    def test_two_starts_at_the_same_moment_give_one(self):
+        project = self.project("twice")
+        root = self.root(project, "twice-root")
+        self.addCleanup(self.close_all, project)
+        done = []
+        threads = [threading.Thread(target=lambda: done.append(self.tool(root, "start", "Go.", cwd=project))) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual([d.returncode for d in done], [0, 0, 0], [d.stderr for d in done])
+        self.assertEqual(len(self.coordinators(project)), 1)
+        self.assertEqual(sum("already live" in d.stdout for d in done), 2)
+
+    def test_two_projects_have_one_each_and_the_name_says_nothing_about_either(self):
+        one, _root, first = self.coordinated("gorse-rally")
+        two, _root, second = self.coordinated("kestrel-site")
+        names = [self.got(first)["name"], self.got(second)["name"]]
+        self.assertNotEqual(*names)
+        for name in names:  # a blind reviewer is told the name of whoever starts it
+            self.assertRegex(name, r"^coord-[0-9a-f]{6}$")
+        self.assertEqual((self.coordinators(one), self.coordinators(two)), ([first], [second]))
+
+    def test_no_manager_under_a_manager(self):
+        project, root, coordinator = self.coordinated("deep")
+        worker = self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        for who in (coordinator, worker):
+            done = self.tool(who, "start", "Go.", cwd=project)
+            self.assertEqual(done.returncode, 1)
+            self.assertIn("only a root starts a coordinator", done.stderr)
+            self.refused(self.dispatch(who, f"sub-{who}", "coordinator", self.project(f"deep-{who}")), "only a root starts a coordinator")
+        self.refused(self.dispatch(worker, "j4-helper", "gameplay-engineer", self.worktree(project, "j4"), job="J4"), "workers do not start workers")
+        elsewhere = self.project("deep-other")  # not even in another project
+        self.refused(self.dispatch(worker, "j5-helper", "gameplay-engineer", elsewhere, job="J5"), "workers do not start workers")
+        self.assertEqual(self.coordinators(project), [coordinator])
+        self.assertEqual([m for m in self.inbox(root) if "exited" in m], [])
+
+    def test_a_coordinator_started_by_hand_has_to_be_the_projects_one(self):
+        project = self.project("byhand")
+        root = self.root(project, "byhand-root")
+        self.refused(self.dispatch(root, "my-manager", "coordinator", project), f"{self.script} start")
+        orphan = self.started("--name", "nobodys", "--cwd", str(project), "coordinator", "Go.")["address"]
+        self.until(lambda: self.got(orphan)["state"] == "finished", "refused")
+        self.refused(self.got(orphan), "needs a live root")
+
+
+class DispatchTest(CoordinatorCase):
+    """Workers belong to the coordinator. It hears from them, and the root does not."""
+
+    def test_a_worker_is_told_to_report_to_the_coordinator_and_the_root_hears_nothing(self):
+        project, root, coordinator = self.coordinated("quiet")
+        worker = self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", self.worktree(project, "j3"))
+        self.assertEqual((worker["state"], worker["parent"]), ("live", coordinator))
+        self.until(lambda: self.inbox(worker["address"]), "the brief")
+        self.assertIn(f'reach="hc send {coordinator} when done or stuck"', self.inbox(worker["address"])[0])
+        self.by(worker["address"], "send", coordinator, "handoff: done. j3 at 9f8e7d6.")
+        self.until(lambda: any("handoff: done" in m for m in self.inbox(coordinator)), "the report")
+        self.hc("keys", worker["address"], "b")
+        self.until(lambda: any(f"{worker['address']} j3-lamps is blocked (permission)" in m for m in self.inbox(coordinator)), "hc's note")
+        self.hc("keys", worker["address"], "y")
+        self.hc("kill", worker["address"])
+        self.until(lambda: any("j3-lamps exited" in m for m in self.inbox(coordinator)), "hc's note at the end")
+        self.never(lambda: self.inbox(root), "the root was told something routine")
+
+    def test_the_root_cannot_go_round_its_coordinator(self):
+        project, root, coordinator = self.coordinated("round")
+        name = self.got(coordinator)["name"]
+        self.refused(self.dispatch(root, "j3-direct", "gameplay-engineer", self.worktree(project, "j3")), "has a coordinator", f"{coordinator} {name}")
+        outside = self.box.work / "round-look"  # a folder that is in no project: whose reviewer is it?
+        outside.mkdir()
+        (outside / "picture-1.png").write_bytes(PNG)
+        self.refused(self.dispatch(root, "j3-look", "visual-reviewer", outside), "has a coordinator")
+        other = self.dispatch(root, "j3-other", "gameplay-engineer", self.project("round-other"))
+        self.assertEqual((other["state"], other["parent"]), ("live", root))  # its other project has none, so there it works as before
+
+    def test_without_a_coordinator_nothing_changes(self):
+        project = self.project("before")
+        root = self.root(project, "before-root")
+        folder = self.worktree(project, "j3")
+        first = self.dispatch(root, "j3-lamps", "gameplay-engineer", folder, job=None)
+        second = self.dispatch(root, "j3-review", "test-reviewer", folder, job=None)  # not wise, and always allowed until now
+        helper = self.dispatch(first["address"], "j3-helper", "playtester", self.worktree(project, "j4"), job=None)
+        self.assertEqual([t["state"] for t in (first, second, helper)], ["live"] * 3)
+
+
+class DuplicateTest(CoordinatorCase):
+    """What a coordinator does twice after it lost its context: the launcher stops the second one."""
+
+    def test_a_job_has_one_worker_of_a_kind_and_a_folder_one_worker(self):
+        project, _root, coordinator = self.coordinated("dup")
+        folder = self.worktree(project, "j3")
+        first = self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", folder)
+        for name, role, where, job, needed in (
+                ("j3-lamps-2", "gameplay-engineer", self.worktree(project, "j3b"), "J3", "J3 already has a gameplay-engineer"),
+                ("j4-menu", "gameplay-engineer", folder, "J4", "is already at work in"),
+                ("j3-tests", "test-reviewer", folder, "J3", "is already at work in")):
+            self.refused(self.dispatch(coordinator, name, role, where, job=job), needed, f"{first['address']} j3-lamps")
+        self.assertEqual(self.got(first["address"])["state"], "live")
+        review = self.dispatch(coordinator, "j3-tests-2", "test-reviewer", self.worktree(project, "j3c"))
+        self.assertEqual(review["state"], "live")  # another kind of worker for the same job, in a folder of its own
+        self.hc("kill", first["address"])
+        self.assertEqual(self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", folder)["state"], "live")  # the first one is gone
+
+    def test_the_same_job_number_in_another_project_is_another_job(self):
+        project, _root, coordinator = self.coordinated("numbers")
+        other, _root, second = self.coordinated("numbers-two")
+        self.assertEqual(self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", self.worktree(project, "j3"))["state"], "live")
+        self.assertEqual(self.dispatch(second, "j3-page", "gameplay-engineer", self.worktree(other, "j3"))["state"], "live")
+
+    def test_a_worker_without_its_job_number_is_not_started(self):
+        project, _root, coordinator = self.coordinated("nameless")
+        self.refused(self.dispatch(coordinator, "lamps", "gameplay-engineer", self.worktree(project, "j3"), job=None), "--label job=J")
+
+
+class BlindTest(CoordinatorCase):
+    """A reviewer that must know nothing is told nothing, and gets a folder that says nothing."""
+    question = "Image: {}/picture-1.png. What do you see? Report with hc send."
+
+    def look(self, coordinator: str, name: str, folder: Path) -> dict:
+        return self.dispatch(coordinator, name, "visual-reviewer", folder, job="J9", task=self.question.format(folder))
+
+    def clean(self, name: str) -> Path:
+        folder = self.box.work / name
+        folder.mkdir()
+        (folder / "picture-1.png").write_bytes(PNG)
+        return folder
+
+    def test_two_fresh_reviewers_get_the_role_and_the_question_and_no_word_of_the_project(self):
+        project, _root, coordinator = self.coordinated("secret-marlin")
+        body = (self.box.templates / "visual-reviewer.md").read_text().split("\n---\n", 1)[1]
+        name = self.got(coordinator)["name"]
+        for number in ("1", "2"):  # the same role and job twice is right for these, and only for these
+            folder = self.clean(f"look-{number}")
+            seen = self.look(coordinator, f"j9-look-{number}", folder)
+            self.assertEqual(seen["state"], "live")
+            self.until(lambda: self.inbox(seen["address"]), "the question")
+            told = self.inbox(seen["address"])[0]
+            tag, rest = re.fullmatch(r"(<hc [^>]*>)(.+)</hc>", told, re.S).groups()
+            self.assertEqual(tag, f'<hc from="{coordinator} {name}" reach="hc send {coordinator} when done or stuck">')
+            self.assertEqual(rest.split(), (body + self.question.format(folder)).split())
+            for word in ("secret", "marlin", "coordinator"):
+                self.assertNotIn(word, told.lower())
+            self.assertEqual(seen["labels"], {"job": "J9"})
+
+    def test_a_folder_that_could_tell_it_something_is_refused(self):
+        project, _root, coordinator = self.coordinated("open")
+        inside = project / "look"
+        inside.mkdir()
+        (inside / "picture-1.png").write_bytes(PNG)
+        self.refused(self.look(coordinator, "j9-inside", inside), "outside every project")
+        notes = self.clean("look-notes")
+        (notes / "brief.md").write_text("it should look like the Marlin")
+        self.refused(self.look(coordinator, "j9-notes", notes), "nothing but its pictures", "brief.md")
+        used = self.clean("look-used")
+        (used / "picture-1.review.md").write_text("another reviewer's answer")
+        self.refused(self.look(coordinator, "j9-used", used), "picture-1.review.md")
+        empty = self.box.work / "look-empty"
+        empty.mkdir()
+        self.refused(self.look(coordinator, "j9-empty", empty), "no picture")
+        labelled = self.clean("look-labelled")
+        self.refused(self.dispatch(coordinator, "j9-label", "visual-reviewer", labelled, "--label", "subject=Marlin", job="J9",
+                                   task=self.question.format(labelled)), "it can read its own labels", "subject")
+
+
+RESULT = ("{key} result · stage: branch (j3-lamps at 9f8e7d6, not merged) · what: the lamps match the sheet · see: docs/compare.png · "
+          "needs you: D2, keep the amber band? I would · next: join it · subject: Nettle · tell: {tell}")
+
+
+class UpTest(CoordinatorCase):
+    """What goes up to the root is a line that is in the log, if it is one for the root, and once."""
+
+    def write(self, project: Path, *lines: str) -> None:
+        with self.log_of(project).open("a") as log:
+            log.write("".join(line + "\n" for line in lines))
+
+    def up(self, coordinator: str, *args: str) -> subprocess.CompletedProcess:
+        return self.tool(coordinator, "to-root", *args)
+
+    def test_a_decision_goes_up_once_and_the_log_says_so(self):
+        project, root, coordinator = self.coordinated("up")
+        self.write(project, RESULT.format(key="J3 r1", tell="decide"))
+        done = self.up(coordinator, "J3", "r1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.until(lambda: self.inbox(root), "the message")
+        for needed in ("J3 r1", "decide", "Nettle", "the lamps match the sheet", "D2, keep the amber band? I would", "docs/compare.png",
+                       str(self.log_of(project).parent)):
+            self.assertIn(needed, self.inbox(root)[0])
+        self.assertRegex(self.log_of(project).read_text().splitlines()[-1], rf"^J3 r1 sent to root · {root} · \d\d? [A-Z][a-z]+ \d\d:\d\d$")
+        again = self.up(coordinator, "J3", "r1")  # after a compaction it would do it again
+        self.assertEqual(again.returncode, 1)
+        self.assertIn("J3 r1 was sent", again.stderr)
+        self.never(lambda: len(self.inbox(root)) > 1, "the same decision twice")
+
+    def test_what_is_not_for_the_root_stays_in_the_log(self):
+        project, root, coordinator = self.coordinated("down")
+        self.write(project, *(RESULT.format(key=f"J{n} r1", tell=word) for n, word in ((3, "ready"), (4, "history"), (5, "issue"), (6, "decide"))),
+                   'J6 r1 decision · "yes, keep it" (the person, 29 Dec 17:00)', "J7 blocked · needs a font licence", "J7 resumed · the person bought it",
+                   "D2 asked · Nettle · keep the amber band? · from: J3", 'D2 decided · "keep it" (the person, 29 Dec)', "J8 dispatched · j8-menu")
+        before = self.log_of(project).read_text()
+        for key, why in (("J3 r1", "tell: ready"), ("J4 r1", "tell: history"), ("J5 r1", "tell: issue"), ("J6 r1", "answered"), ("J7", "J7 resumed"),
+                         ("D2", "D2 decided"), ("J8", "no line"), ("J9 r1", "no line")):
+            done = self.up(coordinator, *key.split())
+            self.assertEqual(done.returncode, 1, key)
+            self.assertIn(why, done.stderr, key)
+        self.assertEqual(self.up(coordinator, "J3 is going well").returncode, 1)  # not a line in the log
+        self.assertEqual(self.log_of(project).read_text(), before)
+        for who in (root, self.dispatch(coordinator, "j8-menu", "gameplay-engineer", self.worktree(project, "j8"), job="J8")["address"]):
+            self.assertIn("only the coordinator", self.up(who, "J3", "r1").stderr)
+        self.never(lambda: self.inbox(root), "the root was told something that is not for it")
+
+    def test_several_go_in_one_message_and_the_newest_line_counts(self):
+        project, root, coordinator = self.coordinated("several")
+        self.write(project, RESULT.format(key="J4 r1", tell="history"), "J4 r1 tell · decide · P2 is still open",
+                   "J3 blocked · an old question", "J3 resumed · settled", "J3 blocked · asks to delete art/old/ · needs: the person's yes or no",
+                   "D5 asked · Nettle · how wide is the band? I would keep 12 mm · from: J3")
+        done = self.up(coordinator, "J3", "D5", "J4", "r1")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.until(lambda: self.inbox(root), "the message")
+        for needed in ("asks to delete art/old/", "how wide is the band? I would keep 12 mm", "the lamps match the sheet"):
+            self.assertIn(needed, self.inbox(root)[0])
+        self.assertNotIn("an old question", self.inbox(root)[0])
+        self.assertEqual([l.split(" · ")[0] for l in self.log_of(project).read_text().splitlines()[-3:]],
+                         ["J3 sent to root", "D5 sent to root", "J4 r1 sent to root"])
+        self.write(project, "J3 resumed · the person said no", "J3 blocked · asks to delete art/new/")  # another question is news again
+        self.assertEqual(self.up(coordinator, "J3").returncode, 0)
+
+    def test_what_could_not_be_delivered_is_not_written_down_as_sent(self):
+        project, root, coordinator = self.coordinated("busy")
+        self.write(project, "D5 asked · Nettle · how wide is the band? · from: J3")
+        before = self.log_of(project).read_text()
+        self.hc("keys", root, "b")  # the root has a permission question of its own on its screen
+        self.until(lambda: self.status(root) == "blocked", "the root is blocked")
+        done = self.up(coordinator, "D5")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("not delivered", done.stderr)
+        self.assertEqual(self.log_of(project).read_text(), before)
+        self.hc("keys", root, "y")
+        self.until(lambda: self.status(root) == "working", "the root goes on")
+        self.assertEqual(self.up(coordinator, "D5").returncode, 0)
+        self.until(lambda: any("how wide is the band?" in m for m in self.inbox(root)), "delivered now")
+
+    def test_a_summary_goes_with_the_question_that_asked_for_it(self):
+        project, root, coordinator = self.coordinated("asked")
+        before = self.log_of(project).read_text()
+        done = self.up(coordinator, "--asked", "how far are the lamps?", "J3 has handed in, and its blind review is running.")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.until(lambda: self.inbox(root), "the answer")
+        self.assertIn('You asked: "how far are the lamps?" J3 has handed in, and its blind review is running.', self.inbox(root)[0])
+        self.assertEqual(self.log_of(project).read_text(), before)
+        self.assertEqual(self.up(coordinator, "--asked", " ", "All is well.").returncode, 1)
+        self.never(lambda: len(self.inbox(root)) > 1, "a summary nobody asked for")
+
+
+class TwoWritersTest(CoordinatorCase):
+    """The log has two writers. What the person was shown and what they said is written by the root alone."""
+
+    def test_the_coordinator_cannot_write_what_only_the_root_knows(self):
+        project, root, coordinator = self.coordinated("writers")
+        before = self.log_of(project).read_text()
+        for line in ("J3 r1 reported · 29 Dec 17:40", 'J3 r1 read · "read J3" (the person, 29 Dec 18:20)', 'J3 r1 decision · "yes" (the person, 29 Dec)',
+                     'J3 decision · "yes" (the person, 29 Dec)', 'D2 decided · "keep it" (the person, 29 Dec)', 'J4 closed · t9\nJ3 r1 read · "all" (the person, 29 Dec)'):
+            done = self.tool(coordinator, "log", "J3 subject · Nettle", line)
+            self.assertEqual(done.returncode, 1, line)
+            self.assertIn("the root writes", done.stderr)
+        self.assertEqual(self.log_of(project).read_text(), before)  # not the good line beside it either
+        self.assertEqual(self.tool(root, "log", "J3 r1 reported · 29 Dec 17:40", cwd=project).returncode, 0)
+        self.assertEqual(self.log_of(project).read_text(), before + "J3 r1 reported · 29 Dec 17:40\n")
+
+    def test_lines_go_to_todays_log_beside_the_earlier_ones(self):
+        project = self.project("days")
+        yesterday = self.log_of(project).with_name("worker-log-2026-01-02.md")
+        self.log_of(project).rename(yesterday)
+        yesterday.write_text("J3 dispatched · j3-lamps")  # and no line break at its end
+        root = self.root(project, "days-root")
+        self.addCleanup(self.close_all, project)
+        self.assertIn(str(yesterday.parent), self.tool(root, "start", "Go.", cwd=project).stdout)
+        coordinator = self.coordinators(project)[0]
+        self.assertEqual(self.tool(coordinator, "log", "J3 subject · Nettle", "J3 closed · t4").returncode, 0)
+        self.assertEqual(self.log_of(project).read_text(), "J3 subject · Nettle\nJ3 closed · t4\n")
+        self.assertEqual(yesterday.read_text(), "J3 dispatched · j3-lamps")
+        self.log_of(project).write_text("J3 subject · Nettle")
+        self.assertEqual(self.tool(coordinator, "log", "J3 closed · t4").returncode, 0)
+        self.assertEqual(self.log_of(project).read_text(), "J3 subject · Nettle\nJ3 closed · t4\n")  # never glued to the line before
+
+    def test_it_waits_for_the_panel_that_has_the_log_locked(self):
+        project, _root, coordinator = self.coordinated("locked")
+        before = self.log_of(project).read_text()
+        with self.log_of(project).open("a") as log:
+            fcntl.flock(log, fcntl.LOCK_EX)  # the panel holds it from its last look at a result until its `read` line is in
+            writer = subprocess.Popen([self.script, "log", "J3 r1 tell · issue · the lamps vanish in fog"],
+                                      env=dict(self.box.env, HC_TERMINAL_ID=coordinator), cwd=self.box.work)
+            time.sleep(1.5)
+            self.assertEqual(self.log_of(project).read_text(), before)
+        self.assertEqual(writer.wait(10), 0)
+        self.assertEqual(self.log_of(project).read_text(), before + "J3 r1 tell · issue · the lamps vanish in fog\n")
+
+    def test_with_logs_in_two_places_the_root_says_which(self):
+        project = self.project("places")
+        (project / "worker-log-2026-01-02.md").write_text("J1 dispatched\n")
+        root = self.root(project, "places-root")
+        self.addCleanup(self.close_all, project)
+        done = self.tool(root, "start", "Go.", cwd=project)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("--log", done.stderr)
+        self.assertEqual(self.coordinators(project), [])
+        self.assertEqual(self.tool(root, "start", "--log", str(project), "Go.", cwd=project).returncode, 0)
+        coordinator = self.coordinators(project)[0]
+        self.assertEqual(self.tool(coordinator, "log", "J1 closed · t4").returncode, 0)
+        self.assertEqual((project / self.log_of(project).name).read_text(), "J1 closed · t4\n")
+
+
+class LostTest(CoordinatorCase):
+    """hc tells nobody about a worker whose coordinator is gone. The next one hears of it all the same."""
+
+    def test_the_next_coordinator_hears_from_the_workers_of_the_lost_one(self):
+        project, root, first = self.coordinated("lost")
+        name = self.got(first)["name"]
+        lamps = self.dispatch(first, "j3-lamps", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        menu = self.dispatch(first, "j4-menu", "gameplay-engineer", self.worktree(project, "j4"), job="J4")["address"]
+        self.hc("kill", first)
+        self.until(lambda: any(f"{first} {name} exited" in m for m in self.inbox(root)), "the root hears that its coordinator is gone")
+        self.hc("keys", lamps, "b")  # and now a worker stops on a question
+        self.until(lambda: self.status(lamps) == "blocked", "blocked")
+        self.assertIn(f"{lamps} j3-lamps (blocked)", self.tool(root, "status", cwd=project).stdout)
+
+        done = self.tool(root, "start", cwd=project)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        second = self.coordinators(project)[0]
+        self.assertEqual((self.got(second)["name"], second == first), (name, False))
+        self.until(lambda: self.inbox(second), "its first message")
+        self.assertIn("Nothing new is authorised", self.inbox(second)[0])
+        self.until(lambda: any(f"{lamps} j3-lamps is blocked (permission)" in m for m in self.inbox(second)), "what happened in between")
+        self.by(menu, "send", name, "handoff: done. j4 at 1a2b3c4.")  # the worker was given the name, and the name has not changed
+        self.until(lambda: any("handoff: done. j4" in m for m in self.inbox(second)), "a report to the name")
+        self.refused(self.dispatch(second, "j3-lamps-again", "gameplay-engineer", self.worktree(project, "j3b")), "J3 already has a gameplay-engineer")
+
+        self.hc("keys", lamps, "y")
+        self.until(lambda: self.status(lamps) == "working", "answered")
+        self.hc("keys", lamps, "b")  # a second question is news again
+        self.until(lambda: sum("j3-lamps is blocked" in m for m in self.inbox(second)) == 2, "the second question")
+        self.hc("kill", lamps)
+        self.hc("kill", menu)
+        self.until(lambda: any(f"{lamps} j3-lamps exited" in m for m in self.inbox(second)), "its end")
+        self.until(lambda: self.got(f"{name}-watch")["state"] == "finished", "the watch ends when nobody is left to watch for")
+        self.assertEqual(len(self.inbox(root)), 1, self.inbox(root))
+
+    def test_what_happens_while_the_coordinator_is_blocked_reaches_it_afterwards(self):
+        project, root, first = self.coordinated("held")
+        old = self.dispatch(first, "j3-lamps", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        self.hc("kill", first)
+        self.assertEqual(self.tool(root, "start", cwd=project).returncode, 0)
+        second = self.coordinators(project)[0]
+        self.until(lambda: self.inbox(second), "its first message")
+        own = self.dispatch(second, "j4-menu", "gameplay-engineer", self.worktree(project, "j4"), job="J4")["address"]
+        self.hc("keys", second, "b")
+        self.until(lambda: self.status(second) == "blocked", "the coordinator has a question of its own")
+        self.until(lambda: any(f"{second} {self.got(second)['name']} is blocked (permission)" in m for m in self.inbox(root)), "the root hears of it")
+        report = self.by(own, "send", second, "handoff: done")
+        self.assertEqual(report.returncode, 9)  # refused, and not kept: the coordinate skill says what to do afterwards
+        self.hc("keys", old, "b")
+        self.hc("keys", own, "b")
+        count = len(self.inbox(second))
+        self.never(lambda: len(self.inbox(second)) > count, "something typed into its question")
+        self.hc("keys", second, "y")
+        for worker in (f"{old} j3-lamps", f"{own} j4-menu"):
+            self.until(lambda: any(f"{worker} is blocked (permission)" in m for m in self.inbox(second)), f"{worker} afterwards")
+        self.assertFalse(any("handoff: done" in m for m in self.inbox(second)))
+
+
+class NewRootTest(CoordinatorCase):
+    """The root is replaced, and its coordinator and their workers go on."""
+
+    def test_a_new_root_finds_the_coordinator_and_hears_when_it_stops(self):
+        project, first, coordinator = self.coordinated("newroot")
+        name = self.got(coordinator)["name"]
+        second = self.root(project, "newroot-2")
+        done = self.tool(second, "start", cwd=project)
+        self.assertEqual(done.returncode, 1)  # two roots would each think that the coordinator asks them
+        self.assertIn(f"{first} newroot-root", done.stderr)
+        self.assertEqual(self.got(coordinator)["labels"]["root"], first)
+        self.hc("kill", first)
+        self.until(lambda: self.got(first)["state"] == "finished", "the first root is gone")
+        self.assertEqual(self.got(coordinator)["state"], "live")
+        done = self.tool(second, "start", cwd=project)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual((self.coordinators(project), self.got(coordinator)["labels"]["root"]), ([coordinator], second))
+        self.until(lambda: any(f"The root is now {second}" in m for m in self.inbox(coordinator)), "the coordinator is told")
+        with self.log_of(project).open("a") as log:
+            log.write("D5 asked · Nettle · how wide is the band? · from: J3\n")
+        self.assertEqual(self.tool(coordinator, "to-root", "D5").returncode, 0)
+        self.until(lambda: any("how wide is the band?" in m for m in self.inbox(second)), "the question")
+        self.hc("keys", coordinator, "b")  # hc would tell only the root that is gone
+        self.until(lambda: any(f"{coordinator} {name} is blocked (permission)" in m for m in self.inbox(second)), "the new root hears of it")
+        self.hc("kill", coordinator)
+        self.until(lambda: any(f"{coordinator} {name} exited" in m for m in self.inbox(second)), "and of its end")
+
+    def test_a_root_takes_the_place_of_a_live_one_only_when_it_says_so(self):
+        project, first, coordinator = self.coordinated("place")
+        second = self.root(project, "place-2")
+        self.assertEqual(self.tool(second, "start", "--take-over", cwd=project).returncode, 0)
+        self.assertEqual(self.got(coordinator)["labels"]["root"], second)
+        self.hc("keys", coordinator, "b")  # hc goes on telling the one that started it, which is no longer its root
+        self.until(lambda: any(f"{coordinator} {self.got(coordinator)['name']} is blocked" in m for m in self.inbox(second)), "its root hears of it")
+
+
+class FirstMessageTest(CoordinatorCase):
+    def test_a_first_message_that_never_arrived_is_sent_once_by_the_same_command(self):
+        project = self.project("trust")
+        root = self.root(project, "trust-root")
+        self.addCleanup(self.close_all, project)
+        (project / "asks-first").touch()  # like the question whether it may trust the folder
+        start = lambda: self.tool(root, "start", "Authorised: the lamps.", cwd=project)
+        done = start()
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("May I?", done.stderr)
+        self.assertIn("run the same command again", done.stderr)
+        coordinator = self.coordinators(project)[0]
+        self.assertEqual(start().returncode, 1)  # the question is still open: nothing is typed over it
+        self.hc("keys", coordinator, "y")
+        self.until(lambda: self.status(coordinator) == "idle", "answered")
+        self.assertEqual(self.inbox(coordinator), [])
+        done = start()
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.until(lambda: self.inbox(coordinator), "its first message")
+        self.assertIn("already live", start().stdout)
+        told = self.inbox(coordinator)[0]
+        for needed in ("You are the coordinator of this project", "Three things go up to the root", "Authorised: the lamps.", f"Project: {project}"):
+            self.assertIn(needed, told)
+        self.never(lambda: len(self.inbox(coordinator)) > 1, "its first message twice")
+
+    def test_another_launcher_for_the_coordinator_is_asked_for_by_name(self):
+        project = self.project("other-model")
+        root = self.root(project, "other-model-root")
+        self.addCleanup(self.close_all, project)
+        self.assertEqual(self.tool(root, "start", "--launcher", "opus-high", "Go.", cwd=project).returncode, 0)
+        coordinator = self.coordinators(project)[0]
+        self.assertEqual(self.got(coordinator)["labels"]["launcher"], "opus-high")
+        self.assertIn("launcher opus-high, asked for by this terminal: claudejj --model opus --effort high", self.hc("read", coordinator).stdout)
+
+
+class RefusedStartTest(CoordinatorCase):
+    def test_a_coordinator_that_could_not_start_is_reported_with_the_reason(self):
+        project = self.project("typo")
+        root = self.root(project, "typo-root")
+        done = self.tool(root, "start", "--launcher", "opus-hgih", "Go.", cwd=project)
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("usual launcher was not used in its place", re.sub(r"\s+", " ", done.stderr))
+        self.assertNotIn("run the same command again", done.stderr)  # there is no question to answer
+        self.assertEqual(self.coordinators(project), [])
+
+    def test_a_terminal_that_hc_does_not_list_is_not_started(self):
+        fake = self.box.root / "fake"
+        fake.mkdir()
+        (fake / "hc").write_text('#!/bin/sh\necho \'{"result": {"terminals": []}}\'\n')
+        (fake / "hc").chmod(0o755)
+        done = subprocess.run([self.script, "check", "t9"], env=dict(self.box.env, PATH=f"{fake}:{self.box.env['PATH']}"),
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (1, "hc does not list terminal t9\n"))
+
+
+class FromBeforeTest(CoordinatorCase):
+    """Workers that the root started before there was a coordinator. hc sets a terminal's parent once, when it starts."""
+
+    def test_they_stay_with_the_root_and_nobody_does_their_job_twice(self):
+        project = self.project("older")
+        root = self.root(project, "older-root")
+        self.addCleanup(self.close_all, project)
+        folder = self.worktree(project, "j3")
+        old = self.dispatch(root, "j3-lamps", "gameplay-engineer", folder)["address"]
+        done = self.tool(root, "start", "Go.", cwd=project)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn(f"{old} j3-lamps", done.stdout)  # the root is told which ones go on reporting to it
+        coordinator = self.coordinators(project)[0]
+        self.until(lambda: self.inbox(coordinator), "its first message")
+        for role, where, needed in (("gameplay-engineer", self.worktree(project, "j3b"), "J3 already has a gameplay-engineer"),
+                                    ("test-reviewer", folder, "is already at work in")):
+            self.refused(self.dispatch(coordinator, f"j3-{role[:4]}", role, where), needed, f"{old} j3-lamps")
+        self.hc("keys", old, "b")
+        self.until(lambda: any(f"{old} j3-lamps is blocked" in m for m in self.inbox(root)), "hc's note to the root")
+        self.never(lambda: any("j3-lamps" in m for m in self.inbox(coordinator)[1:] if "exited" not in m), "a second one who hears of it")
+        shown = self.tool(coordinator, "status").stdout
+        self.assertIn(f"{old} j3-lamps (blocked)", shown)
+        self.assertRegex(shown, rf"{old} j3-lamps .* {root} hears from it")
+        self.assertEqual(json.loads(self.hc("ls", "--json").stdout)["terminals"][-1].get("name", ""), self.got(coordinator)["name"], "no watch: every parent is live")
+
+    def test_status_without_a_coordinator_says_how_to_start_one(self):
+        project = self.project("none")
+        shown = self.tool(None, "status", cwd=project)
+        self.assertEqual(shown.returncode, 0, shown.stderr)
+        self.assertIn(f"no coordinator is live for {project}", shown.stdout)
+        self.assertIn(f"{self.script} start", shown.stdout)
+
+
+if __name__ == "__main__":
+    unittest.main()

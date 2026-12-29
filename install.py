@@ -185,7 +185,7 @@ def lesson_warnings() -> list[str]:
             for path in lesson_files().values() if len(lesson_entries(path)) >= LESSON_WARN]
 
 
-def render_role(source: Path, profile: dict, data: Path) -> str:
+def render_role(source: Path, profile: dict, templates: Path, data: Path) -> str:
     role = source.stem
     header, body = split_header(source.read_text(), str(source))
     if role not in profile["roles"]:
@@ -221,7 +221,11 @@ def render_role(source: Path, profile: dict, data: Path) -> str:
                 raise Problem(f"{source}: unknown lessons file '{lesson}'")
             out.append(f"- `{data / 'lessons' / (lesson + '.md')}`")
         out.append("")
-    return "\n".join(out)
+    text = "\n".join(out)
+    for word, place in {"{guide}": str(data / "agent.md"), "{routing}": str(data / "routing.md"), "{this}": str(templates / source.name),
+                        "{coordinator}": shlex.quote(str(data / "bin" / "coordinator"))}.items():
+        text = text.replace(word, place)
+    return text
 
 
 def check_directory(roles: dict[str, list[str]]) -> None:
@@ -256,8 +260,11 @@ def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
     check_directory({s.stem: names(split_header(s.read_text(), str(s))[0].get("skills", "")) for s in sources})
     plan = {}
     for source in sources:
-        plan[templates / source.name] = (render_role(source, profile, data).encode(), 0o644)
-    plan[data / "bin" / "launch"] = ((SRC / "bin" / "launch").read_bytes(), 0o755)
+        plan[templates / source.name] = (render_role(source, profile, templates, data).encode(), 0o644)
+        protocol = split_header(source.read_text(), str(source))[0].get("protocol", "worker")
+        plan[data / "roles" / source.stem] = (f"{protocol}\n".encode(), 0o644)  # how bin/coordinator tells a worker from a root
+    for script in ("launch", "coordinator"):
+        plan[data / "bin" / script] = ((SRC / "bin" / script).read_bytes(), 0o755)
     for name, launcher in profile["launchers"].items():  # one word a line: what launch reads for a launcher label
         plan[data / "launchers" / name] = (("\n".join([launcher["wrapper"]] + launcher["args"]) + "\n").encode(), 0o644)
     for kept in [SRC / page for page in PAGES] + sorted((SRC / "examples").glob("*.md")):

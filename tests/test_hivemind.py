@@ -25,6 +25,7 @@ GAMEDEV = SRC / "packs" / "gamedev"
 ROLES = ["audio-engineer", "environment-artist", "game-designer", "gameplay-engineer", "playtester", "release-manager",
          "simulation-engineer", "test-reviewer", "ui-ux-designer", "vehicle-artist", "visual-reviewer"]
 CORE_ROLES = ["release-manager", "test-reviewer", "ui-ux-designer", "visual-reviewer"]
+COORDINATOR = "coordinator"  # no worker: it runs them for the root. Its own tests are in test_coordinator.py
 DESIGN_SKILLS = ["visual-consistency", "interaction-design", "design-system", "visual-regression"]
 AUDIO_SKILLS = ["sampled-engine-sound", "loudness-listening-qa", "music-sourcing", "audio-sources"]
 ASTRA = "codexjj --approve-for-me --no-daemon --model gpt-6.3-astra -c model_reasoning_effort=high"
@@ -52,7 +53,7 @@ wrapper = my-claude
 args = --model small-model --effort low --permission-mode manual
 
 [roles]
-""" + "".join(f"{role} = mine\n" for role in ROLES)
+""" + "".join(f"{role} = mine\n" for role in [COORDINATOR, *ROLES])
 LAST_ROW = "| `release-manager` | release-check, handoff |"
 WEB_ROW = "| The site's pages, styles and build | `web-engineer` | measure-first, rendered-review, handoff |"
 
@@ -146,9 +147,9 @@ class InstallTest(Base):
         self.assertIn("would create", done.stdout)
         self.assertEqual(self.box.files(), before)
 
-    def test_writes_eleven_templates_and_stays_in_its_two_folders(self):
+    def test_writes_twelve_templates_and_stays_in_its_two_folders(self):
         self.installed()
-        self.assertEqual(sorted(p.stem for p in self.box.templates.glob("*.md")), ROLES)
+        self.assertEqual(sorted(p.stem for p in self.box.templates.glob("*.md")), sorted([COORDINATOR, *ROLES]))
         for name in self.box.files():
             self.assertTrue(name == ".zshrc" or name.startswith(".config/herdr-core/templates/")
                             or name.startswith(".local/share/hivemind/"), name)
@@ -471,7 +472,7 @@ class InstallTest(Base):
 
 class PackTest(Base):
     def test_the_core_holds_what_every_project_uses_and_the_pack_holds_the_game(self):
-        self.assertEqual(sorted(p.stem for p in (SRC / "roles").glob("*.md")), CORE_ROLES)
+        self.assertEqual(sorted(p.stem for p in (SRC / "roles").glob("*.md")), sorted([COORDINATOR, *CORE_ROLES]))
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "roles").glob("*.md")),
                          sorted(set(ROLES) - set(CORE_ROLES)))
         self.assertEqual(sorted(p.parent.name for p in (GAMEDEV / "skills").glob("*/SKILL.md")),

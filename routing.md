@@ -82,6 +82,7 @@ Which role takes which subject, and the skills that role reads. `install` checks
 | How a screen should look and work: layout, style, components, steps, focus and input, and whether built screens still match what was approved | `ui-ux-designer` | visual-consistency, interaction-design, design-system, visual-regression, rendered-review, blind-review, handoff |
 | "Would these tests catch it?": an independent check of the tests a change rests on | `test-reviewer` | test-review, handoff |
 | Builds, release notes, checklists, joining accepted work, anything up to the approval line | `release-manager` | release-check, handoff |
+| None: it runs the workers for all of them. One for each project, started by the root (section 7.17 of the guide) | `coordinator` | coordinate, blind-review |
 
 - **Two subjects in one message are two jobs.**
 - **A subject between two roles** goes to the role whose paths it changes. The other is asked for a review or a measurement, as a job of its own.
