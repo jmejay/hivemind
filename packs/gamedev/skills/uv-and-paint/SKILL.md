@@ -64,7 +64,7 @@ Try swatches in the game's renderer under one moving light. Read back the import
 | Surface | Roughness | Metallic | Normal detail | Check |
 |---|---|---|---|---|
 | Body paint | 0.55 to 0.28 mixed 80% towards 0.42 | 0.22 | 0.12 | Broad gloss under a coat of 0.2, coat roughness 0.1 |
-| Full factory silver effect | 0.56 | 0.36 | As paint | Reflection moves. The same spray colour lacks this finish |
+| Full factory silver effect | 0.56 | 0.36 | As paint | Coat roughness rises from 0.1 to 0.5. Reflection moves. The same spray colour lacks this finish |
 | Rust layer | 1.0 to 0.85 | — | 1.0 | Dull pits beside sound enamel |
 | Bare steel | 0.50 to 0.28 | 0.75 | 0.5 | Edge catches light inside the rim |
 | Glass, clean to grimy | 0.04 to 0.8 | — | — | Alpha 0.45 to 0.5. Seats stay visible |
