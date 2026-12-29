@@ -382,6 +382,20 @@ class GapTest(OutstandingCase):
         self.result("J15 r1", "nothing new, D8 is still open", " · subject: Kestrel")
         self.assertEqual(self.keys(), ["NOT LISTED D8", "NOT LISTED D9"])
 
+    def test_a_decision_that_a_job_waits_for_and_nobody_wrote_down_is_found(self):
+        self.log("2026-12-28", "J9 subject · Kestrel", "J9 waits for J8 · decision: D7, which engine the Kestrel has (the person) · source: docs/engines/kestrel.md · needs: D7 answered",
+                 "J10 waits for J9 · decision: none, unless the result is ambiguous (then the person) · source: docs/kestrel.png · needs: two answers")
+        self.assertEqual(self.keys(), ["NOT LISTED D7"])
+        self.assertIn("NOT LISTED D7 [Kestrel] J9 waits for J8 · decision: D7, which engine the Kestrel has (the person) · source: ", self.lines()[0])
+        self.assertTrue(self.lines()[0].endswith(" · docs/runs/worker-log-2026-12-28.md:2"))
+        self.log("2026-12-28", "J12 waits for J8 · decision: none · source: docs/engines/kestrel.md · needs: P3 driven")
+        self.assertEqual(self.keys(), ["NOT LISTED D7", "NOT LISTED P3"])
+        self.log("2026-12-28", "Not asked · P3 went with J8")
+        self.result("J11 r1", "D7, which engine", " · subject: Kestrel")
+        self.assertEqual(self.keys(), ["NOT LISTED D7"])  # once, however many name it
+        self.log("2026-12-29", "D7 asked · Kestrel · which engine · from: J9, J11")
+        self.assertEqual(self.keys(), ["OPEN D7"])
+
     def test_what_is_still_open_after_an_answer_comes_back(self):
         self.log("2026-12-28", "P1 asked · Nettle · drive it in rain · from: J3 r1", "P2 asked · Nettle · drive it at night · from: J3 r1")
         self.result("J3 r1", "P1 and P2, two drives")

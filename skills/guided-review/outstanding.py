@@ -139,6 +139,7 @@ class Records:
         self.questions: dict[str, Question] = {}
         self.subject: dict[str, str] = {}  # by job: its card
         self.blocked: dict[str, tuple[str, str]] = {}  # by job: what its worker asks before it can go on (7.10)
+        self.needed: dict[str, tuple[str, str, str]] = {}  # by number: the job that waits for it (routing.md, 6)
         self.ended: dict[str, str] = {}  # by job: the line that ended it, until something says what came of it
         self.listed: set[str] = set()  # every source that a question, or a `Not asked` line, names after `from:`
         self.known: set[str] = set()  # numbers that need no question: they are in the list's Know section, or not asked
@@ -190,6 +191,9 @@ class Records:
             self.about(m[1], m[2], in_log=True)
             if m[2].startswith("asked"):
                 self.describe(m[1], m[2].partition(" · ")[2])
+        elif m := re.match(r"(J\d+) waits for ", line):
+            for number in NUMBER.findall(line):
+                self.needed.setdefault(number, (m[1], short(line), where))
         elif line.startswith("Guided review · "):
             self.last_review = f"{where.rpartition(':')[0]}: {line}"
         elif line.startswith("Not asked · "):
@@ -442,6 +446,9 @@ class Records:
             elif key not in self.listed:
                 self.row("NOT LISTED", key, self.subject.get(job, ""), (1, int(job[1:]), int(rev[1:])),
                          short(result.ask), result.state(), result.see and f"see: {result.see}", result.where)
+        for number, (job, *asks) in self.needed.items():
+            if number not in {*self.questions, *self.known, *unwritten}:
+                self.row("NOT LISTED", number, self.subject.get(job, ""), (0, int(number[1:])), *asks)
         for number, keys in unwritten.items():
             result = self.results[keys[-1]]
             self.row("NOT LISTED", number, self.subject.get(keys[-1].split()[0], ""), (0, int(number[1:])),
