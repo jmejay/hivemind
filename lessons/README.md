@@ -12,7 +12,7 @@ The file an entry lives in is its scope. Here, for every project: `all.md` (ever
 
 ## Life of a lesson
 
-A worker proposes a lesson in its handoff, with its scope and evidence, and never edits these files. The root classes each proposal as no change, project-only or shared. A shared lesson is added to the source by a worker sent for that, reviewed, installed again and logged. The steps are in section 10 of `agent.md`. An entry that proves wrong or stale is removed the same way, with the reason in the commit.
+A worker proposes a lesson in its handoff, with its scope and evidence, and never edits these files. The root classes each proposal as no change, project-only or shared. A shared lesson is added to the source by a worker sent for that, reviewed, installed again and logged. A new entry, or better wording of one, needs no go on this computer. A push always does. The steps are in section 10 of `agent.md`. An entry that proves wrong or stale is removed by the same steps, with a go, and with the reason in the commit.
 
 ## A file stays short
 

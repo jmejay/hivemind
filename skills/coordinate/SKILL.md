@@ -12,7 +12,7 @@ description: Use when you are a project's coordinator, at the start, after every
 2. `coordinator status` says which workers are live, and who hears from each one.
 3. Compare the two. For each job that is open in the log: is its worker live, is its handoff there, is its commit on its branch (7.12)? hc is right about what runs, git about what is committed. Correct the log by adding a line, never by changing one.
 4. **What waits for the person:** `python3 ../guided-review/outstanding.py --logs <the folder of the logs>`, from this file's folder, lists it with what they put off. Send none of it up a second time.
-5. Carry on from the first unfinished step of what the log says was authorised. Before you dispatch a job that the log already knows, look for its worker, its worktree and its commits.
+5. Carry on from the first unfinished step of what the log says was authorised. Before you dispatch a job that the log already knows, look for its worker, its worktree and its commits. A `Usage held` line with no `Usage goes on` after it still holds new jobs (7.5).
 6. **Workers of the coordinator before you are still yours,** though hc tells nobody about them any more. They report to your name, which has not changed. A watch, started with you, passes on what hc would have told you. `status` lists them. Close them as your own (7.16), although their `parent` is the old address.
 7. **Workers the root started before there was a coordinator stay the root's,** as long as it is the root ("The root is now …", below). hc cannot move them. Leave their folders and paths alone, do not answer them, and plan around them. When the root hands you such a job after its handoff, it is a new dispatch from that commit.
 
@@ -20,6 +20,7 @@ description: Use when you are a project's coordinator, at the start, after every
 
 - **Work that was authorised.** First the log: `J3 authorised · "fix the Nettle's rear lamps" (the person, 29 Dec 17:00) · scope: art/nettle/ · not: any other car, no merge`. You give the numbers, on from the last one in any log, and free in the other project's log too if the root has two. Then dispatch. Two subjects are two jobs. If the words leave the scope open, take the narrow reading for what can start now, and send up the question.
 - **An answer.** The root has written the person's words in the log. Read them there, pass them on to the worker word for word, and release what waited for them if nothing else is open.
+- **An answer that is a go.** In a guided review the root says so. Log it as `J9 authorised · "the second, but quieter" (the person, 29 Dec 10:15) · on D6 · scope: … · not: …`, with what `covers:` and `not:` say, and start it at once. No merge, release, push, spending or deleting comes with it, unless that was the question. If you cannot tell from the line what to start, ask the root and start nothing.
 - **An answer that is none yet.** `D5 deferred`, `skipped` or `reopened` means that it was put off or is open again. What waits for it stays held, and you do not ask again. When what it was put off to has come, or what a `waits` line names, write `D5 open · J8 has handed off` and send it up.
 - **"Stop."** Before anything else, `hc interrupt` each worker it means. Then log where each one stands.
 - **"The root is now …"** From then on that one is your root, and your `root` label says so already. The old root and any workers it still has write to you, never to the new root. Tell the old root, and it tells its workers. If it is gone, tell them yourself. What they send you is a worker's report like any other. If the project has a dashboard file, write the new address there as its `controller`.
@@ -27,9 +28,10 @@ description: Use when you are a project's coordinator, at the start, after every
 
 ## Dispatch
 
-1. **Route it** (`routing.md`, sections 3 to 6): an existing worker first, then the role, the launcher, and what the job waits for.
-2. **A worktree of its own,** from the agreed commit (7.3).
-3. **Start it from this terminal, in the same command as its brief** (7.5):
+1. **Read the weekly usage:** `coordinator usage` (7.5). At 85% or more the job is held: log the hold, send it up once with `coordinator to-root Usage`, and stop here.
+2. **Route it** (`routing.md`, sections 3 to 6): an existing worker first, then the role, the launcher, and what the job waits for.
+3. **A worktree of its own,** from the agreed commit (7.3).
+4. **Start it from this terminal, in the same command as its brief** (7.5):
 
     ```sh
     hc run --bg --outlive-parent --name j3-nettle-lamps --label job=J3 --cwd /path/to/worktrees/j3-nettle-lamps vehicle-artist "J3. Goal: the Nettle's rear lamps match the approved sheet. Scope: art/nettle/ and docs/pictures/nettle/ only. Not in scope: any other car, game code. Done when: the comparison image passes the reference-match checks. Send back: the comparison image, triangle counts and a handoff. The root is coord-1a2b3c: report with hc send coord-1a2b3c when done or stuck."
@@ -39,8 +41,8 @@ description: Use when you are a project's coordinator, at the start, after every
     - **No `--parent` and no `herdr.` label.** Herdr shows the person the worker under you, because you started it.
     - **`--outlive-parent`** keeps the worker at work if you are lost.
     - **`--label job=J3`** is what the launcher goes by to find a second worker for the same job. Without it nothing starts.
-4. **Read what `run` printed.** `first_message` with `sent: false` means that the task did not arrive (7.10). A terminal that finished at once was refused: `hc read` it for the reason.
-5. **Log it:** the `dispatched` line, `J3 subject · Nettle`, and a `waits for` line for whatever is held (`routing.md`, section 6).
+5. **Read what `run` printed.** `first_message` with `sent: false` means that the task did not arrive (7.10). A terminal that finished at once was refused: `hc read` it for the reason.
+6. **Log it:** the `dispatched` line, `J3 subject · Nettle`, and a `waits for` line for whatever is held (`routing.md`, section 6).
 
 A blind reviewer's command has the picture and the question and nothing else (the blind-review skill, and 7.5). Log its job's `subject` before you start it: the launcher checks that Herdr's label `where` names neither the project nor that subject (7.17). If you hear that one "is not blind, and was ended", do not use what it said.
 
@@ -61,10 +63,10 @@ A blind reviewer's command has the picture and the question and nothing else (th
 In this order, each with its line in the log:
 
 1. **Review** (7.14): the commit, the scope of the diff, the one claim that matters most, every picture opened, the QA files untouched. A blind or test review where 7.14 asks for one. What falls short goes back to the same worker, with the evidence.
-2. **Lessons,** each one classed (section 10). A shared one is a job in another project, so unless that was authorised too, leave it for the root: `lesson shared · vehicle-art "Match the lens before the lamps" · J3 · docs/pictures/nettle/lens.png · deferred: for the root`.
+2. **Lessons,** each one classed (section 10). A small shared one, a new entry or better wording, needs no go: log `lesson shared · vehicle-art "Match the lens before the lamps" · J3 · docs/pictures/nettle/lens.png · for the next batch`, and send what has collected in one job, up to the install. Never a push. Anything else that is shared: `… · deferred: needs a go`.
 3. **Downstream** (`routing.md`, section 6): compare the changed paths with the project's table yourself. Route, dispatch or defer each consumer.
 4. **The dashboard file,** if the project has one: the job's entry, with its `subject`, its `kind` and what to `open` first. It goes in before the result line, because the panel shows a result as soon as that is in the log. Then run the two checks that `integrations/herdr-catchup/README.md` gives, in the source checkout that `manifest.json` names (section 10). Never fill in `decided`: that is the person's answer.
-5. **The outcome** (`routing.md`, section 5) and **the `result` line** (7.9), with its `subject` and the right word for `tell`. This is what puts it on the person's card.
+5. **The outcome** (`routing.md`, section 5) and **the `result` line** (7.9), with its `subject` and the right word for `tell`. This is what puts it on the person's card. For `ready` and `decide`, `see` is the one full command or path from the handoff: check first that the path exists (7.14).
 6. **Release what waited for it,** if every condition in its `waits for` line is now met: a line in the log, and `hc send` to the worker with the version and commit. The helper refuses a `released` line while the person has not answered the decision it waits for. Then the worker stays held.
 7. **Close it** (7.16).
 8. **Send it up only if it is `decide` or `blocked`.** `ready`, `issue` and `history` are on the card, and the root finds them in the log.
@@ -74,9 +76,10 @@ In this order, each with its line in the log:
 ```sh
 coordinator to-root J3 r1
 coordinator to-root J7 D5
+coordinator to-root Usage
 ```
 
-- It sends the line that is in the log for that result, blocker or decision, and writes `sent to root` under it. It refuses what is not for the root, what the person has answered or put off, and what was sent before.
+- It sends the line that is in the log for that result, blocker, decision or hold on new jobs, and writes `sent to root` under it. It refuses what is not for the root, what the person has answered or put off, and what was sent before.
 - **Several at once go in one command,** so that the root is stopped once.
 - **Write the line so that it can be answered by itself:** what it is about in the person's words, the choices, what you recommend and what waits for it.
 - **If it could not be delivered,** because the root is busy with a question of its own or is being replaced, nothing was written. Try again at your next check.
@@ -85,4 +88,5 @@ coordinator to-root J7 D5
 
 - While workers are out, wait with `hc wait --children any --timeout 590`, one wait in each tool call. It ends at news from a worker or at a message to you. Every 20 minutes at the latest, look at everyone with `coordinator status`, and read whoever is blocked, in error or quiet for too long (7.11).
 - **"Done" without a report** means that you ask for one. If you were blocked yourself in the meantime, its report was refused: read its handoff file.
+- **While new jobs are held,** look at every check whether the time in the `Usage held` line has passed.
 - **When nobody is out,** end your turn. A message wakes you. `hc wait` comes back at once then, because it waits only for workers that you started yourself: do not repeat it.

@@ -6,7 +6,7 @@ metadata:
 ---
 # Guided review
 
-Go through everything that waits for the person, one question at a time, and write each answer down before the next. The root does it in its own conversation. It asks and it records. It starts no work.
+Go through everything that waits for the person, one question at a time, and write each answer down before the next. The root does it in its own conversation. It asks, it records, and it passes each clear answer on, so that the work goes on while they answer the next.
 
 ## 1. Find everything first
 
@@ -47,12 +47,12 @@ Mark what they have read and not answered, and say what you could not check. Wha
 Open the evidence now, and check that it is still the newest. Then:
 
 > **D6 · Music · Which of the two tracks?** 1 of 5. Asked by J5 r1 and J12 r1. You read it on 28 December and have not answered.
-> - **What there is:** a sentence or two, and the picture, page or command to open.
+> - **What there is:** a sentence or two, and the one full command or path to run or open.
 > - **Choices:** A, B, or leave it as it is. A few words each, with what it costs.
 > - **I recommend** B, because …
-> - **A yes covers** adding it on a branch. **It does not cover** the release.
+> - **A yes covers** adding it on a branch, and starts it. **It does not cover** the release.
 
-For a playtest, say **where to go, what to try and what success feels like** in place of the choices. Then stop and wait. No second question, and no job started meanwhile.
+For a playtest, say **where to go, what to try and what success feels like** in place of the choices. Then stop and wait. No second question.
 
 ## 4. Write the answer down before the next question
 
@@ -69,13 +69,15 @@ For a playtest, say **where to go, what to try and what success feels like** in 
 
 - **The result that asked gets the answer too,** or its card keeps asking: `J5 r1 decision · "the second, but quieter" (the person, 29 Dec 10:15)`. If a part is still open, add `J5 r1 tell · decide · D7 is still open`. If the list has a page of its own, write the answer beside the item there as well.
 - **Their exact words, with the date,** from their own message here. Write "the person", not a name. A worker's report, a tick on a panel, "thanks" and silence are not answers.
-- **A yes covers what it says.** Liking a look, choosing a direction, building it, joining it, releasing it and publishing it are separate. If their words could mean more than one, ask which.
+- **Their answer starts what it covers:** the next trial or fix, at once, before you ask the next question. With a coordinator: `hc send coord-1a2b3c "D6 is answered, and that is the go for what it covers. The words are in the log."` Without one, dispatch it (`routing.md`, sections 3 to 6).
+- **Merging, releasing, pushing, spending and deleting** never come with another answer. Each is a question of its own and needs its own yes, every time.
+- **Not clear enough to start anything:** words that could mean more than one thing, or that leave open what to build; a liking without a choice; a change that your question did not name; `skipped`, `deferred`, and a thought aloud. That starts nothing. Write down what they did say, and ask for the one thing that is missing.
 - **Never assume a playtest.** "Looks good" about a picture is not a try. `tried` needs them to say that they did it. One they wave through is `decided`, and still untried.
 
 ## 5. Stop, and carry on another day
 
-- **Nothing is dispatched from a review.** When an answer calls for work, name the job and its scope, and wait for a go (`routing.md`, section 1). An answer that live work waits for is passed on at once, word for word (7.7).
-- **When they stop, or the list ends,** write `Guided review · stopped 29 Dec 10:40 · decided D4, D5 · skipped D6 · next: D7`. Tell them what was decided, what is still open and which jobs you propose.
+- **An answer that live work waits for** is passed on at once too, word for word (7.7).
+- **When they stop, or the list ends,** write `Guided review · stopped 29 Dec 10:40 · decided D4, D5 · skipped D6 · next: D7`. Tell them what was decided and has started, what is still open, and what needs a yes of its own.
 - **To carry on,** in any session, start at section 1. The log knows where you were (`LAST REVIEW`). Your memory does not. Do not ask again what was decided. Go on at `next`.
 
 `examples/guided-review.md`, two folders up, shows a whole review and the next day.

@@ -19,7 +19,7 @@ Launcher names are the profile's. Write the model and effort out as well (`opus-
 
 ## Life of an entry
 
-A root writes an outcome line in its run log at each reviewed handoff. One that holds beyond its project is proposed as a shared entry and added here by a worker sent for that, reviewed and installed again: the same path as a shared lesson (section 10 of `agent.md`). An entry is removed the same way when the model it names is gone or a later outcome contradicts it.
+A root writes an outcome line in its run log at each reviewed handoff. One that holds beyond its project is proposed as a shared entry and added here by a worker sent for that, reviewed and installed again: the same steps as a shared lesson (section 10 of `agent.md`), and with a go. An entry is removed the same way when the model it names is gone or a later outcome contradicts it.
 
 ## How to read an example
 

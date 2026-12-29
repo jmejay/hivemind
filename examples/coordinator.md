@@ -94,7 +94,7 @@ J3 hands in. The coordinator opens the commit and the picture, has a blind revie
 ```text
 J3 handoff · commit 9f8e7d6 · compare_4.png opened by coord-1a2b3c · blind review j3-blind-1: nothing new in the first 5
 J3 downstream · checked 6 changed paths at 9f8e7d6 against docs/project-context.md at 1a2b3c4 · no match
-J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main once P1 is a yes · subject: Nettle · tell: ready
+J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: /path/to/worktrees/j3-nettle-lamps/docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main, if they say so after P1 · subject: Nettle · tell: ready
 J3 released v1 · art/nettle/ at 9f8e7d6 · evidence compare_4.png opened by coord-1a2b3c · told J4
 J3 closed · t3 killed and removed · branch kept, not merged
 ```
@@ -102,7 +102,7 @@ J3 closed · t3 killed and removed · branch kept, not merged
 `ready` is not sent up. It is on the Nettle's card, and nobody is interrupted. When the talk about the next stage is over, the root runs the command of section 7.9 by itself and finds:
 
 ```text
-PENDING docs/runs/worker-log-2026-12-29.md: J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main once P1 is a yes · subject: Nettle · tell: ready  [Nettle, ready]
+PENDING docs/runs/worker-log-2026-12-29.md: J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: /path/to/worktrees/j3-nettle-lamps/docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main, if they say so after P1 · subject: Nettle · tell: ready  [Nettle, ready]
 ```
 
 It opens the picture, tells the person in two sentences, and then writes:

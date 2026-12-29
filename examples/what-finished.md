@@ -18,7 +18,7 @@ J5 closed · t4f removed · branch kept
 
 ```text
 J3 handoff · commit 9f8e7d6 · compare_5.png opened by root
-J3 r2 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the rear lamps match the sheet, in rain too · see: docs/pictures/nettle/compare_5.png · needs you: P4, drive the forest stage in rain · next: join it to main once P4 is a yes
+J3 r2 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the rear lamps match the sheet, in rain too · see: /path/to/worktrees/j3-nettle-lamps/docs/pictures/nettle/compare_5.png · needs you: P4, drive the forest stage in rain · next: join it to main once P4 is a yes
 J3 closed · t4d removed · branch kept
 J8 handoff · commit 7c6b5a4 · full tests pass on main
 J8 r1 result · stage: integrated (main at 7c6b5a4, not built) · what: the pause menu works with a gamepad · see: docs/pictures/menu/pause_2.png · needs you: nothing · next: a local build to try it in
@@ -31,7 +31,7 @@ The command in section 7.9 of the guide prints:
 
 ```text
 NO RESULT docs/runs/worker-log-2026-12-27.md: J5 handoff · commit 5e6f7a8 · docs/research/music.md
-PENDING docs/runs/worker-log-2026-12-28.md: J3 r2 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the rear lamps match the sheet, in rain too · see: docs/pictures/nettle/compare_5.png · needs you: P4, drive the forest stage in rain · next: join it to main once P4 is a yes
+PENDING docs/runs/worker-log-2026-12-28.md: J3 r2 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the rear lamps match the sheet, in rain too · see: /path/to/worktrees/j3-nettle-lamps/docs/pictures/nettle/compare_5.png · needs you: P4, drive the forest stage in rain · next: join it to main once P4 is a yes
 PENDING docs/runs/worker-log-2026-12-28.md: J8 r1 result · stage: integrated (main at 7c6b5a4, not built) · what: the pause menu works with a gamepad · see: docs/pictures/menu/pause_2.png · needs you: nothing · next: a local build to try it in
 UNREAD docs/runs/worker-log-2026-12-27.md: J3 r1 result · stage: partial (front lamps on j3-nettle-lamps at 1a2b3c4, rear lamps not started) · what: the Nettle's front lamps match the sheet · see: docs/pictures/nettle/compare_4.png · needs you: nothing · next: the rear lamps
 ```
@@ -41,15 +41,15 @@ J3 r1 was posted on the 27th, but the person has not said it is read, so it gets
 `docs/runs/worker-log-2026-12-28.md`:
 
 ```text
-J5 r1 result · stage: branch (j5-music at 5e6f7a8, research only) · what: three free menu tracks found, with their licences read · see: docs/research/music.md · needs you: D6, which track · next: put the chosen one in on a branch
+J5 r1 result · stage: branch (j5-music at 5e6f7a8, research only) · what: three free menu tracks found, with their licences read · see: /path/to/worktrees/j5-music/docs/research/music.md · needs you: D6, which track · next: put the chosen one in on a branch
 ```
 
 ## 3. The message to the person
 
 > Three things finished that I had not told you about.
 >
-> 1. **Rear lamps (J3 r2): on a branch, not merged.** They now match the sheet, in rain too: `docs/pictures/nettle/compare_5.png`. To try: the forest stage in rain (P4). I suggest joining it to main once you are happy.
-> 2. **Menu music (J5 r1): research, nothing in the game yet.** Three free tracks with their licences read: `docs/research/music.md`. It finished on 27 December and I missed it then. You need to pick one (D6). I recommend the second.
+> 1. **Rear lamps (J3 r2): on a branch, not merged.** They now match the sheet, in rain too: `/path/to/worktrees/j3-nettle-lamps/docs/pictures/nettle/compare_5.png`. To try: the forest stage in rain (P4). I suggest joining it to main once you are happy.
+> 2. **Menu music (J5 r1): research, nothing in the game yet.** Three free tracks with their licences read: `/path/to/worktrees/j5-music/docs/research/music.md`. It finished on 27 December and I missed it then. You need to pick one (D6). I recommend the second.
 > 3. **Pause menu (J8 r1): on main, not built.** It works with a gamepad: `docs/pictures/menu/pause_2.png`. Next I suggest a local build so you can try it.
 >
 > **Still open:** P4 (lamps in rain), D6 (which track), D2 (the name of the second stage, asked on 26 December).
@@ -89,14 +89,14 @@ The lines above name no card, so each job is one by itself. From 29 December the
 J3 subject · Nettle
 J9 r1 result · stage: branch (blind look, no files) · what: two strangers saw no fault in the rear lamps · see: docs/pictures/nettle/blind_5.md · needs you: nothing · next: nothing · subject: Nettle · tell: history
 J10 r1 result · stage: integrated (main at 3e2d1c0) · what: the model viewer lists the new lamps · see: tools/model-viewer/ · needs you: nothing · next: nothing · subject: Nettle · tell: history
-J11 r1 result · stage: built (local candidate from 3e2d1c0) · what: the Nettle can be driven in rain with its new lamps · see: build/nettle-rain · needs you: P4, drive the forest stage in rain · next: keep the lamps if P4 is a yes · subject: Nettle · tell: ready
+J11 r1 result · stage: built (local candidate from 3e2d1c0) · what: the Nettle can be driven in rain with its new lamps · see: /path/to/project/build/nettle-rain · needs you: P4, drive the forest stage in rain · next: keep the lamps if P4 is a yes · subject: Nettle · tell: ready
 J12 r1 result · stage: partial (licence check on j12-licences at 8a9b0c1) · what: one of the three menu tracks may not be used in a game · see: docs/licences/menu.md · needs you: nothing · next: D6 is now between two tracks · subject: Music · tell: issue
 ```
 
 The command prints four lines, and nothing of J9 and J10:
 
 ```text
-PENDING docs/runs/worker-log-2026-12-29.md: J11 r1 result · stage: built (local candidate from 3e2d1c0) · what: the Nettle can be driven in rain with its new lamps · see: build/nettle-rain · needs you: P4, drive the forest stage in rain · next: keep the lamps if P4 is a yes · subject: Nettle · tell: ready  [Nettle, ready]
+PENDING docs/runs/worker-log-2026-12-29.md: J11 r1 result · stage: built (local candidate from 3e2d1c0) · what: the Nettle can be driven in rain with its new lamps · see: /path/to/project/build/nettle-rain · needs you: P4, drive the forest stage in rain · next: keep the lamps if P4 is a yes · subject: Nettle · tell: ready  [Nettle, ready]
 PENDING docs/runs/worker-log-2026-12-29.md: J12 r1 result · stage: partial (licence check on j12-licences at 8a9b0c1) · what: one of the three menu tracks may not be used in a game · see: docs/licences/menu.md · needs you: nothing · next: D6 is now between two tracks · subject: Music · tell: issue  [Music, issue]
 UNREAD docs/runs/worker-log-2026-12-27.md: J3 r1 result · stage: partial (front lamps on j3-nettle-lamps at 1a2b3c4, rear lamps not started) · what: the Nettle's front lamps match the sheet · see: docs/pictures/nettle/compare_4.png · needs you: nothing · next: the rear lamps  [Nettle]
 UNREAD docs/runs/worker-log-2026-12-28.md: J8 r1 result · stage: integrated (main at 7c6b5a4, not built) · what: the pause menu works with a gamepad · see: docs/pictures/menu/pause_2.png · needs you: nothing · next: a local build to try it in
@@ -105,7 +105,7 @@ UNREAD docs/runs/worker-log-2026-12-28.md: J8 r1 result · stage: integrated (ma
 Four jobs finished, and the person gets two items:
 
 > 1. **Music: one of the three tracks is out (J12 r1).** Its licence does not allow use in a game: `docs/licences/menu.md`. D6 is now between the other two. I still recommend the second.
-> 2. **Nettle: ready to drive in rain (J11 r1).** A local build with the new lamps: `build/nettle-rain`. To try: the forest stage in rain (P4).
+> 2. **Nettle: ready to drive in rain (J11 r1).** A local build with the new lamps: `/path/to/project/build/nettle-rain`. To try: the forest stage in rain (P4).
 >
 > **Still open:** P4, D6, D2. **Unread:** Nettle (J3 r1, 27 December) and J8 r1 (pause menu, 28 December).
 

@@ -10,8 +10,8 @@ the set of roles, rules and checks that keeps that team honest, and the loop tha
 
 - **Workers learn, and the lessons stick.** Every handoff ends with proposed lessons, each with evidence
   you can open. The coordinator reviews them. The ones that hold beyond the project are committed here and
-  installed again, so the next worker in that role reads them before it starts. A mistake made once is a
-  rule the whole team has from then on.
+  installed again, on your computer and without waiting for you, so the next worker in that role reads them before
+  it starts. A mistake made once is a rule the whole team has from then on.
 - **The lessons prune themselves.** A lessons file holds at most 30 entries, and the installer enforces
   it, with a warning from 24. Every handoff says which lessons the worker used and which were wrong, so when a file is full the
   weakest entry goes to make room for the new one.
@@ -31,13 +31,16 @@ the set of roles, rules and checks that keeps that team honest, and the loop tha
   answers from the project's record when it can. For an action, a live worker is reused before another is started.
 - **You hear what matters.** You follow subjects, not jobs: each has one card that changes as the work does.
   You are told when there is something to decide or approve, something ready to try, a significant problem, or
-  something only you can unblock, in plain words, with the proof or how to try it. It stays on the list, across
+  something only you can unblock, in plain words, with one command to run or one path to open. It stays on the list, across
   restarts and days, until you say "read J3" or "read Nettle", answer it or talk it through. None of these but an answer closes a decision:
   open ones come back until you give one. Routine work is not announced, but every job is reviewed and is in the dated run log.
 - **Your open questions, one at a time.** Say "what do I still have to decide?" and the root collects every open
   decision and playtest from the logs and the handoffs, including those that nobody passed on, and shows the list. Then
   it asks them one by one, with the proof, the choices and a recommendation, and writes down your words with the date
-  and what they cover. Stop when you like and carry on in another session. [An example](examples/guided-review.md).
+  and what they cover. A clear answer starts the next trial or fix at once. Merging, releasing and pushing are asked
+  for one by one. Stop when you like and carry on in another session. [An example](examples/guided-review.md).
+- **It stops before your limit does.** Before each new job the coordinator reads how much of the week is used, if your
+  profile says how. From 85% new jobs wait, the running ones finish, and you are told.
 - **Parallel work without collisions.** One worktree for each worker, scope stated as paths, and work that
   builds on another job waits until that job's result is released.
 - **Nothing goes out without your say.** Publishing, deploying, tagging and pushing stop at an approval

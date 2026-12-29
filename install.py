@@ -150,6 +150,12 @@ def load_profile(path: Path, home: Path) -> dict:
             raise Problem(f"{path}: [{section}]: a launcher's name may hold only letters, digits, - and _")
         extra = {k: item[k].strip() for k in PASS_THROUGH if k in item}
         launchers[name] = {"wrapper": wrapper, "args": args, "extra": extra}
+    for section in conf.sections():
+        wrapper = section.partition("usage:")[2]
+        if section.startswith("usage:") and wrapper not in {launcher["wrapper"] for launcher in launchers.values()}:
+            raise Problem(f"{path}: [{section}]: no launcher has the wrapper '{wrapper}'")
+        if section.startswith("usage:") and not conf[section].get("command", "").strip():
+            raise Problem(f"{path}: [{section}] needs command = <what prints how much of the week is used>")
     forbid = []
     for entry in conf.get("settings", "forbid_cwd", fallback="").split(":"):
         entry = entry.strip()

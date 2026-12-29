@@ -689,6 +689,16 @@ class SkillTest(OutstandingCase):
         self.assertIn('f"LAST REVIEW ', SCRIPT.read_text())
         self.assertIn("`LAST REVIEW`", self.text.split("## 5. ")[1])
 
+    def test_an_answer_starts_what_it_covers_and_nothing_that_needs_a_yes_of_its_own(self):
+        routing = (SRC / "routing.md").read_text()
+        rule = next(line for line in routing.splitlines() if line.startswith("- **An answer in a review"))
+        for text in (self.text, rule):
+            for needed in ("the next trial or fix", "at once", "Merging, releasing, pushing, spending and deleting", "its own yes", "starts nothing"):
+                self.assertIn(needed, text)
+        self.assertIn("**Not clear enough to start anything:**", self.text)
+        for page in (self.text, routing, (SRC / "agent.md").read_text(), (SRC / "README.md").read_text()):  # and no page says the opposite
+            self.assertNotRegex(page, r"Nothing is dispatched from a review|It starts no work|is a decision, not a go|no job started meanwhile")
+
     def test_the_command_it_shows_runs_as_written(self):
         command = re.search(r"```sh\n\s*(python3 outstanding\.py .+)\n", self.text)[1].split()
         self.page("- **D6** · Music · which track")
@@ -746,12 +756,19 @@ class ExampleTest(unittest.TestCase):
             after = self.text.split(quote)[1].lstrip()
             self.assertTrue(after.startswith("The person: "), after[:80])  # then it waits
 
-    def test_the_whole_list_comes_first_in_the_four_sections_and_no_job_is_started(self):
+    def test_the_whole_list_comes_first_in_the_four_sections_and_only_a_clear_answer_starts_a_job(self):
         sections = [self.text.index(f"> **{name}**") for name in ("Know", "Play/test", "Decide", "Pending/excluded")]
         self.assertEqual(sections, sorted(sections))
         self.assertLess(sections[-1], self.text.index(self.asked[0]))
-        self.assertNotIn(" dispatched ", self.text)
-        self.assertIn("I propose", self.text)
+        after = [part.split("\n> **")[0] for part in re.split(r'^The person: "', self.text, flags=re.M)[1:]]  # an answer, and all up to the next question
+        started = [re.search(r'"(D\d+|P\d+) is answered, and that is the go', part) for part in after]
+        for part, go in zip(after, started):
+            covers = re.search(r"^([DP]\d+) (?:decided|tried) · .+ · covers: (.+?) · not: ", part, re.M)
+            self.assertEqual(go and go[1], covers and covers[1], part)  # each answer that covers something, at once, and no other
+            if covers and "to main" in covers[2]:  # a merge is never taken from a liking
+                self.assertIn("join them", part.split('"')[0])
+        self.assertGreaterEqual(len([go for go in started if go]), 3)
+        self.assertGreaterEqual(started.count(None), 3)
 
 
 class DiscoveryTest(Base):
@@ -766,7 +783,7 @@ class DiscoveryTest(Base):
         self.assertGreaterEqual(words.count('"'), 6)  # three ways to say it, at the least
         self.assertEqual(kind, "**Review**")
         self.assertIn("one at a time", does)
-        self.assertIn("Dispatches nothing", does)
+        self.assertIn("starts the trial or fix", does)
         self.assertTrue((self.box.data / re.search(r"`(skills/\S+)`", does)[1]).is_file())
 
     def test_everything_the_skill_points_at_is_there_after_an_install(self):

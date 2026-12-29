@@ -69,6 +69,7 @@ Things to know when writing `args`:
 - Choose the approval mode on purpose (section 7.10). The profile is the only place it is set.
 - If your agent CLI does not report status to hc, add `ready = quiet` to its launcher section (see hc's own template documentation).
 - Leave out any option that lets the CLI change model by itself (Claude Code's `--fallback-model`). A worker runs on the model that was chosen, or it does not run.
+- **Say how the weekly usage is read,** if something on your computer knows it: a section `[usage:<wrapper>]` with a `command` that prints it as JSON, `{"seven_day": {"pct": 67, "resets_at": 1798797600}, "age_secs": 126}`: per cent used, when the week turns over (Unix time), and how many seconds old the figure is. The coordinator asks before each new job (7.5). Without it the figure is `unknown`, and nothing is held. Let the command look for its program each time, because a path with a version in it ends with the next update.
 - **A profile may hold more launchers than its roles use.** `[roles]` gives each role its usual launcher. The others can be asked for by one dispatch at a time, with a label (`routing.md`, section 5). That is how a stand-in is used while a model is near its limit: Jamie's profile has `opus-high` and `opus-max` beside `fable-high` and `fable-max` for that, and `[roles]` is left alone. A model name such as `opus` is an alias for the newest of its kind: check the version the session shows.
 
 **There are no fallbacks.** `install` has no default profile. A role with no launcher, or a launcher that is not defined, stops the install. At start-up, `bin/launch` runs the wrapper only if it is a function in interactive zsh; if it is missing it prints why and exits, and it never tries a bare `claude` or `codex` in its place. It also refuses to start in any folder under `forbid_cwd`. A dispatch that asks by label for a launcher the profile does not have starts nothing: the role's usual launcher is not used in its place.
@@ -96,7 +97,7 @@ You talk with me and settle with me what is to be done. You do not edit project 
 
 Route every message of mine with routing.md, beside that guide, before you act on it. If I am asking or thinking aloud, answer from the project's record and start nothing. You cannot change your own model: if yours should change, tell me.
 
-I follow subjects, not jobs: one card for each subject, which changes as the work does (section 7.9). Tell me when I have something to decide or approve, when something is ready to try, when there is a significant problem, and when only I can unblock something. Then post it here in plain words with the proof or how to try it, and keep listing it until I have read it, answered it or clearly talked it through with you. The coordinator sends you only what needs me or you. Look in the log yourself for the rest whenever we have finished a subject, and never break into what we are talking about. Routine work goes in the run log and not in this conversation. The run log holds what you have not told me and what I have not read. After a restart, a compaction or a break, tell me first what finished and what still needs me.
+I follow subjects, not jobs: one card for each subject, which changes as the work does (section 7.9). Tell me when I have something to decide or approve, when something is ready to try, when there is a significant problem, and when only I can unblock something. Then post it here in plain words, with the one command or path that I need to try it or see it, and keep listing it until I have read it, answered it or clearly talked it through with you. The coordinator sends you only what needs me or you. Look in the log yourself for the rest whenever we have finished a subject, and never break into what we are talking about. Routine work goes in the run log and not in this conversation. The run log holds what you have not told me and what I have not read. After a restart, a compaction or a break, tell me first what finished and what still needs me.
 
 Before anything starts: run `hc templates` and `git worktree list`, find the run log, and tell me in a few lines the goal as you understand it, the integration branch, the pieces of work you would pass on (each with its scope as paths, what done means, and what it waits for, if anything), and what needs my decision. Then wait for my go.
 
@@ -163,6 +164,24 @@ hc run --bg --name j3-blind-1 --label job=J3 --cwd /path/to/blind/j3-1 visual-re
 
 For a job that must survive the root (overnight, section 7.11), add `--outlive-parent`.
 
+**Read the weekly usage before each new job:**
+
+```sh
+/path/to/hivemind/bin/coordinator usage
+```
+
+It says how much of the week is used, or `unknown`, and what follows. A new job is one that would get a new number. There is no fixed number of workers.
+
+- **At 85% or more,** hold new jobs, and let the running ones finish, with their reviews. Write one line, and send it up once with `coordinator to-root Usage`. The root tells the person.
+
+    ```text
+    Usage held · 86% of the week used · until Fri 1 Jan 10:00, or the person's word · held: J7, J8
+    ```
+
+- **Held jobs go on:** Once the time in that line has passed, or on the person's word, which the root writes: `Usage decided · "start J7 anyway" (the person, 31 Dec 09:10)`. Their word covers what it says. Then log `Usage goes on · the week has turned over`. An unknown figure does not end a hold. Nothing wakes a coordinator that has no worker out, so the root tells it when the time has passed.
+- **Unknown** holds nothing. Log `Usage unknown · <the reason>`, once in the log and not at each job, and carry on. A figure that is old, or from a week that is over, is unknown.
+- **It is the figure of the account that the coordinator runs on.** Another account or another agent program has another limit. The command for each is in the profile, under `[usage:<wrapper>]` (section 4).
+
 ### 7.6 Reports come straight to the root. No inbox
 
 Workers report with `hc send <root> "…"`, and the message arrives as the root's next input, tagged with the sender. There is no inbox file, no shared folder to poll and no relay through another worker. With a coordinator they go to it, because it dispatched the worker, and the root hears none of them (7.17). A long report is a file in the worker's worktree, and the message carries its path. A report is the worker's word: read the actual file, diff or picture before repeating any of it. "Done" in `hc ls` means the worker's turn ended. It says nothing about whether the work is right.
@@ -180,7 +199,7 @@ Workers that are waiting stay waiting. Do not guess an answer to keep them busy.
 
 Keep one list for the run, where the project says, in four short sections: **Know** (what changed and what is safe to assume), **Play/test** (where to go, what to try, what success feels like), **Decide** (each open decision with a recommendation), **Pending/excluded** (what is not in, what waits). Each item keeps its number for good. New items go at the end. Write the person's answer beside the item, in their words, with the date, and do not ask again. Never write that the person has tried something without their words and a date. Workers end their handoffs with the same four sections so their items can be lifted in.
 
-**To go through the list with the person,** follow the `guided-review` skill (`skills/guided-review/SKILL.md`, beside this guide). It first finds what never reached the list, in the logs and the handoffs, and then asks one question at a time. The list may be a page of its own, or these lines in the run log:
+**To go through the list with the person,** follow the `guided-review` skill (`skills/guided-review/SKILL.md`, beside this guide). It first finds what never reached the list, in the logs and the handoffs, and then asks one question at a time. An answer there starts the trial or fix that it covers. The list may be a page of its own, or these lines in the run log:
 
 ```text
 D6 asked · Music · which of the two tracks · from: J5 r1, J13 handoff 3
@@ -199,7 +218,7 @@ J3 dispatched · j3-nettle-lamps (t4d) · vehicle-artist · /path/to/worktrees/j
 J3 subject · Nettle
 J3 handoff · commit 9f8e7d6 · compare_4.png opened by root · blind review j3-blind-1: 2 of first 5 open
 D2 decided · "keep the amber band" (the person, 28 Dec)
-J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main once P1 is a yes · subject: Nettle · tell: ready
+J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: /path/to/worktrees/j3-nettle-lamps/docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main, if they say so after P1 · subject: Nettle · tell: ready
 J3 closed · t4d killed and removed · branch kept, not merged
 J3 r1 reported · 28 Dec 17:40
 J3 r1 read · "read J3" (the person, 28 Dec 18:20)
@@ -214,10 +233,11 @@ A closed worker is not a told person. The log keeps the two apart, and it is the
 
 1. **Before you close a worker,** and as soon as a handoff is reviewed (7.14), write one `result` line in today's log, with the fields shown above. The last two, `subject` and `tell`, say which card it belongs to and whether the person is told (Cards, below). `r1` is the job's first result, `r2` its next, and a number is never reused.
     - **stage** is where the work really is, checked in git or on the thing itself: `partial` (say what is ready and what is not), `branch`, `integrated`, `built` (say which: a local candidate or a verified build) or `live`.
-    - **what** is what the person can now do or see, in plain words. **see** is the proof, or how to try it. **needs you** is a decision, a playtest or a blocker, by its number in the decision list (7.8), or `nothing`. **next** is the step you recommend.
+    - **what** is what the person can now do or see, in plain words. **see** is the proof, or how to try it (below). **needs you** is a decision, a playtest or a blocker, by its number in the decision list (7.8), or `nothing`. **next** is the step you recommend.
+    - **With `tell: ready` or `decide`, `see` is one thing that works as it stands:** **one** full command or **one** full path. The command is copied from a run that worked from a fresh shell, starts in the setting that the worker recommends, and comes with its keys: `/path/to/worktrees/j3-nettle-lamps/try.sh --rain (keys: arrows drive, R starts again)`. The path is absolute. The worker gives it in the handoff, and you check it (7.14).
     - Work that failed or was stopped is a result too: `partial`, with what is left and why. A job that only served another, such as a review, gets a `history` result, so that what it found can be looked up later. If it found nothing worth keeping, `J4 no result · test review, part of J3 r1` will do.
 2. **A result with `tell: history` ends here.** It is kept and can be found, it is not posted, and it gets no `reported` line. **Any other result is pending until a `reported` line** with the same job and number is in the log, and then **unread** until they read it, answer it or talk it through with you (5). Closing the terminal, a new day and a new root change nothing about that.
-3. **Post it here, in your own conversation with the person,** promptly: in your next message, as short numbered items, one for each card, with the job ID, the stage and the fields above in a sentence or two. Finish the discussion first: answer what the person asked, then put the results under it. Several that finish together go in one message. Do not ask the person to confirm each one.
+3. **Post it here, in your own conversation with the person,** promptly: in your next message, as short numbered items, one for each card, with the job ID, the stage and the fields above in a sentence or two, and the command or path whole. Finish the discussion first: answer what the person asked, then put the results under it. Several that finish together go in one message. Do not ask the person to confirm each one.
 4. **Post first, then write `reported`,** never the other way round. If you cannot tell whether a message went out, post it again and say it may be a repeat. A repeat costs a moment, a dropped result costs the work.
 5. **`reported` means posted, and no more.** The result stays **unread**, and you keep listing it, until they answer what it asks (a `decision` line), say it is read, or have clearly talked it through with you.
     - **Discussed: close it at once,** without waiting for "read", and with it the older results that it replaced. Give their own words:
@@ -397,6 +417,7 @@ The root reviews every handoff itself before it accepts anything.
 5. **QA files.** Check that the diff did not edit, move or delete tests, baselines, reference pictures or recorded answers to get a pass. Where the proof of a change is its tests, and being wrong would be costly, dispatch a `test-reviewer` in a worktree of its own at the handoff's commit, with that commit, the commit it started from and the claim in one line. It breaks the change on purpose and reports whether the tests noticed. Prefer a launcher on a different model from the one that wrote the change.
 6. **Downstream.** Compare the paths that really changed with the project's downstream table yourself, whatever the handoff says, trials included (`routing.md`, section 6). For each consumer you or the handoff find, route it to a live worker that owns those paths, dispatch a separate scoped job, or defer it in writing. Write which in the log (`routing.md`, section 6). The work is not finished for the person until each line is done with proof or deferred. If a job is held for this result, release it now, or say what is still missing.
 7. **The outcome.** One line in the log: the kind of task, the launcher, the gates, the retries and a verdict (`routing.md`, section 5).
+8. **What the person will open or run** (`see`, 7.9), before the result is passed on: the path is absolute and exists, or the handoff shows the run that the command was copied from, and its program exists. If not, it goes back to the worker.
 
 What the root has not seen, it reports as unseen. Whether something looks, feels or sounds right is the person's to judge. The review is so that nothing reaches them unchecked.
 
@@ -447,7 +468,7 @@ The same command finds the one that is live, so it is safe to repeat. It prints 
 | What is to be done | Passes on each go, in the person's words, with its scope and limits | That, and no more. Anything outside it is a question |
 | Jobs and workers (7.2 to 7.6, 7.11, 7.13, 7.16) | Starts, steers and closes none | All of it: numbers, roles, launchers, worktrees, answers, waiting, closing |
 | Permission questions (7.10) | Asks the person at once | Sends them up at once, touches nothing, checks afterwards that the worker carried on, and logs `J3 resumed` |
-| What waits for the person (7.8, the `guided-review` skill) | Goes through it with them, one question at a time | Hears the answers that work waits for |
+| What waits for the person (7.8, the `guided-review` skill) | Goes through it with them, one question at a time, and passes each answer on as the go for what it covers | Starts that at once. Hears the answers that work waits for |
 | Waiting for workers, and every long check | Never. It answers the person at once | All of it |
 | Reviews, lessons, downstream, holds (7.14, section 10, `routing.md` section 6) | Opens the proof of whatever it shows the person | All of it |
 | The log (7.9) | The `reported`, `read`, `decision` and `decided` lines, and those of a guided review, such as `tried`, `skipped`, `deferred` and `reopened`, and what `coordinator discussed` writes: what the person was shown, and what they said | Every other line |
@@ -456,12 +477,12 @@ The same command finds the one that is live, so it is safe to repeat. It prints 
 **What reaches the root** is this, and nothing else:
 
 1. **a decision that only the person can make:** a `D5 asked` line, or a result with `tell: decide`;
-2. **a blocker that needs** the person's or the root's authority or input: a `J3 blocked` line, or a result with `tell: blocked`;
+2. **a blocker that needs** the person's or the root's authority or input: a `J3 blocked` line, a `Usage held` line (7.5), or a result with `tell: blocked`;
 3. **a summary that the root asked for,** in two lines at most, its question included. The summary itself goes in the log, in lines that start with `Summary · `.
 
 For the first two the coordinator sends the line that is in the log, and sends it once. The helper refuses a summary of more than two lines of 120 characters. hc adds a note of its own when the coordinator itself is blocked or has ended, because the root is its parent. Starts, progress, handoffs, reviews, closed workers and every other result stay in the log and on their card.
 
-**So the root looks in the log itself:** when a subject is finished with the person, when they ask how things are, and when it catches them up (7.9). It posts what is new there, and then writes the `reported` lines. What the log does not say, it asks, and goes on with the person meanwhile: `hc send coord-1a2b3c "How far are the lamps?"`. Lessons that hold beyond the project wait for it there too, as `lesson shared · … · deferred: for the root` (section 10).
+**So the root looks in the log itself:** when a subject is finished with the person, when they ask how things are, and when it catches them up (7.9). It posts what is new there, and then writes the `reported` lines. What the log does not say, it asks, and goes on with the person meanwhile: `hc send coord-1a2b3c "How far are the lamps?"`. A shared lesson waits for it there only if it needs a go: `lesson shared · … · deferred: needs a go` (section 10).
 
 **The log has more than one writer now:** the root, the coordinator, and a panel if there is one. So nobody rewrites the file with an editor, because that drops what another one has just added. `coordinator log "…"` adds a line, and waits its turn.
 
@@ -472,7 +493,7 @@ coordinator log "D5 decided · \"keep it as the sheet\" (the person, 29 Dec 17:5
 hc send coord-1a2b3c "D5 is answered. The words are in the log."
 ```
 
-The coordinator passes the words on and releases what waited for them. Such a line is also the approval that a push or any other outward action needs (7.10): the coordinator quotes it in the worker's task, and lets nothing outward happen without one.
+The coordinator passes the words on and releases what waited for them. In a guided review the answer is also the go for the trial or fix that it covers, and the root says so: `hc send coord-1a2b3c "D5 is answered, and that is the go for what it covers. The words are in the log."` Such a line is also the approval that a push or any other outward action needs (7.10): the coordinator quotes it in the worker's task, and lets nothing outward happen without one.
 
 **What they put off stays put off.** A `deferred` line keeps the question on the list (7.8) and the work that waits for it held, whoever is the root or the coordinator by then, and nobody asks again before its time. If `back:` is a day, a guided review lists the question as open from that day on. When it is something else, or when what a `waits` line names has come, the coordinator writes `D5 open · J8 has handed off` and sends it up.
 
@@ -496,7 +517,7 @@ The coordinator passes the words on and releases what waited for them. Such a li
 
 **Without a coordinator,** everything in 7.2 to 7.16 is the root's, as it stands there. A project works that way until its root starts one.
 
-**Limits.** Some of this is checked by the launcher and the helper: who starts workers, one worker for each job, blind folders, who writes down the person's words, a hold on an open decision, one message for each question, two lines for a summary. The rest is a rule and not prevented: a worker could still `hc send` to the root, and any program could write in the log file. Workers on another machine (`hc run --on …`) are not covered, because hc there knows nothing of a coordinator here.
+**Limits.** Some of this is checked by the launcher and the helper: who starts workers, one worker for each job, blind folders, who writes down the person's words, a hold on an open decision, one message for each question, two lines for a summary. The rest is a rule and not prevented: a job could start in spite of a `Usage held` line, a worker could still `hc send` to the root, and any program could write in the log file. Workers on another machine (`hc run --on …`) are not covered, because hc there knows nothing of a coordinator here.
 
 ## 8. A worked example
 
@@ -547,10 +568,10 @@ A worker ends its handoff with proposed lessons and never edits the lesson files
 
 - **No change.** Not general, already covered, or its evidence does not open. One line in the log, with the reason.
 - **Project-only.** True for this project. It goes into the project's own documents, as a job for one of this project's workers.
-- **Shared.** It holds beyond this project, so it goes into this system's source:
+- **Shared.** It holds beyond this project, so it goes into this system's source. **A small one needs no go:** a new entry in a lessons file, or better wording of one. The coordinator sends it on by itself, on this computer, install included, and several as one job. **Anything else needs the person's go:** a rule, a role, a protocol, a skill's steps, a launcher or code, and removing an entry. **So does every push**, also of a lesson. The steps:
     1. **Find the source.** `manifest.json`, beside the installed copy of this guide, names the checkout the install came from (`source`), its commit (`source_commit`), its branch (`source_branch`), its remote (`source_remote`), the repository that checkout belongs to (`source_repo`) and the profile used (`profile`). `verify` says whether `source` is still there. If it was a worktree that has since been removed, `source_repo` is the repository to make a new worktree from. Failing that, use another checkout of the same remote, or ask the person. Never guess, and never edit the installed copies.
-    2. **Review the evidence.** Open it yourself and pick the narrowest scope. A lesson that changes how the person wants work done needs their say first.
-    3. **Send a worker.** Dispatch one in a worktree of the source repository, under that repository's own rules, with the entry to add and its evidence. It commits. Review that commit like any other handoff (7.14).
+    2. **Review the evidence.** Open it yourself and pick the narrowest scope.
+    3. **Send a worker.** Dispatch one for all that have collected, in a worktree of the source repository, under that repository's own rules, with the entries to add and their evidence. It commits. Review that commit like any other handoff (7.14).
     4. **Reinstall and verify.** Once the commit is on the source checkout's branch, run `install` with the same profile from that checkout, then `verify`. Name this exact step in a worker's task.
     5. **Log it:** the commit, or the deferral and why.
 
@@ -568,7 +589,7 @@ Edit the source folder, never the installed copies, then run `install` again. If
 - **A role:** a file in `roles/`, or in `packs/<pack>/roles/` when it is for one kind of project, with a header (`description`, `protocol`, `skills`, `lessons`) and a short body, plus one line under `[roles]` in each profile and one line in the directory in `routing.md`.
 - **A skill:** `skills/<name>/SKILL.md`, here or in a pack, with `name` and `description` in its header. The description is the line workers see, so make it say when to read the skill. Add the name to the `skills:` line of each role that should have it, and to that role's line in the directory. A skill that only the root uses is named in `routing.md` instead. A skill that needs another file names it in its header, as `files: check.py` under `metadata:`. Nothing else in its folder is installed.
 - **A launcher:** a `[launcher:<name>]` section in your profile. Give it to a role under `[roles]` only if it is that role's usual choice. Otherwise it is there to be asked for by label.
-- **A model outcome:** `routing.md`, section 5. Shared ones go in `model-outcomes.md`, by the same path as a shared lesson.
+- **A model outcome:** `routing.md`, section 5. Shared ones go in `model-outcomes.md`, by the same steps as a shared lesson, and with a go.
 - **A lesson:** section 10.
 - **A pack:** a folder under `packs/` with any of `roles/`, `skills/` and `lessons/`. Put there what only one kind of project uses, and leave here what every project uses. Every pack is installed. A name already used here or in another pack stops the install.
 - **This guide:** after a real miss, add one short rule where it would have prevented the problem. Keep project-specific decisions in the project.

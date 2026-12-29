@@ -9,6 +9,7 @@ For the root:
 For the coordinator:
     coordinator to-root J3 r1 J7 D5    send up, once, what these lines of the run log ask
     coordinator to-root --asked "the root's question" "the answer, in two lines at most"
+    coordinator usage                  before each new job: how much of the week is used, and whether to hold it
 For both:
     coordinator status                 this project's live workers, and who hears from each
     coordinator log "a line" ...       add lines to today's run log
@@ -23,6 +24,7 @@ started it. `check` refuses the other ways, and `watch` covers what is left with
 from __future__ import annotations
 
 import argparse
+import configparser
 import fcntl
 import functools
 import glob
@@ -45,9 +47,11 @@ HERDRS = {"herdr.seen", "herdr.space", "herdr.tab", "herdr.pinned"}  # what Herd
 CARRY_ON = ("Nothing new is authorised with this message. Read the run log and look what is live, and carry on from the "
             "first unfinished step of what the log says was authorised.")
 # What the person was shown, and what they said: to a decision (D), and about something they were to try (P)
-ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision|tell · history · discussed)|[DP]\d+ (decided|tried|skipped|deferred|reopened))\b")
-ITEM = r"(?:J\d+ r\d+|[JDP]\d+)"
+ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision|tell · history · discussed)|[DP]\d+ (decided|tried|skipped|deferred|reopened)|Usage decided)\b")
+ITEM = r"(?:J\d+ r\d+|[JDP]\d+|Usage)"
 RESULT = r"J\d+(?: r\d+)?"
+WEEK = 85  # per cent of the weekly limit from which no new job starts
+OLD = 3600  # seconds after which a figure is no figure. The week moves a few points in an hour at most, and stands still for long
 LINES, WIDTH = 2, 120  # how much of the root's conversation a summary may take. A longer line counts as the lines it fills
 
 
@@ -55,8 +59,12 @@ class Refused(Exception):
     """Why nothing was done, in words for whoever asked."""
 
 
-def run(*argv: str, **more) -> subprocess.CompletedProcess:
-    return subprocess.run(argv, capture_output=True, text=True, timeout=180, stdin=subprocess.DEVNULL, **more)
+class Unknown(Exception):
+    """Why there is no figure for the week."""
+
+
+def run(*argv: str, timeout: int = 180, **more) -> subprocess.CompletedProcess:
+    return subprocess.run(argv, capture_output=True, text=True, timeout=timeout, stdin=subprocess.DEVNULL, **more)
 
 
 # --- what hc knows
@@ -479,6 +487,50 @@ def status(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- usage: asked before each new job
+
+def reading() -> tuple[float, str]:
+    """Per cent of the week used, and when the week turns over, on the account this coordinator runs on. The profile names the command
+    that prints it for that account's wrapper, so no other account or agent program is given a figure that is not its own."""
+    me = terminals().get(ME)
+    if protocol(me) != "coordinator":
+        raise Unknown("only of a coordinator's terminal is it known which account it runs on")
+    profile = configparser.ConfigParser(interpolation=None)
+    profile.read(INSTALLED / "profile.conf")
+    wrapper = (INSTALLED / "launchers" / (label(me, "launcher") or profile["roles"]["coordinator"])).read_text().splitlines()[0]
+    command = profile.get(f"usage:{wrapper}", "command", fallback="")
+    if not command:
+        raise Unknown(f"the profile names no command that reads it for {wrapper}")
+    try:
+        said = json.loads(run("sh", "-c", command, timeout=30).stdout)
+        used, turns, age = figures = said["seven_day"]["pct"], said["seven_day"]["resets_at"], said["age_secs"]
+        if not all(type(figure) in (int, float) for figure in figures) or not used >= 0:
+            raise ValueError
+        until = datetime.fromtimestamp(turns).strftime("%a %-d %b %H:%M")
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, OverflowError):
+        raise Unknown(f"the command for {wrapper} printed no weekly figure")
+    if not 0 <= age <= OLD:
+        raise Unknown(f"the figure is {age:g} seconds old")
+    if turns <= time.time():
+        raise Unknown("the week has turned over since the figure was read")
+    return used, until
+
+
+def usage(args: argparse.Namespace) -> int:
+    try:
+        used, until = reading()
+    except Unknown as why:
+        print(f"unknown: {why}. New jobs go on. Say so once in the log. A hold that is in the log stays until its time has passed.")
+        return 0
+    week = f"{used:g}% of the week used"
+    if used < WEEK:
+        print(f"{week}, until {until}. Below {WEEK}%: new jobs go on.")
+    else:
+        print(f"{week}. At {WEEK}% or more: hold new jobs, and let the running ones finish. If the log has no hold yet, write this and send it up:\n"
+              f"Usage held · {week} · until {until}, or the person's word · held: <the jobs that wait>")
+    return 0
+
+
 # --- watch: for whoever has lost its parent
 
 def look_after(project: str, everything: dict[str, dict]) -> None:
@@ -686,12 +738,12 @@ def discussed(args: argparse.Namespace) -> int:
 
 def question(key: str, log: list[str]) -> str:
     """The newest line in the log that asks something under this key. Refused if it is not for the root, is settled or put off, or was sent."""
-    kind = "result" if " " in key else "blocked" if key[0] == "J" else "asked"
+    kind = "held" if key == "Usage" else "result" if " " in key else "blocked" if key[0] == "J" else "asked"
     line = tell = sent = settled = shown = None
     for text in log:
         words, _, rest = text.partition(" · ")
         if words == f"{key} {kind}":
-            line, sent, settled, shown = text, None, None, None
+            line, sent, settled, shown = text, sent if kind == "held" and not settled else None, None, None  # a hold that grows is the same one
             tell = next((part[6:] for part in rest.split(" · ") if part.startswith("tell: ")), None)
         elif line is None:
             continue
@@ -704,7 +756,7 @@ def question(key: str, log: list[str]) -> str:
         elif kind == "asked" and words in (f"{key} open", f"{key} still open"):  # what it waited for has come
             line, sent, settled = f"{line.splitlines()[0]}\n{text}", None, None
         elif (kind == "asked" and re.match(rf"{key} (decided|tried|skipped|deferred|reopened|waits|same as)\b", text)
-              or words in {"result": (f"{key} decision",), "blocked": (f"{key} resumed", f"{key} closed")}.get(kind, ())
+              or words in {"result": (f"{key} decision",), "blocked": (f"{key} resumed", f"{key} closed"), "held": (f"{key} decided", f"{key} goes on")}.get(kind, ())
               or kind == "result" and shown and words == f"{key.split()[0]} decision"):
             settled = text
     if line is None:
@@ -733,7 +785,7 @@ def to_root(args: argparse.Namespace) -> int:
                           f"Nothing was sent. Write the summary in the log, {SCRIPT} log \"Summary · its question · …\", and send up what it comes to")
     else:
         if not re.fullmatch(rf"{ITEM}(?: {ITEM})*", said):
-            raise Refused("say which lines of the log: J3 r1 (a result), J3 (its blocker), D5 (a decision) or P7 (something to try)")
+            raise Refused("say which lines of the log: J3 r1 (a result), J3 (its blocker), D5 (a decision), P7 (something to try) or Usage (a hold)")
         keys = list(dict.fromkeys(re.findall(ITEM, said)))
         text = "\n".join([f"From the run log in {folder}, for you or the person to settle:", *(question(key, logged(folder)) for key in keys),
                           f"Once it is settled, write the answer in the log and tell me: hc send {me['name']} \"…\""])
@@ -762,7 +814,8 @@ def main(argv: list[str]) -> int:
     one.add_argument("brief", nargs="?", help="what the person authorised, in their words, with its scope and limits")
     one = verb("to-root", to_root, "for the coordinator: send up, once, what these lines of the run log ask")
     one.add_argument("--asked", metavar="QUESTION", help="the root's own question, for a summary that it asked for: two lines at most")
-    one.add_argument("what", nargs="+", help="J3 r1, J3, D5 or P7, one or more; with --asked, the answer")
+    one.add_argument("what", nargs="+", help="J3 r1, J3, D5, P7 or Usage, one or more; with --asked, the answer")
+    verb("usage", usage, "for the coordinator: how much of the week is used, and whether a new job may start", project=False)
     verb("status", status, "this project's live workers, and who hears from each")
     verb("log", write_log, "add lines to today's run log").add_argument("line", nargs="+")
     one = verb("discussed", discussed, "for the root: take results that the person talked through off the Catch Up list")

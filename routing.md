@@ -19,14 +19,14 @@ Decide which the message is before doing anything else, and say which you took i
 | "What finished since I was away?" "Where are we?" Or the person is back after a while | **Status** | Catches them up from every dated log (7.9): what was never reported, what is still unread, then what still needs them. One item for each card. Dispatches nothing |
 | "Read J3", "read J3, J8", "read Nettle", "read all" | **Read** | Marks those results read in the log, with their exact words (7.9), and says which. A card's name means every posted result on it. It approves nothing |
 | They have clearly talked a posted result through with you, and it asks nothing more | **Discussed** | Closes it at once, with their words and the older results it replaced: `coordinator discussed` (7.9). When in doubt it stays |
-| "What do I still have to decide?" "Take me through the open questions." "Carry on with the review." `/guided-review` | **Review** | Reads the skill `skills/guided-review/SKILL.md`, beside this file, and follows it: lists every open decision and playtest from the records, then asks them one at a time and writes each answer down. Dispatches nothing |
+| "What do I still have to decide?" "Take me through the open questions." "Carry on with the review." `/guided-review` | **Review** | Reads the skill `skills/guided-review/SKILL.md`, beside this file, and follows it: lists every open decision and playtest from the records, then asks them one at a time and writes each answer down. A clear answer starts the trial or fix that it covers |
 | Could be either. "The lamps look wrong in the rain" | **Unclear** | Treats it as discussion: says what the record shows and what job it would propose, and asks |
 
 - **A question about work is not an instruction to do it.** Neither is agreement with an idea.
 - **A yes covers the job that was proposed,** not the next one.
 - **If the answer is in the record, it is discussion.** If finding the answer needs something run, measured, rendered or studied at length, that is work: propose it as a job, even when nothing will be edited.
 - **Discussion may end in an action.** Wait for the person to say so.
-- **An answer in a review is a decision, not a go.** It is written down with what it covers. The job that follows from it is proposed, and starts when the person says so.
+- **An answer in a review is the go for what it covers:** the next trial or fix, which starts at once. Merging, releasing, pushing, spending and deleting are never part of that: each needs its own yes, every time. An answer that is not clear enough starts nothing (the skill, section 4).
 
 ## 2. The record first
 
@@ -108,7 +108,7 @@ The launchers you may pick from are the `[launcher:…]` sections of `profile.co
 Take these in order and stop at the first that settles it.
 
 1. **The person said.** An explicit choice ("use Opus for the audio jobs today") wins. Apply it to exactly what they named, write it in the log in their words, and stop when its scope ends. You may say once what the evidence shows. Then do as asked.
-2. **What is available and allowed now.** A model near its usage limit, an outage, a budget the person set. These are temporary. Log the constraint, its date and when to look again, and choose among the launchers that remain. Never use another account to get round a limit, and never edit the profile's `[roles]` for a constraint that will lift: the profile holds the usual choice, not today's.
+2. **What is available and allowed now.** A model near its usage limit, an outage, a budget the person set. These are temporary. From 85% of the account's week, no new job starts on any launcher (7.5 of the guide). Log the constraint, its date and when to look again, and choose among the launchers that remain. Never use another account to get round a limit, and never edit the profile's `[roles]` for a constraint that will lift: the profile holds the usual choice, not today's.
 3. **Evidence from comparable tasks.** Reviewed outcomes (below): the project's own first, then `model-outcomes.md` beside this file. Comparable means the same kind of task, similar difficulty and risk, and the same gates.
     - The simplest launcher that `passed` a comparable task: use it.
     - One that was `insufficient`: go one step above it.
@@ -153,7 +153,7 @@ The fields: the kind of task, its difficulty and risk, the role, the launcher (m
 - **A pass on the third try** is `passed` with `retries 2`. Whoever reads it treats that as weak.
 - **After `no result`,** fix the cause or wait, then run the same launcher again.
 - **An example is not evidence.** "Sonnet was insufficient, Opus was good, Fable was excessive" describes one task in one project on one day. It moves the choice for comparable tasks there and for nothing else.
-- **A project with many runs** collects these lines into one file, named in its context index. That is a worker's job. An outcome that holds beyond the project is proposed as a shared entry for `model-outcomes.md`, by the same path as a shared lesson (section 10 of the guide).
+- **A project with many runs** collects these lines into one file, named in its context index. That is a worker's job. An outcome that holds beyond the project is proposed as a shared entry for `model-outcomes.md`, by the same steps as a shared lesson, and with a go (section 10 of the guide).
 
 ### Trials
 
@@ -354,7 +354,7 @@ The root and the project's coordinator share this page (7.17). What the person s
 | **Status** | Answers at once from the log, and catches the person up (7.9). Asks only for what the log does not say, and does not wait for it | Writes the answer in the log, and sends up two lines at most |
 | **Read** | Writes the `read` lines (7.9) | Nothing |
 | **Discussed** | Closes the result with `coordinator discussed` (7.9) | Nothing |
-| **Review** | Goes through it with the person as the `guided-review` skill says, and writes each answer in the log. Sends the number at once if work waits for it | Hears nothing of the rest. What the person put off stays down, and what waits for it stays held |
+| **Review** | Goes through it with the person as the `guided-review` skill says, and writes each answer in the log. Sends the number at once if the answer covers a trial or fix, and says that it is the go, or if work waits for it | Starts what the answer covers. Hears nothing of the rest. What the person put off stays down, and what waits for it stays held |
 | **An answer** | Writes it in the log in the person's words, then sends the number | Passes it on word for word, and releases what waited for it |
 | **"Stop"** | Sends it at once, before anything else | Interrupts the worker, and logs where the work stands |
 | **A question, a blocker or a result from below** | Gets only what the person or the root has to settle. Finishes the subject it is on with the person, and then brings it. A permission question does not wait | Settles what it can. Sends the rest up, once (7.17) |

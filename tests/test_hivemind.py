@@ -284,6 +284,18 @@ class InstallTest(Base):
             self.assertEqual(done.returncode, 1, broken)
             self.assertEqual(list(self.box.files()), [".zshrc"])
 
+    def test_a_command_for_the_usage_that_no_account_would_use_or_that_is_empty_stops_the_install(self):
+        profile = self.box.root / "mine.conf"
+        for section, needed in (("[usage:my-cluade]\ncommand = my-usage\n", "no launcher has the wrapper 'my-cluade'"),
+                                ("[usage:my-claude]\n", "needs command ="), ("[usage:my-claude]\ncommand =\n", "needs command =")):
+            profile.write_text(OTHER_USER + section)
+            done = self.box.install("install", "--profile", str(profile))
+            self.assertEqual(done.returncode, 1, section)
+            self.assertIn(needed, done.stderr)
+            self.assertEqual(self.box.files().keys(), {".zshrc"})
+        profile.write_text(OTHER_USER + "[usage:my-claude]\ncommand = my-usage --json | tail -1\n")
+        self.assertEqual(self.box.install("install", "--profile", str(profile)).returncode, 0)
+
     def test_xdg_folders_are_honoured(self):
         self.box.env.update(XDG_CONFIG_HOME=str(self.box.root / "cfg"), XDG_DATA_HOME=str(self.box.root / "dat"))
         self.installed()
@@ -1308,6 +1320,20 @@ class ResultsTest(ResultsCase):
             fields = dict(part.split(": ", 1) for part in line.split(" · ")[1:])
             self.assertIn(list(fields), (["stage", "what", "see", "needs you", "next"], ["stage", "what", "see", "needs you", "next", "subject", "tell"]), line)
             self.assertIn(fields["stage"].split(" ")[0].rstrip(","), ("partial", "branch", "integrated", "built", "live"), line)
+
+    def test_what_the_person_is_to_open_or_run_is_one_full_path_or_one_full_command(self):
+        shown = [line for page in ("agent.md", "examples/what-finished.md", "examples/coordinator.md", "examples/guided-review.md")
+                 for line in fenced("text", page) if re.search(r"J\d+ r\d+ result · .* · tell: (ready|decide)\b", line)]
+        self.assertGreaterEqual(len(shown), 6)
+        for line in shown:
+            see = re.search(r" · see: (.+?) · ", line)[1]
+            self.assertRegex(see, r"^/path/to/\S+$|^\S+ .*\(keys: .+\)$", line)  # one path that opens from anywhere, or a command with its keys
+        guide = (SRC / "agent.md").read_text()
+        for where, text in (("7.9", guide.split("### 7.9 ")[1].split("\n### ")[0]), ("handoff", (SRC / "skills" / "handoff" / "SKILL.md").read_text())):
+            for needed in ("**one** full command or **one** full path", "a run that worked from a fresh shell", "with its keys", "absolute"):
+                self.assertIn(needed, text, where)
+        for text in (guide.split("### 7.14 ")[1].split("\n### ")[0], (SRC / "skills" / "coordinate" / "SKILL.md").read_text().split("## A handoff")[1]):
+            self.assertRegex(text, r"path (is absolute and )?exists")
 
     def test_the_rule_is_where_the_root_meets_it(self):
         guide = (SRC / "agent.md").read_text()

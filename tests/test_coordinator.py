@@ -104,7 +104,7 @@ class PagesTest(Base):
 
     def test_every_command_shown_is_one_the_helper_has(self):
         shown = [shlex.split(line)[1:] for page in self.pages for line in fenced("sh", page) if re.match(r"(\S+/)?coordinator ", line)]
-        self.assertEqual({words[0] for words in shown}, {"start", "status", "log", "to-root", "discussed"})
+        self.assertEqual({words[0] for words in shown}, {"start", "status", "log", "to-root", "discussed", "usage"})
         for words in shown:
             usage = subprocess.run([sys.executable, "-B", str(SRC / "bin" / "coordinator"), words[0], "--help"], capture_output=True, text=True).stdout
             self.assertIn(f"usage: coordinator {words[0]}", usage)
@@ -192,6 +192,37 @@ class PagesTest(Base):
         rules = (self.box.templates / "coordinator.md").read_text()
         self.assertIn("discussed", rules.split("**You are not the person.**")[1].split("\n")[0])
 
+    def test_a_small_lesson_waits_for_nobody_and_a_push_always_does(self):
+        self.installed()
+        rule = self.part("## 10. ")
+        for needed in ("**A small one needs no go:**", "a new entry in a lessons file, or better wording of one", "on this computer", "as one job",
+                       "**Anything else needs the person's go:** a rule, a role, a protocol, a skill's steps, a launcher or code", "**So does every push**"):
+            self.assertIn(needed, rule)
+        step = next(line for line in self.part("## A handoff", "skills/coordinate/SKILL.md").splitlines() if "**Lessons,**" in line)
+        for needed in ("needs no go", "in one job", "deferred: needs a go", "push"):
+            self.assertIn(needed, step)
+        self.assertIn("A small shared lesson needs no go", (self.box.templates / "coordinator.md").read_text())
+        self.assertIn("needs no go on this computer. A push always does", (SRC / "lessons" / "README.md").read_text())
+        for page in (*self.pages, "lessons/README.md", "protocol/coordinator.md", "README.md"):  # and no page says the opposite
+            self.assertNotRegex((SRC / page).read_text(), r"needs their say first|leave it for the root|deferred: for the root", page)
+
+    def test_the_pages_hold_new_jobs_at_the_figure_the_helper_has_and_say_when_they_go_on(self):
+        self.installed()
+        figure = re.search(r"^WEEK = (\d+) ", (SRC / "bin" / "coordinator").read_text(), re.M)[1]
+        rule = self.part("### 7.5 ")
+        for needed in ("before each new job", f"**At {figure}% or more", "let the running ones finish", "Once the time in that line has passed, or on the person's word",
+                       "does not end a hold", "`Usage decided · ", "once in the log", "no fixed number of workers", "`[usage:<wrapper>]`", "Another account"):
+            self.assertIn(needed, rule)
+        self.assertIn("a `command` that prints it", self.part("## 4. "))
+        first = self.part("## Dispatch", "skills/coordinate/SKILL.md").strip().splitlines()[0]
+        for page, text in (("skill", first), ("role", (self.box.templates / "coordinator.md").read_text()), ("routing", self.part("## 5. ", "routing.md"))):
+            self.assertIn(f"{figure}%", text, page)
+        self.assertIn("`coordinator usage`", first)
+        self.assertIn(f"{self.box.data / 'bin' / 'coordinator'} usage", (self.box.templates / "coordinator.md").read_text())
+        self.assertIn("`Usage held`", self.part("### 7.17 ").split("**What reaches the root**")[1].split("a summary that the root asked for")[0])
+        for page in self.pages:  # what a plugin is called, and where it is, is the profile's to say
+            self.assertNotRegex((SRC / page).read_text(), r"usage-guard|plugins/cache", page)
+
     def test_somebody_with_an_older_install_finds_the_steps(self):
         part = self.part("## 12. ")
         for needed in ("without the coordinator", "`coordinator = <launcher>`", "`snippet`", "To go back"):
@@ -208,7 +239,9 @@ class LogWordsTest(ResultsCase):
              "J4 waits for J3 · decision: D5, how wide (the person) · source: art/ · needs: J3 built it · released by: root · now: before · held: after",
              "J3 released v1 · art/nettle/ at 9f8e7d6 · told J4", "J3 r1 sent to root · t1 · 29 Dec 17:50",
              'lesson shared · vehicle-art "Match the lens" · J3 · deferred: for the root',
-             "Summary · how far are the lamps? · J3 has handed in, and J4 waits for D5", "Summary · how far are the lamps? · next: the blind review"]
+             "Summary · how far are the lamps? · J3 has handed in, and J4 waits for D5", "Summary · how far are the lamps? · next: the blind review",
+             "Usage held · 86% of the week used · until Fri 1 Jan 10:00, or the person's word · held: J7, J8", "Usage sent to root · t1 · 29 Dec 17:55",
+             'Usage decided · "start J7 anyway" (the person, 31 Dec 09:10)', "Usage goes on · the week has turned over", "Usage unknown · the reading is old"]
     review = ['D5 deferred · "after the weekend" (the person, 29 Dec 10:20) · back: 2027-01-04', 'P1 skipped · "not now" (the person, 29 Dec 10:21)',
               "D5 open · J4 has handed off", 'D5 decided · "12" (the person, 29 Dec 10:22) · covers: the band · not: the release',
               'D5 reopened · "go back to D5" (the person, 29 Dec 10:23)', "D5 also · from: J4", "D9 same as D5", "P1 waits · J4", 'P1 tried · "it is fine" (the person, 29 Dec 10:24)',
@@ -838,6 +871,111 @@ class UpTest(CoordinatorCase):
         self.write(project, long)
         self.assertEqual(self.up(coordinator, "D5").returncode, 0)
         self.until(lambda: any(long in m for m in self.inbox(root)), "the whole question")
+
+
+class UsageTest(CoordinatorCase):
+    """Before a new job: how much of the week is used on the account that the coordinator runs on. The command is the profile's own, as it
+    stands, and what it finds is a stand-in for the plugin's script. No figure is never a reason to hold, and never passes for one."""
+
+    def says(self, version: str, printed: str) -> None:
+        """What that version of the plugin prints when it is asked for its reading as JSON."""
+        plugins = self.box.home / ".claude" / "plugins"
+        self.addCleanup(shutil.rmtree, plugins, ignore_errors=True)
+        script = plugins / "cache" / "a-shop" / "usage-guard" / version / "scripts" / "usage-guard-check"
+        script.parent.mkdir(parents=True, exist_ok=True)
+        script.write_text(f'#!/bin/sh\n[ "$*" = --json ] && printf %s {shlex.quote(printed)}\n')
+        script.chmod(0o755)
+
+    @staticmethod
+    def reading(pct: object, age: object = 126, turns: object = 3 * 86400, **more) -> str:
+        week = {"status": "known", "pct": pct, "resets_at": int(time.time()) + turns if isinstance(turns, int) else turns}
+        return json.dumps({"five_hour": {"status": "missing", "pct": None}, "seven_day": week, "age_secs": age, **more})
+
+    def usage(self, terminal: str) -> str:
+        done = self.tool(terminal, "usage")
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        return done.stdout
+
+    def test_from_85_per_cent_new_jobs_are_held_and_below_it_they_go_on(self):
+        _project, _root, coordinator = self.coordinated("week")
+        turns = time.strftime("%H:%M", time.localtime(time.time() + 3 * 86400))
+        for pct in (0, 67, 84.9):
+            self.says("0.6.1", self.reading(pct))
+            said = self.usage(coordinator)
+            self.assertIn(f"{pct}% of the week used", said)
+            self.assertIn("new jobs go on", said)
+            self.assertNotIn("hold", said.lower())
+        for pct in (85, 86.4, 100):
+            self.says("0.6.1", self.reading(pct))
+            said = self.usage(coordinator)
+            for needed in (f"{pct}% of the week used", "hold new jobs", "let the running ones finish", f"\nUsage held · {pct}% of the week used · until "):
+                self.assertIn(needed, said)
+            self.assertRegex(said, rf"until [A-Z][a-z]+ \d+ [A-Z][a-z]+ {turns[:2]}:\d\d")
+            self.assertNotIn("go on", said)
+
+    def test_a_figure_that_only_stayed_the_same_for_a_while_still_counts(self):
+        _project, _root, coordinator = self.coordinated("same")  # the plugin counts from the last change, and a week moves slowly
+        self.says("0.6.1", self.reading(86, age=3500, stale=True, level="unknown"))
+        self.assertIn("hold new jobs", self.usage(coordinator))
+
+    def test_what_cannot_be_read_is_unknown_and_holds_nothing(self):
+        _project, _root, coordinator = self.coordinated("blank")
+        unread = {"no plugin": None, "nothing": "", "words": "usage-guard: jq is required", "a list": "[90]", "no week": '{"age_secs": 5}', "null": "null",
+                  "no figure": self.reading(None), "a word for a figure": self.reading("90"), "true": self.reading(True), "less than none": self.reading(-1),
+                  "not a number": self.reading(float("nan")), "too old": self.reading(90, age=3601), "from the future": self.reading(90, age=-5),
+                  "no age": self.reading(90, age=None), "a week that is over": self.reading(90, turns=-60), "no end of the week": self.reading(90, turns=None),
+                  "an end nobody sees": self.reading(90, turns=10 ** 18)}
+        for what, printed in unread.items():
+            if printed is not None:
+                self.says("0.6.1", printed)
+            said = self.usage(coordinator)
+            self.assertTrue(said.startswith("unknown: "), f"{what}: {said}")
+            for needed in ("New jobs go on", "once in the log", "A hold that is in the log stays"):
+                self.assertIn(needed, said, what)
+            self.assertNotIn("Usage held", said, what)
+            self.assertNotIn("% of the week", said, what)
+
+    def test_the_reading_outlives_an_update_of_the_plugin(self):
+        _project, _root, coordinator = self.coordinated("update")
+        self.says("0.9.0", self.reading(10))
+        self.assertIn("10% of the week used", self.usage(coordinator))
+        self.says("0.10.0", self.reading(90))  # the newest, and not the last by its letters
+        self.assertIn("90% of the week used", self.usage(coordinator))
+        shutil.rmtree(self.box.home / ".claude" / "plugins" / "cache" / "a-shop" / "usage-guard" / "0.9.0")
+        self.assertIn("90% of the week used", self.usage(coordinator))
+
+    def test_another_account_or_agent_program_is_never_given_this_ones_figure(self):
+        self.says("0.6.1", self.reading(90))
+        project = self.project("other")
+        root = self.root(project, "other-root")
+        self.addCleanup(self.close_all, project)
+        self.assertEqual(self.tool(root, "start", "Go.", "--launcher", "astra-high", cwd=project).returncode, 0)
+        coordinator = self.coordinators(project)[0]
+        self.until(lambda: self.inbox(coordinator), "its first message")
+        self.assertIn("unknown: the profile names no command that reads it for codexjj", self.usage(coordinator))
+        for who in (root, self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", self.worktree(project, "j3"))["address"]):
+            self.assertTrue(self.usage(who).startswith("unknown: "))
+
+    def test_a_hold_goes_up_once_and_only_the_root_writes_the_persons_word_about_it(self):
+        project, root, coordinator = self.coordinated("held")
+        held = "Usage held · {}% of the week used · until Fri 1 Jan 10:00, or the person's word · held: {}"
+        self.assertIn('no line "Usage held', self.tool(coordinator, "to-root", "Usage").stderr)
+        self.assertEqual(self.tool(coordinator, "log", held.format(86, "J7")).returncode, 0)
+        done = self.tool(coordinator, "to-root", "Usage")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.until(lambda: self.inbox(root), "the message")
+        self.assertIn(held.format(86, "J7"), self.inbox(root)[0])
+        self.assertRegex(self.log_of(project).read_text().splitlines()[-1], rf"^Usage sent to root · {root} · ")
+        self.assertEqual(self.tool(coordinator, "log", held.format(87, "J7, J8")).returncode, 0)  # one more job waits: the same hold
+        self.assertIn("Usage was sent", self.tool(coordinator, "to-root", "Usage").stderr)
+        word = 'Usage decided · "start J7 anyway" (the person, 31 Dec 09:10)'
+        self.assertIn("only the root writes", self.tool(coordinator, "log", word).stderr)
+        self.assertEqual(self.tool(root, "log", word, cwd=project).returncode, 0)
+        self.assertIn("does not wait for the root now", self.tool(coordinator, "to-root", "Usage").stderr)
+        self.assertEqual(self.tool(coordinator, "log", "Usage goes on · the week has turned over", held.format(85, "J30")).returncode, 0)
+        self.assertEqual(self.tool(coordinator, "to-root", "Usage").returncode, 0)  # another week, another hold
+        self.until(lambda: len(self.inbox(root)) == 2, "the second hold")
+        self.assertIn("J30", self.inbox(root)[1])
 
 
 class TwoWritersTest(CoordinatorCase):
