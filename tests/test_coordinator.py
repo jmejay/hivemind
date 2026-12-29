@@ -695,6 +695,35 @@ class LostTest(CoordinatorCase):
         self.assertFalse(any("handoff: done" in m for m in self.inbox(second)))
 
 
+class WatchTest(CoordinatorCase):
+    """The watch is all that hears from the workers of a lost coordinator, so it does not stop at the first trouble."""
+
+    def test_a_coordinator_that_looks_round_puts_a_lost_watch_back(self):
+        project, root, coordinator = self.coordinated("rewatch")
+        worker = self.dispatch(coordinator, "j3-rewatch", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        self.hc("kill", coordinator)
+        self.assertEqual(self.tool(root, "start", cwd=project).returncode, 0)
+        chief, watch = self.coordinators(project)[0], f"{self.got(self.coordinators(project)[0])['name']}-watch"
+        self.hc("kill", watch)
+        self.until(lambda: self.got(watch)["state"] == "finished", "the watch is gone")
+        self.assertIn("nobody hears from it", self.tool(root, "status", cwd=project).stdout)  # whoever else asks starts nothing
+        self.assertEqual(self.got(watch)["state"], "finished")
+        self.assertIn("the watch passes on what happens to it", self.tool(chief, "status").stdout)
+        self.assertEqual(self.got(watch)["state"], "live")
+        self.hc("keys", worker, "b")
+        self.until(lambda: any(f"{worker} j3-rewatch is blocked" in m for m in self.inbox(chief)), "the news, from the new watch")
+
+    def test_it_goes_on_when_hc_does_not_answer_once(self):
+        fake = self.box.root / "slow"
+        fake.mkdir()
+        (fake / "hc").write_text(f'#!/bin/sh\n[ -e {fake}/asked ] || {{ touch {fake}/asked; exit 1; }}\necho \'{{"result": {{"terminals": []}}}}\'\n')
+        (fake / "hc").chmod(0o755)
+        done = subprocess.run([self.script, "watch", "--project", str(self.box.work)], env=dict(self.box.env, PATH=f"{fake}:{self.box.env['PATH']}"),
+                              capture_output=True, text=True, timeout=30)
+        self.assertEqual((done.returncode, done.stderr), (0, ""))
+        self.assertIn("Nobody here is without a parent any more", done.stdout)
+
+
 class NewRootTest(CoordinatorCase):
     """The root is replaced, and its coordinator and their workers go on."""
 

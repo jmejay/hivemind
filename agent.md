@@ -440,6 +440,8 @@ The coordinator sends the line that is in the log, and sends it once. hc adds a 
 
 **So the root looks in the log itself:** when a subject is finished with the person, when they ask how things are, and when it catches them up (7.9). It posts what is new there, and then writes the `reported` lines. What the log does not say, it asks: `hc send coord-1a2b3c "How far are the lamps?"`. Lessons that hold beyond the project wait for it there too, as `lesson shared · … · deferred: for the root` (section 10).
 
+**The log has more than one writer now:** the root, the coordinator, and a panel if there is one. So nobody rewrites the file with an editor, because that drops what another one has just added. `coordinator log "…"` adds a line, and waits its turn.
+
 **An answer goes through the log.** The root writes the person's words there first, and then tells the coordinator which number is answered:
 
 ```sh
@@ -459,7 +461,7 @@ The coordinator passes the words on and releases what waited for them. Such a li
 
 **A project that is running already.** Workers that the root started report to the root until they end: hc sets a terminal's parent once, and hc cannot move them. `coordinator status` lists every live worker and who hears from it. Let those finish, and give all new work to the coordinator.
 
-**Two projects have two coordinators,** each with its own project's log. Tell each of them where the other log is, because job numbers have to be free in both (7.9).
+**Two projects have two coordinators,** each with its own project's log. For the project whose folder the root is not in, add `--project /path/to/it` to every `coordinator` command. Tell each coordinator where the other log is, because job numbers have to be free in both (7.9).
 
 **Close it** when `coordinator status` shows no live worker, the log no open job, and nothing more is coming: `hc kill coord-1a2b3c`. One that waits costs nothing.
 

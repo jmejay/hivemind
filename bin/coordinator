@@ -331,7 +331,7 @@ def line_for(worker: dict, everything: dict[str, dict]) -> str:
     elif any(t["name"] == f"{name_for(served(worker, everything) or '')}-watch" for t in alive.values()):
         hears = f"{worker['parent']} is gone: the watch passes on what happens to it"
     else:
-        hears = f"{worker['parent']} is gone, and nobody hears from it until the root runs start again"
+        hears = f"{worker['parent']} is gone, and nobody hears from it until the root runs start, or the coordinator status"
     return " · ".join(["  " + called(worker), worker["template"], label(worker, "job") or "no job label", worker["cwd"], hears])
 
 
@@ -339,6 +339,9 @@ def status(args: argparse.Namespace) -> int:
     everything = terminals()
     project = this_project(args, everything)
     chief = coordinator_of(project, live(everything))
+    if chief and chief["address"] == ME:  # it looks round now and then, so a watch that was lost is soon put back
+        look_after(project, everything)
+        everything = terminals()
     if chief:
         print(f"{called(chief)} is the coordinator of {project}, for the root {label(chief, 'root')}. Run log: {label(chief, 'log')}")
     else:
@@ -376,7 +379,11 @@ def watch(args: argparse.Namespace) -> int:
     """A worker's news goes to the project's coordinator, the coordinator's own to its root, whoever they are by now."""
     told: dict[str, int | None] = {}  # the time hc gives a change: a second question straight after the first is news too
     while True:
-        everything = terminals()
+        try:
+            everything = terminals()
+        except Refused:  # it was busy. If hc has ended, then so has this terminal
+            time.sleep(2)
+            continue
         project, alive = this_project(args, everything), live(everything)
         lost = orphans(project, everything)
         told.update({t["address"]: None for t in lost if t["address"] not in told})
