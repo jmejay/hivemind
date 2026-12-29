@@ -94,6 +94,10 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     "nothing can be marked": { said: ask(project(posted("J1 r1"), { "worker-log-old.md": "J9 closed · t9a\n" }).root) },
     "one result cannot be marked": { said: ask(project([...posted("J1 r1"), posted("J1 r1", "other words")[0], ...posted("J2 r1")]).root) },
     "more results than are drawn": { said: ask(project(Array.from({ length: 60 }, (_, i) => posted(`J${i + 1} r1`)).flat()).root) },
+    "a block of its own, which can be folded": { said: ask(three.root), size: { weight: 1 } },
+    "folded to its line": { said: ask(three.root), size: { px: 32 } },
+    "folded to its line, with a refusal": { said: { ok: false, why: "No run log for nettle." }, size: { px: 32 } },
+    "folded to its line, before the first answer": { size: { px: 32 } },
     "text nobody vouches for": { said: ask(project([...posted("J1 r1", "\u202eevil\u0007 **x** <b>y</b> \u{1f469}\u200d\u{1f4bb} e\u0301", "z".repeat(5000))]).root) },
   };
   // The dashboard of a project with a card in every part of the list, and with everything a card can have.
@@ -114,7 +118,7 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     return said;
   };
   const nettle = cardId("Nettle"), answer = full().cards.flatMap((card) => card.past).find((item) => item.kind === "answer").at;
-  const newer = full();
+  const newer = full(), read = Object.fromEntries(newer.cards[0].items.map((item) => [`${item.job} ${item.rev}`, item.asks ? "read" : "settled"]));
   newer.cards[0].items = [{ ...newer.cards[0].items[0], job: "J20" }, ...newer.cards[0].items];
   Object.assign(states, {
     "a dashboard, as it opens": { said: full(), dash: {} },
@@ -122,6 +126,8 @@ describe("in Herdr's own engine", { skip: missing }, () => {
       opened: ["J1-r1", "J2-r1", "J3-r1", "J3-r2", "J4-r1", "J6-r1", `answer-${answer}`, `past-${nettle}`, "work", "past", `past-${cardId("Sloe")}`, "J11-r1"],
       notes: { [nettle]: { text: "The log is busy.", bad: true }, "J1-r1": { text: "It could not be opened.", bad: true }, "J2-r1": { text: "Copied “About J2 r1:”.", bad: false } } } },
     "a dashboard with a card being marked, one that was marked, and something new that waits": { said: full(), dash: { saving: [nettle], states: { "J2 r1": "read", "J4 r1": "settled" }, next: newer } },
+    "a dashboard with a card that was marked and still waits for an answer": { said: full(), dash: { states: read, notes: { [nettle]: { text: "Marked as read. J1 r1 stays here until you answer it.", bad: false, brief: true } } } },
+    "a dashboard folded to its line": { said: full(), dash: {}, size: { px: 32 } },
     "a dashboard in which somebody searches": { said: full(), dash: { opened: ["past", "found-J3-r1", "found-J1-r1"], query: "older" } },
     "a dashboard in which nothing is found": { said: full(), dash: { opened: ["past"], query: "bonnet" } },
     "the other project of a dashboard": { said: full(), dash: { tab: 1 } },
@@ -130,6 +136,18 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     "a dashboard in which nothing can be marked": { said: cards(project(posted("J1 r1"), { "worker-log-old.md": "J9 closed · t9a\n" }).root), dash: {} },
     "a dashboard of text nobody vouches for": { said: cards(project([...posted("J1 r1", "\u202eevil\u0007 **x** <b>y</b> \u{1f469}\u200d\u{1f4bb} e\u0301", "z".repeat(5000)), `J1 subject · ${"n".repeat(300)}`,
       `J2 dispatched · ${"d".repeat(3000)}`]).root), dash: { opened: ["J1-r1", "work"] } },
+  });
+  // A view with a log of its own: the same job number in both logs, and a card with results from both.
+  const both = (extra = {}, text) => {
+    const tools = project([...posted("J1 r1", "the guide has pictures"), ...posted("J5 r1", "it shows both logs", "D4, which"), "J1 subject · Guide", "J5 subject · Panel", "J7 dispatched · j7-text (t9)", "J8 closed · t8"], extra);
+    const own = join(tools.root, "..", "tools.json");
+    writeFileSync(own, text ?? JSON.stringify({ project: tools.root, places: {}, jobs: { J1: { kind: "Text" }, J2: { subject: "Nowhere" } }, subjects: { PANEL: { about: "its colours" } } }));
+    return cards(rally, { ...file, views: [{ name: "Rally" }, { name: "Tools", file: own }] });
+  };
+  Object.assign(states, {
+    "a view with a log of its own too, with everything folded out": { said: both(), menu: true, dash: { tab: 1, opened: ["J5-r1", "1-J5-r1", "1-J1-r1", "work"] } },
+    "a view with a log of its own in which nothing can be marked": { said: both({ "worker-log-old.md": "J9 closed · t9a\n" }), dash: { tab: 1 } },
+    "a view with a log of its own that cannot be shown": { said: both({}, "{"), dash: { tab: 1 } },
   });
   for (const [name, state] of Object.entries(states)) {
     test(`it draws the same as in the click tests: ${name}`, async () => {
@@ -175,9 +193,9 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     assert.deepEqual(ask(root).unread.map((item) => `${item.job} ${item.rev}`), ["J15 r2"]);
   });
 
-  test("it has everything the dashboard asks Herdr for", () => {
+  test("it has everything the panel asks Herdr for when something is pressed", () => {
     // The states above press nothing, so a function that Herdr does not have would only show when somebody presses.
-    const said = execFileSync("herdr-app", ["check", asking(["run", "focused", "terminals", "agents", "exec", "appHome"], ["write_to_clipboard", "read_from_clipboard", "focus_handle", "sleep", "spawn", "notify"])],
+    const said = execFileSync("herdr-app", ["check", asking(["run", "focused", "terminals", "agents", "exec", "appHome", "layout", "shared", "setShared"], ["write_to_clipboard", "read_from_clipboard", "focus_handle", "sleep", "spawn", "notify"])],
       { encoding: "utf8", env: { PATH: process.env.PATH, HOME: scratch, TMPDIR: scratch, HERDR_APP_HOME: join(scratch, "asking") } });
     assert.match(said, /check passed/);
   });

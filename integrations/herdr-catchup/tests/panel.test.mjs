@@ -10,7 +10,7 @@ import { join } from "node:path";
 import { afterEach, describe, test } from "node:test";
 import { fileURLToPath } from "node:url";
 
-import { Engine, walk, words } from "./engine.mjs";
+import { Engine, nodes, walk, words } from "./engine.mjs";
 
 const GUIDE = readFileSync(fileURLToPath(new URL("../../../agent.md", import.meta.url)), "utf8");
 const COMMAND = GUIDE.match(/```sh\n(awk [\s\S]+?)```/)[1];
@@ -327,6 +327,21 @@ describe("pressing I read it", () => {
     assert.deepEqual(project.guide, ["UNREAD J4 r1"]);
   });
 
+  test("news about a result that was read brings it back, and says what is new", async () => {
+    const project = new Project("nettle", [...posted("J3 r1"), ...posted("J4 r1")]);
+    const engine = await panel(project);
+    await engine.click("read-J3-r1");
+    await engine.hover(false);
+    assert.deepEqual(keys(engine), ["J4 r1"]);
+    project.add("J3 r1 tell · issue · the lamps vanish in fog, found by J9", "J4 r1 tell · decide · which one");
+    await engine.changed(project.log);
+    assert.deepEqual([keys(engine), project.guide], [["J3 r1", "J4 r1"], ["UNREAD J3 r1", "UNREAD J4 r1"]]);
+    assert.match(row(engine, "J3 r1"), /\nNew\nthe lamps vanish in fog, found by J9\n/);
+    assert.doesNotMatch(row(engine, "J4 r1"), /\nNew\n/);  // nobody has read that one yet
+    await engine.click("read-J3-r1");
+    assert.deepEqual([project.reads.length, project.guide], [2, ["UNREAD J4 r1"]]);
+  });
+
   test("a line that is lost from the log makes the result unread again", async () => {
     const project = new Project("nettle", posted("J3 r1"));
     const engine = await panel(project);
@@ -625,6 +640,167 @@ describe("by keyboard and by screen reader", () => {
     assert.ok(engine.keyboard);
     await engine.key("escape");
     assert.deepEqual(engine.ran.at(-1), ["overlay.close", { id: "o1" }]);
+  });
+});
+
+describe("folded away", () => {
+  /** A column like the person's: Desk, which folds by itself, over Catch Up, and two panels of a fixed height below them. */
+  const column = ({ size = { weight: 1 }, desk = { weight: 1 }, props = {}, type = "column", more = [] } = {}) => ({ id: "root", type: "row", children: [
+    { id: "main", type: "block", content: { tab: "active" }, size: { weight: 1 } },
+    { id: "right", type, size: { px: 402 }, children: [
+      { id: "desk", type: "block", content: { mod: "desk" }, size: desk, min: 32 }, { id: "catch-up", type: "block", content: { mod: "hm-catchup", props }, size, min: 32 }, ...more,
+      { id: "usage", type: "block", content: { mod: "usage" }, size: { px: 174 } }, { id: "macros", type: "block", content: { mod: "macros" }, size: { px: 146 } }] }] });
+  const sizes = (engine) => Object.fromEntries(nodes(engine.layout).filter((node) => node.content).map((node) => [node.id, node.size]));
+  /** How high each block of the column is, by Herdr's rule: what the fixed ones leave is shared by weight. */
+  const heights = (engine, all = 1209) => {
+    const blocks = nodes(engine.layout).find((node) => node.id === "right").children, sum = (list, of) => list.reduce((n, { size }) => n + (size[of] ?? 0), 0);
+    return Object.fromEntries(blocks.map(({ id, size }) => [id, size.px ?? (all - sum(blocks, "px")) * size.weight / sum(blocks, "weight")]));
+  };
+  const resized = (engine) => engine.ran.filter(([name]) => name === "layout.resize").map(([, args]) => args);
+  const fold = (engine) => engine.button("fold");
+  const on = (engine) => walk(engine.tree).find((el) => el.props.track_focus?.is_focused())?.props.id;
+
+  test("Hide leaves one line of the panel, Show brings it back with the share it had, and nothing else changes", async () => {
+    const project = new Project("nettle", [...posted("J3 r1"), result("J4 r1")]), before = project.files;
+    const engine = await panel(project, { layout: column({ size: { weight: 1.4 }, desk: { weight: 0.6 } }) }), was = sizes(engine);
+    assert.equal(words(fold(engine)), "Hide");
+    await engine.click("fold");
+    assert.deepEqual(sizes(engine), { ...was, "catch-up": { px: 32 } });
+    assert.deepEqual([engine.find("results"), engine.buttons.map((b) => b.props.id)], [null, ["fold"]]);
+    assert.match(engine.text, /^▸\nCatch Up\nnettle\n1 unread · 1 pending\nShow$/);
+    assert.equal(fold(engine).props.size_full, true);  // a press anywhere on the line opens it
+    await engine.click("fold");
+    assert.deepEqual(sizes(engine), was);
+    assert.deepEqual([keys(engine), words(fold(engine))], [["J3 r1"], "Hide"]);
+    assert.deepEqual(resized(engine), [{ id: "catch-up", px: 32 }, { id: "catch-up", weight: 1.4 }]);
+    assert.deepEqual(project.files, before);
+  });
+
+  test("Show is there whether Desk is open or folded, and what is open gets the height that is left", async () => {
+    const line = { px: 32 }, share = { weight: 1 };
+    for (const [desk, size, high] of [[share, share, [444.5, 444.5]], [line, share, [32, 857]], [share, line, [857, 32]], [line, line, [32, 32]]]) {
+      const engine = await panel(new Project("nettle", posted("J3 r1")), { layout: column({ desk, size }) });
+      const { desk: above, "catch-up": mine, usage, macros } = heights(engine);
+      assert.deepEqual([[above, mine], usage, macros], [high, 174, 146]);
+      assert.equal(words(fold(engine)).split("\n").at(-1), size === line ? "Show" : "Hide");
+      if (size !== line) await engine.click("fold");
+      await engine.click("fold");
+      assert.deepEqual(sizes(engine), { ...sizes(engine), desk, "catch-up": share });  // Desk keeps the size it had
+      assert.ok(engine.find("results"));
+    }
+  });
+
+  test("a height that somebody dragged is given back as it was, and one nobody remembers is a full share", async () => {
+    const project = new Project("nettle", posted("J3 r1"));
+    const dragged = await panel(project, { layout: column({ size: { px: 300 } }) });
+    await dragged.click("fold");
+    await dragged.click("fold");
+    assert.deepEqual(sizes(dragged)["catch-up"], { px: 300 });
+    const forgotten = await panel(project, { layout: column({ size: { px: 32 } }) });
+    await forgotten.click("fold");
+    assert.deepEqual(sizes(forgotten)["catch-up"], { weight: 1 });
+  });
+
+  test("the size is all that says it is folded: it is after a restart, and dragged open it is a panel again", async () => {
+    const project = new Project("nettle", posted("J3 r1")), first = await panel(project, { layout: column({ size: { weight: 2 } }) });
+    await first.click("fold");
+    const again = await panel(project, { layout: first.layout, shared: Object.fromEntries(first.shared) });
+    assert.equal(again.find("results"), null);
+    await again.click("fold");
+    assert.deepEqual(sizes(again)["catch-up"], { weight: 2 });
+    const open = await panel(project, { layout: column({ size: { px: 200 } }) });
+    assert.deepEqual([keys(open), words(fold(open))], [["J3 r1"], "Hide"]);
+  });
+
+  test("while it is folded it still counts what is new, also under the pointer", async () => {
+    const project = new Project("nettle", posted("J3 r1"));
+    const engine = await panel(project, { layout: column() });
+    await engine.hover(true);
+    await engine.click("fold");
+    assert.match(engine.text, /\n1 unread\n/);
+    project.add(...posted("J5 r1"));
+    await engine.changed(project.log);
+    assert.match(engine.text, /\n2 unread\n/);
+    assert.match(fold(engine).props.accessibility_label, /2 unread/);
+    await engine.click("fold");
+    assert.deepEqual(keys(engine), ["J3 r1", "J5 r1"]);
+  });
+
+  test("the second click of a double click does not undo the first", async () => {
+    const engine = await panel(new Project("nettle", posted("J3 r1")), { layout: column() });
+    engine.press(fold(engine));
+    engine.draw();
+    engine.press(fold(engine), 2);
+    await engine.settle();
+    assert.deepEqual([resized(engine).length, engine.find("results")], [1, null]);
+  });
+
+  test("a click leaves the keyboard in the terminal", async () => {
+    const engine = await panel(new Project("nettle", posted("J3 r1")), { layout: column() });
+    for (let i = 0; i < 2; i++) {
+      await engine.click("fold");
+      assert.equal(engine.keyboard, null);
+    }
+  });
+
+  test("by keyboard it folds and opens in the same place, and Escape goes back to the terminal", async () => {
+    const engine = await panel(new Project("nettle", posted("J3 r1")), { layout: column() });
+    await engine.command("focus");
+    await engine.key("shift-tab");
+    await engine.key("shift-tab");
+    assert.equal(on(engine), "fold");
+    await engine.key("enter");
+    assert.deepEqual([on(engine), engine.find("results")], ["fold", null]);
+    await engine.key("down");
+    await engine.key("space");
+    assert.deepEqual([on(engine), keys(engine)], ["fold", ["J3 r1"]]);
+    await engine.command("toggle");
+    await engine.key("escape");
+    assert.deepEqual(engine.ran.at(-1), ["pane.focus", { terminal: "t7p" }]);
+  });
+
+  test("the command folds and opens it too, and does not leave the keyboard on something that is gone", async () => {
+    const engine = await panel(new Project("nettle", posted("J3 r1")), { layout: column() });
+    await engine.command("focus");
+    assert.equal(on(engine), "read-J3-r1");
+    await engine.command("toggle");
+    assert.deepEqual([on(engine), engine.find("results")], ["fold", null]);
+    await engine.command("toggle");
+    assert.deepEqual([keys(engine), sizes(engine)["catch-up"]], [["J3 r1"], { weight: 1 }]);
+    await engine.command("toggle");
+    await engine.command("focus");  // there is one thing to go to
+    assert.equal(on(engine), "fold");
+  });
+
+  test("a reason why nothing is shown is not hidden by folding", async () => {
+    const engine = await panel(new Project("bramble"), { layout: column({ size: { px: 32 } }) });
+    assert.match(engine.text, /^▸\nCatch Up\nNo run log for bramble/);
+  });
+
+  test("only a copy with a block of its own in a column can be folded", async () => {
+    const project = new Project("nettle", posted("J3 r1")), other = { id: "other", type: "block", size: { weight: 1 }, content: { mod: "hm-catchup", props: {} } };
+    for (const [why, options] of Object.entries({
+      "it is a dialog": { layout: column(), props: { overlay: "o1" } },
+      "there is no block": { layout: column({ props: { project: "/elsewhere" } }) },
+      "a column would be a line": { layout: column({ type: "row" }) },
+      "a stack has no heights": { layout: column({ type: "stack" }) },
+      "two blocks look the same from in here": { layout: column({ more: [other] }) },
+      "Herdr has no layout to show": {},
+    })) {
+      const engine = await panel(project, { spaces: [{ active: true, folder: project.root }], ...options });  // a dialog has the keyboard, so it goes by the space
+      assert.equal(engine.find("fold"), null, why);
+      await engine.command("toggle");
+      assert.deepEqual([keys(engine), resized(engine)], [["J3 r1"], []], why);
+    }
+  });
+
+  test("of two blocks for different projects each folds its own", async () => {
+    const nettle = new Project("nettle", posted("J3 r1")), bramble = new Project("bramble", posted("J9 r1")), props = { project: bramble.root };
+    const more = [{ id: "other", type: "block", size: { weight: 1 }, min: 32, content: { mod: "hm-catchup", props } }];
+    const engine = await panel(nettle, { props, layout: column({ props: { project: nettle.root }, more }) });
+    assert.deepEqual(keys(engine), ["J9 r1"]);
+    await engine.click("fold");
+    assert.deepEqual([sizes(engine)["catch-up"], sizes(engine).other], [{ weight: 1 }, { px: 32 }]);
   });
 });
 

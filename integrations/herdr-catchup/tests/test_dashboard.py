@@ -212,6 +212,15 @@ class SubjectsTest(Base):
                 said = self.show()
                 self.assertEqual((said["views"], [p.split(": ")[0] for p in said["problems"]]), (["nettle"], ["views"]))
 
+    def test_a_view_may_name_a_file_of_its_own_and_a_mistake_in_that_costs_no_view(self):
+        """For a project with a log of its own: subjects.py puts its cards there."""
+        for first, second, wrong in (({}, {"file": "tools.json"}, 0), ({}, {"file": "/somewhere/tools.json"}, 0), ({}, {"file": 3}, 1), ({}, {"file": " "}, 1),
+                                     ({}, {"file": self.file.name}, 1), ({"file": "tools.json"}, {}, 1)):
+            with self.subTest(first=first, second=second):
+                self.declare({}, views=[{"name": "Rally", **first}, {"name": "Tools", **second}])
+                said = self.show()
+                self.assertEqual((said["views"], [p.split(": ")[0] for p in said["problems"]]), (["Rally", "Tools"], ["views"] * wrong))
+
 
 class OpenTest(Base):
     """A press opens exactly the one declared thing, or nothing."""

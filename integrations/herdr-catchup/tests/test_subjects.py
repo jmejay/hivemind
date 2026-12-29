@@ -282,6 +282,178 @@ class WorkTest(Cards):
         self.assertEqual([(m["job"], m["view"]) for m in self.said["missing"]], [("J4", "Rally"), ("J3", "Rally"), ("J5", "Tools")])
 
 
+class OtherLogTest(Cards):
+    """A view may be a project with a log and a file of its own, such as the tools of whoever runs this one. Its cards join those
+    this log already has in that view. Nothing is moved, and nothing in one log is taken for something in the other."""
+
+    def setUp(self):
+        super().setUp()
+        self.other, self.tools = self.root / "tools", self.root / "tools.json"
+        self.other.mkdir()
+        self.sort({})
+        self.views("tools.json")
+
+    def views(self, file: str | None, jobs: dict = {"J3": {"subject": "Panel"}}) -> None:
+        self.declare(jobs, views=[{"name": "Rally"}, {"name": "Tools", **({"file": file} if file else {})}],
+                     subjects={"Nettle": {"about": "Small rally car"}, "Panel": {"view": "Tools", "also": ["Catch Up"]}})
+
+    def sort(self, jobs: dict, **more) -> None:
+        self.tools.write_text(json.dumps({"project": str(self.other), "places": {}, "jobs": jobs, **more}))
+
+    def note(self, *lines: str, day: str = DAY) -> None:
+        with (self.other / f"worker-log-{day}.md").open("a", encoding="utf-8") as log:
+            log.write("".join(line + "\n" for line in lines))
+
+    def shared(self, *lines: str, day: str = DAY) -> None:
+        self.note(*(text for line in lines for text in (line, " ".join(line.split(" ")[:2]) + " reported · x")), day=day)
+
+    def all(self) -> list[tuple]:
+        """Every card there is, as its name, its view and what is open on it: 1 J3 r1 is of the other log."""
+        self.cards()
+        return [(card["name"], card["view"], [f"{i['from']} {i['job']} {i['rev']}" for i in card["items"]]) for card in self.said["cards"]]
+
+    def test_its_cards_stand_beside_those_the_view_already_had(self):
+        self.posted(told("J3 r1", "ready"), told("J4 r1", "ready", "Nettle"))
+        before = self.cards()
+        self.shared(told("J1 r1", "decide", "Guide"), told("J2 r1"))
+        self.note("J5 dispatched · j5-guide-text (t4d)", "J5 subject · Guide", "J6 handoff · x")
+        self.assertEqual(self.all(), [("Guide", "Tools", ["1 J1 r1"]), ("Nettle", "Rally", ["0 J4 r1"]), ("Panel", "Tools", ["0 J3 r1"]), ("J2", "Tools", ["1 J2 r1"])])
+        cards = self.cards()
+        self.assertEqual({name: cards[name] for name in before}, before)
+        self.assertEqual(([(w["job"], w["name"], w["view"]) for w in self.said["work"]], [(m["job"], m["view"]) for m in self.said["missing"]]), ([("J5", "Guide", "Tools")], [("J6", "Tools")]))
+        other, = self.said["others"]
+        self.assertEqual((other["view"], other["file"], other["project"], other["why"], other["hold"], other["declared"]["ok"]),
+                         ("Tools", str(self.tools), {"name": "tools", "root": str(self.other), "logs": str(self.other)}, None, None, True))
+
+    def test_the_same_number_in_both_is_two_jobs(self):
+        self.posted(told("J3 r1", "decide"), told("J5 r1", "decide"), told("J7 r1", "ready"))
+        self.shared(told("J3 r1", "decide", "Guide"), told("J5 r1", "decide"))
+        self.assertEqual(sorted(self.all()), [("Guide", "Tools", ["1 J3 r1"]), ("J5", "Rally", ["0 J5 r1"]), ("J5", "Tools", ["1 J5 r1"]), ("J7", "Rally", ["0 J7 r1"]), ("Panel", "Tools", ["0 J3 r1"])])
+        self.assertEqual(len({card["id"] for card in self.said["cards"]}), 5)
+        self.note('J3 r1 read · "read J3" (the person, x)', 'J5 decision · "yes" (the person, x)', "J7 closed · t7")
+        cards = {(card["name"], card["view"]): card for card in (self.all(), self.said["cards"])[1]}
+        self.assertEqual([self.open(cards[at]) for at in (("Guide", "Tools"), ("Panel", "Tools"), ("J5", "Tools"), ("J5", "Rally"))],
+                         [["J3 r1 decide read"], ["J3 r1 decide unread"], [], ["J5 r1 decide unread"]])
+        self.assertEqual([(m["job"], m["view"]) for m in self.said["missing"]], [("J7", "Tools")])
+
+    def test_a_subject_in_both_has_one_card_and_the_newest_news_comes_first(self):
+        for older, newer in ((self.posted, self.shared), (self.shared, self.posted)):
+            with self.subTest(newer=newer.__name__):
+                shutil.rmtree(self.folder), shutil.rmtree(self.other), self.folder.mkdir(), self.other.mkdir()
+                older(*(told(f"J{n} r1", "ready", "CATCH UP") for n in (3, 4, 5)), told("J6 r1", "decide", "Panel"), day=EARLIER)
+                newer(told("J3 r2", "decide", "catch up "), day=DAY)
+                (name, view, items), = self.all()
+                self.assertEqual((name, view, [i[2:] for i in items]), ("Panel", "Tools", ["J3 r2", "J6 r1", "J5 r1", "J4 r1", "J3 r1"]))
+                self.assertEqual(len({i[0] for i in items[:2]}), 2)
+
+    def test_the_newest_card_comes_first_whichever_log_it_is_in(self):
+        self.posted(*(told(f"J{n} r1", "decide", "Panel") for n in range(3, 9)), day=EARLIER)
+        self.shared(told("J1 r1", "decide", "Guide"))
+        self.assertEqual([name for name, *_ in self.all()], ["Guide", "Panel"])
+
+    def test_a_subject_of_another_view_with_the_same_name_is_another_card(self):
+        self.posted(told("J4 r1", "ready", "Nettle"))
+        self.shared(told("J1 r1", "ready", "Nettle"))
+        self.assertEqual(sorted(self.all()), [("Nettle", "Rally", ["0 J4 r1"]), ("Nettle", "Tools", ["1 J1 r1"])])
+        self.assertEqual({card["about"]: card["view"] for card in self.said["cards"]}, {"Small rally car": "Rally", None: "Tools"})
+        self.assertEqual(len({card["id"] for card in self.said["cards"]}), 2)
+
+    def test_its_own_file_sorts_it_and_says_more_about_a_card(self):
+        self.sort({"J1": {"subject": "PANEL", "tell": {"r1": "decide · Which colour"}}, "J2": {"subject": "Guide", "kind": "Text"}},
+                  subjects={"PANEL": {"about": "its colours"}, "Guide": {"about": "its rules"}}, views=[{"name": "Elsewhere"}])
+        self.posted(told("J3 r1", "ready"), day=EARLIER)
+        self.shared(told("J1 r1"), told("J2 r1", "ready"))
+        cards = self.cards()
+        self.assertEqual({name: (card["about"], card["view"], [i["title"] for i in card["items"]]) for name, card in cards.items()},
+                         {"Panel": ("its colours", "Tools", ["Which colour", "the lamps match the sheet"]), "Guide": ("its rules", "Tools", ["the lamps match the sheet"])})
+        declared = self.said["others"][0]["declared"]
+        self.assertEqual((sorted(declared["subjects"]), declared["jobs"]["J2"]["kind"]), (["Guide", "Panel"], "Text"))  # by the name the card has
+
+    def test_until_it_has_a_log_the_view_is_as_it_was(self):
+        self.posted(told("J3 r1", "decide"), told("J4 r1", "ready", "Nettle"))
+        self.log(DAY, "J5 dispatched · t5", "J6 handoff · x")
+        self.views(None)
+        self.cards()
+        before = self.said
+        self.assertEqual(before["others"], [])
+        self.views("tools.json")
+        self.cards()
+        self.assertEqual({**self.said, "others": []}, before)
+        other, = self.said["others"]
+        self.assertEqual((other["why"], other["project"]), (None, {"name": "tools", "root": str(self.other), "logs": None}))
+        self.assertIn(f"\nTools: no run log yet in {self.other}.\n", self.ask("words").stdout.decode())
+
+    def test_whatever_is_the_matter_with_it_the_rest_stays_and_the_reason_is_given(self):
+        self.posted(told("J3 r1", "decide"), told("J4 r1", "ready", "Nettle"))
+        before = self.cards()
+        runs = self.other / "docs" / "runs"
+
+        def twice():
+            runs.mkdir(parents=True), (runs / f"worker-log-{DAY}.md").write_text("x"), self.note("x")
+        for reason, spoil in (("is not there", self.tools.unlink), ("is not JSON", lambda: self.tools.write_text("{")), ("is not a folder", lambda: self.other.rmdir()),
+                              ("already", lambda: self.tools.write_text(self.file.read_text())), ("in two places", twice), ("is not a file", lambda: (self.other / "worker-log-x.md").mkdir())):
+            with self.subTest(reason=reason):
+                shutil.rmtree(self.other, ignore_errors=True), self.other.mkdir(), self.sort({})
+                spoil()
+                self.assertEqual(self.cards(), before)
+                self.assertIn(reason, self.said["others"][0]["why"])
+                self.assertIn(reason, self.ask("words").stdout.decode().split("\nTools: ")[1])
+
+    def test_a_mistake_in_its_file_is_named(self):
+        self.sort({"J1": {"subject": "Lost"}})
+        self.log(DAY, "J4 dispatched · t4", "J4 closed · t4", "J4 no result · x")
+        self.shared(told("J1 r1", "ready"))
+        self.assertEqual(self.all(), [("J1", "Tools", ["1 J1 r1"])])
+        self.assertIn("tools.json: J1: its subject “Lost”", self.ask("words").stdout.decode())
+
+    def test_the_root_reads_which_log_a_result_is_in(self):
+        self.posted(told("J3 r1", "ready"))
+        self.shared(told("J3 r1"))
+        self.note("J5 dispatched · t5 a new guide", "J6 handoff · x")
+        self.assertEqual(self.ask("words").stdout.decode(), """\
+# Rally
+
+# Tools
+Ready to try
+  Panel
+    ready · J3 r1 · unread · the lamps match the sheet
+Not sorted yet
+  J3
+    ? · J3 r1 in tools · unread · the lamps match the sheet
+In progress
+  J5 in tools · started · t5 a new guide
+  no result written · in tools: J6 handoff · x
+
+Not sorted, so shown until read: J3 r1 in tools
+Without a subject: J3 in tools, J5 in tools
+""")
+
+    def test_what_the_view_shows_of_a_log_is_what_that_log_shows_by_itself(self):
+        subjects, dice, seen = load(), random.Random(102), Counter()
+        shapes = ["{j} {r} result · what: {w}", "{j} {r} result · what: {w} · subject: panel · tell: decide", "{j} {r} result · what: {w} · subject: Nettle · tell: ready", "{j} {r} reported · x",
+                  "{j} {r} reported · x", '{j} {r} read · "x" (the person, x)', "{j} decision · yes", "{j} {r} tell · history · old", "{j} {r} tell · issue · fog", "{j} subject · Guide", "{j} dispatched · t", "{j} handoff · x"]
+
+        def on(said: dict) -> Counter:
+            there = [(i.get("from", 0), i["job"], i["rev"], i["kind"], i.get("state"), i["title"], i.get("seal"), part) for card in said["cards"] for part in ("items", "past") for i in card[part]]
+            return Counter(there + [(row["from"], row["job"], row["line"]) for part in ("work", "missing") for row in said[part]])
+        for turn in range(100):
+            with self.subTest(turn=turn):
+                shutil.rmtree(self.folder), shutil.rmtree(self.other), self.folder.mkdir(), self.other.mkdir()
+                for write in (self.log, lambda day, *lines: self.note(*lines, day=day)):
+                    for day in (EARLIER, DAY):
+                        write(day, *(dice.choice(shapes).format(j=f"J{dice.randint(1, 4)}", r=f"r{dice.randint(1, 2)}", w="lamps") for _ in range(dice.randint(0, 12))))
+                self.views(None, {})
+                own, other = on(subjects.board(self.project, self.file)), on(subjects.board(self.other, self.tools))
+                self.views("tools.json", {})
+                said = subjects.board(self.project, self.file)
+                self.assertEqual(on(said), own + Counter({(1, *row[1:]): n for row, n in other.items()}))
+                self.assertEqual(len({card["id"] for card in said["cards"]}), len(said["cards"]))
+                for card in said["cards"]:
+                    self.assertTrue(card["view"] == "Tools" or not any(i["from"] for i in [*card["items"], *card["past"]]), card)
+                    seen.update(both=len({i["from"] for i in [*card["items"], *card["past"]]}) == 2, open=bool(card["items"]))
+        self.assertGreater(min(seen["both"], seen["open"]), 20, seen)
+
+
 class NothingLostTest(Cards):
     def test_on_logs_and_files_made_at_random_every_result_is_on_one_card_and_what_is_unread_is_open(self):
         subjects, dice, counted = load(), random.Random(75), Counter()
@@ -306,7 +478,7 @@ class NothingLostTest(Cards):
                 unread = {f"{i['job']} {i['rev']}" for card in said["cards"] for i in card["items"] if i["state"] == "unread"}
                 if CARDS:
                     listed = {key.removeprefix("UNREAD ") for key in self.keys() if key.startswith("UNREAD ")}
-                    again, shown, read = set(), set(), set()  # what was told after it was read: news here, and not in the guide's list
+                    again, shown, read = set(), set(), set()  # what was told after it was read, which both have to bring back
                     for line in (line for day in (EARLIER, DAY) for line in self.path(day).read_text(encoding="utf-8").split("\n")):
                         key, verb = " ".join(line.split(" ")[:2]), (line.split(" ") + [""] * 3)[2]
                         if verb == "reported":
@@ -315,7 +487,7 @@ class NothingLostTest(Cards):
                             read.add(key), again.discard(key)
                         elif verb == "tell":
                             (again.add if key in read and " tell · history" not in line else again.discard)(key)
-                    self.assertEqual((listed - unread - away, unread - listed - again), (set(), set()))
+                    self.assertEqual((listed - unread - away, unread - listed), (set(), set()))
                     counted.update(listed=len(listed), unread=len(unread), again=len(again & unread))
                 self.assertEqual(sorted({card["name"].casefold() for card in said["cards"]}), sorted(card["name"].casefold() for card in said["cards"]))
         self.assertTrue(not CARDS or min(counted.values()) > 10, counted)  # logs in which nothing of the kind happens would show nothing

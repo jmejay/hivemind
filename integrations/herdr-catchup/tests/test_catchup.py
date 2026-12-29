@@ -278,9 +278,25 @@ class TellTest(Base):
         self.log(DAY, "J3 r1 tell · decide · P2 is still open")
         self.assertEqual(self.listed(), ["UNREAD J3 r1"])
 
-    def test_said_after_it_was_read_it_is_not_listed_a_second_time(self):
-        """As the guide has it. On its card it is news again: test_subjects.py."""
-        self.log(DAY, result("J3 r1") + " · tell: ready", "J3 r1 reported · x", 'J3 r1 read · "read J3" (the person, x)', "J3 r1 tell · issue · fog")
+    def test_said_after_it_was_read_it_is_listed_again_until_that_is_read_too(self):
+        read = 'J3 r1 read · "read J3" (the person, x)'
+        self.log(DAY, result("J3 r1") + " · tell: ready", "J3 r1 reported · x", read)
+        self.assertEqual(self.listed(), [])
+        self.log(DAY, "J3 r1 tell · history · superseded by J8 r1")
+        self.assertEqual(self.listed(), [])  # that it is history is no news to somebody who read it
+        self.log(DAY, "J3 r1 tell · issue · the lamps vanish in fog, found by J9")
+        self.assertEqual(self.listed(), ["UNREAD J3 r1"])
+        self.assertEqual(self.mark("J3 r1")[0], 0)
+        self.assertEqual(self.listed(), [])
+
+    def test_lines_about_a_question_by_its_number_are_passed_over(self):
+        """A guided review writes them. A result is only answered by a `decision` line of its own."""
+        self.log(DAY, result("J3 r1", needs="D26") + " · subject: Nettle · tell: decide", "J3 r1 reported · x")
+        before = self.listed()
+        self.log(DAY, "D26 asked · Nettle · which lamps · from: J3 r1", 'D26 decided · "the amber ones" (the person, x)', "D26 deferred · until J3 r1 is read", "D26 skipped · x",
+                 "P7 asked · Nettle · drive it in rain · from: J3", 'P7 decided · "yes" (the person, x)', "D3 r1 read · \"read D3\" (the person, x)")
+        self.assertEqual((before, self.listed()), (["UNREAD J3 r1"], ["UNREAD J3 r1"]))
+        self.log(DAY, 'J3 r1 decision · "the amber ones" (the person, x)')
         self.assertEqual(self.listed(), [])
 
     def test_the_two_new_fields_are_no_part_of_the_next_step(self):

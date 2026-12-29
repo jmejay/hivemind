@@ -256,6 +256,184 @@ describe("the projects", () => {
   });
 });
 
+describe("a project with a log of its own in one of the views", () => {
+  const SORTED = { views: [{ name: "Rally" }, { name: "Tools", file: "tools.json" }], subjects: { Nettle: {}, Panel: { view: "Tools" } } };
+  /** The log and the dashboard file of the tools, beside a project that has some older results about them in its own log. */
+  function tools(project, lines = [], jobs = {}, more = {}) {
+    const root = join(project.dir, "tools"), other = Object.assign(Object.create(Project.prototype), { dir: project.dir, root, log: join(root, LOG), file: join(project.dir, "tools.json") });
+    mkdirSync(root, { recursive: true });
+    if (lines.length) other.add(...lines);
+    other.declare(jobs, { controller: undefined, ...more });
+    return other;
+  }
+  const panel = (...lines) => new Project([...posted("J3 r1", { what: "the panel folds away", subject: "Panel", tell: "ready" }), ...lines], {}, SORTED);
+  const other = (name) => `1 ${name}`;  // its cards are called that in the ids, unless they are also this project's
+
+  test("its cards stand beside those that were there, and a tick is written in the log the result is from", async () => {
+    const project = panel(...posted("J5 r1", { subject: "Nettle", tell: "ready" })), own = tools(project, posted("J3 r1", { what: "the guide has pictures", subject: "Guide", tell: "ready" }));
+    const engine = await dashboard(project), text = project.text;
+    assert.deepEqual([board(engine), words(engine.find("tabs"))], [{ ready: ["Nettle"] }, "Rally\n1\nTools\n2"]);
+    await engine.click("tab-1");
+    assert.deepEqual(board(engine).ready.sort(), ["Guide", "Panel"]);
+    await engine.click("show-1-J3-r1");  // and not the other J3 r1
+    assert.match(say(engine, other("Guide")), /the guide has pictures[\s\S]*Stage\nbranch/);
+    assert.doesNotMatch(say(engine, "Panel"), /Stage/);
+    await engine.click(`read-${cardId(other("Guide"))}`);
+    assert.deepEqual([own.marked, project.text], [["J3 r1"], text]);
+    assert.match(own.reads[0], READ("J3 r1"));
+    await engine.click(`read-${cardId("Panel")}`);
+    assert.deepEqual([own.marked, project.marked], [["J3 r1"], ["J3 r1"]]);
+  });
+
+  test("a card with results from both is marked in both, and what one of them refuses is not marked and is said", async () => {
+    const project = panel(), own = tools(project, posted("J3 r1", { what: "it shows both logs", needs: "D4, which one", subject: "panel", tell: "decide" }));
+    const engine = await dashboard(project);
+    await engine.click("tab-1");
+    assert.deepEqual([board(engine), open(engine, "Panel").sort()], [{ needs: ["Panel"] }, ["1 J3-r1", "J3 r1"]]);
+    await engine.hover(true);
+    own.add("J3 r1 tell · decide · which of three");  // since it was drawn
+    await engine.click(`read-${cardId("Panel")}`);
+    assert.deepEqual([own.marked, project.marked], [[], ["J3 r1"]]);
+    assert.match(say(engine, "Panel"), /changed after you were shown it/);
+    assert.deepEqual(ids(engine, "read-"), [`read-${cardId("Panel")}`]);  // for the one that is still unread
+    await engine.hover(false);
+    await engine.click(`read-${cardId("Panel")}`);
+    assert.deepEqual([own.marked, project.marked, open(engine, "Panel")], [["J3 r1"], ["J3 r1"], ["1 J3-r1"]]);
+    assert.match(say(engine, "Panel"), /J3 r1 stays here until you answer it/);
+  });
+
+  test("what can be opened and started is what its own file says", async () => {
+    const project = panel(), launch = project.launcher("jobs/tools-try"), of = (path) => ({ label: "Page", path });
+    for (const path of ["gallery/old.html", "gallery/new.html", "gallery/panel.html", "gallery/pictures.html"]) project.put(path);
+    project.declare({ J3: { open: [of("gallery/old.html")] } }, { ...SORTED, subjects: { ...SORTED.subjects, Panel: { view: "Tools", open: [{ label: "Panel", path: "gallery/panel.html" }] } } });
+    tools(project, [...posted("J3 r1", { subject: "Guide", tell: "ready" }), ...posted("J4 r1", { subject: "Panel", tell: "ready" })],
+      { J3: { open: [of("gallery/new.html")], launch: [launch] } }, { subjects: { PANEL: { open: [{ label: "Pictures", path: "gallery/pictures.html" }] } } });
+    const engine = await dashboard(project);
+    await engine.click("tab-1");
+    await press(engine, other("Guide"), "Page");
+    await press(engine, "Panel", "Page");
+    await press(engine, "Panel", "Panel");
+    await press(engine, "Panel", "Pictures");
+    assert.deepEqual(engine.opened, ["new", "old", "panel", "pictures"].map((name) => ["open", join(project.dir, `gallery/${name}.html`)]));
+    await press(engine, other("Guide"), "Launch: drive all four builds");
+    const [[, tab]] = engine.ran;
+    assert.equal(tab.argv[tab.argv.indexOf("--file") + 1], join(project.dir, "tools.json"));
+  });
+
+  test("Discuss says which log a number is from, and goes to the controller its file names, or else to this one's", async () => {
+    const project = panel(), own = tools(project, [...posted("J3 r1", { subject: "Panel", tell: "decide" }), ...posted("J9 r1")]);
+    const engine = await dashboard(project, { terminals: [CONTROLLER(project), { address: "t9x", state: "live", cwd: own.root }], agents: [{ address: "t7p", status: "idle" }, { address: "t9x", status: "idle" }] });
+    await engine.click("tab-1");
+    await press(engine, "Panel", "Discuss");
+    assert.match(engine.clipboard, /^About Panel \((J3 r1, J3 r1 in the log of tools|J3 r1 in the log of tools, J3 r1)\): $/);
+    await press(engine, other("J9"), "Discuss");
+    assert.equal(engine.clipboard, "About J9 r1 in the log of tools: ");
+    await engine.elapse(200);
+    assert.equal(engine.pasted.at(-1).into, "t7p");
+    own.declare({}, { controller: "t9x" });
+    await engine.click("refresh");
+    await engine.elapse(5000);
+    await press(engine, other("J9"), "Discuss");
+    await engine.elapse(200);
+    assert.equal(engine.pasted.at(-1).into, "t9x");
+  });
+
+  test("it looks again when either log changes, and a log that is begun later shows up by itself", async () => {
+    const project = panel(), own = tools(project), runs = join(own.root, "docs", "runs");
+    const engine = await dashboard(project), dirs = () => engine.watches.filter((watch) => watch.open).map((watch) => watch.dir).sort();
+    await engine.click("tab-1");
+    await engine.hover(false);
+    assert.deepEqual([board(engine), dirs()], [{ ready: ["Panel"] }, [project.root, own.root]]);
+    assert.doesNotMatch(engine.text, /No run log|not there|just now/);  // which is no trouble
+    mkdirSync(runs, { recursive: true });
+    own.log = join(runs, LOG);
+    own.add(...posted("J1 r1", { subject: "Guide", tell: "decide" }));
+    await engine.changed(own.log);
+    assert.deepEqual([board(engine), dirs()], [{ needs: ["Guide"], ready: ["Panel"] }, [project.root, runs]]);
+    own.add(...posted("J2 r1", { subject: "Guide", tell: "decide" }));
+    await engine.changed(own.log);
+    assert.deepEqual(open(engine, other("Guide")), ["1 J2-r1", "1 J1-r1"]);
+    project.add(...posted("J8 r1", { subject: "Panel", tell: "ready" }));
+    await engine.changed(project.log);
+    assert.deepEqual(open(engine, "Panel"), ["J8 r1", "J3 r1"]);
+    project.declare({}, { ...SORTED, views: [{ name: "Rally" }, { name: "Tools" }] });
+    await engine.click("refresh");
+    assert.deepEqual([board(engine), dirs()], [{ ready: ["Panel"] }, [project.root]]);
+  });
+
+  test("while somebody is at the list, news in either waits and is announced", async () => {
+    const project = panel(), own = tools(project, posted("J3 r1", { subject: "Guide", tell: "decide" }));
+    const engine = await dashboard(project);
+    await engine.click("tab-1");
+    await engine.hover(true);
+    own.add('J3 r1 read · "read J3" (the person, 28 Dec 18:20)', ...posted("J4 r1", { subject: "Guide", tell: "ready" }));
+    await engine.changed(own.log);
+    assert.deepEqual([open(engine, other("Guide")), words(engine.find("count"))], [["1 J3-r1"], "1 new, press ↻"]);
+    assert.match(say(engine, other("Guide")), /✓ Read/);
+    assert.doesNotMatch(say(engine, "Panel"), /✓ Read/);
+    project.declare({}, { ...SORTED, views: [{ name: "Rally" }, { name: "Tools" }] });  // another set of logs is another list
+    await engine.changed(project.log);
+    assert.deepEqual(board(engine), { ready: ["Panel"] });
+  });
+
+  test("where nothing can be added to one of the logs, only its own results wait, and its view says why", async () => {
+    const project = panel(...posted("J5 r1", { subject: "Nettle", tell: "ready" })), own = tools(project, posted("J1 r1", { subject: "Guide", tell: "decide" }));
+    writeFileSync(join(own.root, "worker-log-old.md"), "J9 no result · x\n");
+    const engine = await dashboard(project), why = /Nothing in the log of tools can be marked read just now\. worker-log-old\.md has no date/;
+    assert.doesNotMatch(engine.text, why);
+    await engine.click("tab-1");
+    assert.match(engine.text, why);
+    assert.deepEqual([tick(engine, other("Guide")).props.disabled, tick(engine, "Panel").props.disabled], [true, false]);
+    writeFileSync(join(project.root, "worker-log-old.md"), "J9 no result · x\n");
+    rmSync(join(own.root, "worker-log-old.md"));
+    await engine.click("refresh");
+    assert.deepEqual([tick(engine, other("Guide")).props.disabled, tick(engine, "Panel").props.disabled], [false, true]);
+    writeFileSync(join(own.root, "worker-log-old.md"), "J9 no result · x\n");
+    rmSync(join(project.root, "worker-log-old.md"));
+    await engine.changed(own.log);  // with the pointer on the list, where nothing moves
+    assert.deepEqual([tick(engine, other("Guide")).props.disabled, tick(engine, "Panel").props.disabled], [true, false]);
+  });
+
+  test("a subject of another view with the same name lends it no pages", async () => {
+    const project = panel(...posted("J5 r1", { subject: "Nettle", tell: "ready" }));
+    project.put(GALLERY.path);
+    project.declare({}, { ...SORTED, subjects: { ...SORTED.subjects, ...NETTLE.subjects } });
+    tools(project, posted("J1 r1", { subject: "Nettle", tell: "ready" }));
+    const engine = await dashboard(project);
+    assert.deepEqual(labels(engine, "Nettle"), ["✓", "Gallery", "Discuss"]);
+    await engine.click("tab-1");
+    assert.deepEqual(labels(engine, other("Nettle")), ["✓", "Discuss"]);
+  });
+
+  test("whatever is the matter with its file or its log is said in its view, and the older results stay there", async () => {
+    const project = panel(...posted("J5 r1", { subject: "Nettle", tell: "ready" })), own = tools(project, posted("J1 r1", { subject: "Guide", tell: "decide" }), { J1: { subject: "Lost" } });
+    const engine = await dashboard(project), named = /tools\.json: J1: its subject “Lost”/, gone = /Only what is in the log of nettle is shown here\. tools\.json is not there/;
+    assert.doesNotMatch(engine.text, named);
+    await engine.click("tab-1");
+    assert.match(engine.text, named);
+    rmSync(own.file);
+    await engine.click("refresh");
+    assert.match(engine.text, gone);
+    assert.deepEqual(board(engine), { ready: ["Panel"] });
+    await engine.click("tab-0");
+    assert.doesNotMatch(engine.text, gone);
+  });
+
+  test("a search finds what is in either, the newest day first, and the menu says where both logs are", async () => {
+    const project = panel(), own = tools(project);
+    writeFileSync(join(project.root, EARLIER), Array.from({ length: 9 }, (_, i) => result(`J2${i} r1`, { what: "an old horn", subject: "Panel", tell: "history" })).join("\n") + "\n");
+    own.add(result("J1 r1", { what: "a new horn", subject: "Guide", tell: "history" }));
+    const engine = await dashboard(project);
+    await engine.click("tab-1");
+    await engine.click("past");
+    await engine.type("horn");
+    assert.match(ids(engine, "show-found-")[0], /^show-found-1-J1-r1$/);
+    assert.equal(ids(engine, "show-found-").length, 10);
+    await engine.click("project");
+    assert.match(engine.text, new RegExp(`Log folder: ${project.root}\nLog folder of Tools: ${own.root}`));
+  });
+});
+
 describe("in progress", () => {
   const busy = () => lamps("J8 dispatched · j8-wet-road (t8) · x", "J9 queued · after J8", "J9 subject · Nettle", "J10 dispatched · t10", "J10 closed · t10");
 
@@ -532,6 +710,60 @@ describe("the tick", () => {
     project.add(...posted("J3 r2", { tell: "ready" }));
     await engine.changed(project.log);
     assert.deepEqual([board(engine), open(engine, "Nettle"), ids(engine, "read-").length], [{ ready: ["Nettle"], past: [] }, ["J3 r2"], 1]);
+  });
+
+  const seen = (engine, name) => engine.find(`seen-${cardId(name)}`);
+  test("a press is answered where it was made, and says which questions still wait for an answer", async () => {
+    const project = lamps(...posted("J5 r1", { subject: "Nettle", tell: "ready" }), ...posted("J8 r1", { subject: "Nettle", tell: "decide", needs: "D5, the horn" }), ...posted("J9 r1", { subject: "Gorse", tell: "decide", needs: "D6" }));
+    const engine = await dashboard(project);
+    assert.deepEqual([seen(engine, "Nettle"), seen(engine, "Gorse")], [null, null]);
+    await engine.click(`read-${cardId("Nettle")}`);
+    const { props } = seen(engine, "Nettle");
+    assert.deepEqual([words(seen(engine, "Nettle")), props.text_color, props.role], ["✓ Read", "#done", "status"]);
+    assert.match(props.accessibility_label, /^Nettle: ✓ Read\. .*answer/);
+    for (const key of ["J8 r1", "J3 r1"]) {
+      const said = walk(engine.find(`row-${key.replace(" ", "-")}`)).find((el) => words(el) === "✓ read, still open" && el.props.text_color);
+      assert.equal(said?.props.text_color, "#done", key);
+    }
+    assert.match(say(engine, "Nettle"), /\nMarked as read\. J8 r1 and J3 r1 stay here until you answer them\.$/);
+    assert.equal(seen(engine, "Gorse"), null);
+    assert.deepEqual([project.marked, project.text.match(/ (decision|tell) · /g)], [["J8 r1", "J5 r1", "J3 r1"], null]);
+  });
+
+  test("what it says about the press goes with the pointer, and that it was read stays, also after a restart", async () => {
+    const project = lamps();
+    const engine = await dashboard(project);
+    await engine.click(`read-${cardId("Nettle")}`);
+    assert.match(say(engine, "Nettle"), /Marked as read\. J3 r1 stays here until you answer it\./);
+    await engine.hover(false);
+    assert.doesNotMatch(say(engine, "Nettle"), /Marked as read/);
+    for (const one of [engine, await dashboard(project)]) {
+      assert.deepEqual([board(one), words(seen(one, "Nettle"))], [{ needs: ["Nettle"] }, "✓ Read"]);
+      assert.match(row(one, "J3 r1"), /D4, shape 1 or 2/);  // the question is as it was
+    }
+  });
+
+  test("a card says it was read only when all of it was", async () => {
+    const project = lamps();
+    const engine = await dashboard(project);
+    await engine.click(`read-${cardId("Nettle")}`);
+    await engine.hover(false);
+    project.add(result("J5 r1", { subject: "Nettle", tell: "ready" }));
+    await engine.changed(project.log);
+    assert.deepEqual([open(engine, "Nettle"), seen(engine, "Nettle"), ids(engine, "read-")], [["J5 r1", "J3 r1"], null, []]);  // one of them is not posted yet
+    project.add("J5 r1 reported · 28 Dec");
+    await engine.changed(project.log);
+    assert.deepEqual([seen(engine, "Nettle"), tick(engine, "Nettle").props.accessibility_label], [null, "Mark as read: Nettle, J5 r1"]);
+  });
+
+  test("a press that marked nothing never looks as if it did", async () => {
+    const project = lamps();
+    const engine = await dashboard(project);
+    engine.gate = (call) => { if (call.args.includes("mark")) project.add("J3 r1 tell · decide · other words"); };
+    await engine.click(`read-${cardId("Nettle")}`);
+    assert.deepEqual([seen(engine, "Nettle"), project.marked], [null, []]);
+    assert.doesNotMatch(say(engine, "Nettle"), /Marked as read|✓ read/);
+    assert.match(say(engine, "Nettle"), /changed after you were shown it/);
   });
 
   test("while somebody is at the list nothing on it moves: what is new waits, is announced, and is there when they leave", async () => {
@@ -977,6 +1209,69 @@ describe("the dashboard file", () => {
     await engine.click("refresh");
     assert.match(row(engine, "J3 r1"), /report\.md is not there/);
     assert.doesNotMatch(row(engine, "J3 r1"), /No page is declared/);
+  });
+});
+
+describe("folded away", () => {
+  const block = (project, size) => ({ id: "root", type: "column", children: [{ id: "catch-up", type: "block", size, min: 32, content: { mod: "hm-catchup", props: { project: project.root, dashboard: project.file } } }] });
+  const two = () => {
+    const project = lamps(...posted("J5 r1", { subject: "Panel", tell: "ready" }), ...posted("J7 r1", { subject: "Gorse", tell: "ready" }));
+    project.declare({ J3: { subject: "Nettle", open: [PAGE] } }, { subjects: { ...NETTLE.subjects, Panel: { view: "Tools" } }, views: [{ name: "Rally" }, { name: "Tools" }] });
+    return project;
+  };
+
+  test("the line it leaves has each project with its open cards, as the tabs do", async () => {
+    const project = two(), engine = await dashboard(project, { layout: block(project, { weight: 1 }) });
+    const tabs = [0, 1].map((i) => words(engine.button(`tab-${i}`)));
+    await engine.click("fold");
+    assert.equal(engine.text, `▸\nCatch Up\n${tabs.join("\n")}\nShow`);
+    assert.deepEqual(tabs, ["Rally\n2", "Tools\n1"]);
+    assert.equal(engine.button("fold").props.accessibility_label, "Catch Up is folded. Rally: 2 open, Tools: 1 open. Show it");
+    await engine.click("fold");
+    assert.deepEqual(board(engine), { needs: ["Nettle"], ready: ["Gorse"] });
+  });
+
+  test("a project that has just one is counted without its name in a tab", async () => {
+    const project = lamps(), engine = await dashboard(project, { layout: block(project, { px: 32 }) });
+    assert.equal(engine.text, "▸\nCatch Up\nnettle\n1\nShow");
+  });
+
+  test("what waited while somebody was at the list is counted once it is folded, and is there when it opens", async () => {
+    const project = two(), engine = await dashboard(project, { layout: block(project, { weight: 1 }) });
+    await engine.hover(true);
+    project.add(...posted("J8 r1", { subject: "Sloe", tell: "ready" }));
+    await engine.changed(project.log);
+    assert.match(words(engine.find("count")), /1 new/);
+    await engine.click("fold");
+    assert.match(engine.text, /Rally\n3\n/);
+    await engine.click("fold");
+    assert.deepEqual([board(engine), engine.find("count")], [{ needs: ["Nettle"], ready: ["Sloe", "Gorse"] }, null]);
+  });
+
+  test("the line counts what is new at once, also under the pointer and with the keyboard on it", async () => {
+    const project = two(), engine = await dashboard(project, { layout: block(project, { px: 32 }) });
+    await engine.hover(true);
+    project.add(...posted("J8 r1", { subject: "Sloe", tell: "ready" }));
+    await engine.changed(project.log);
+    assert.match(engine.text, /Rally\n3\n/);
+    await engine.hover(false);
+    await engine.command("focus");
+    assert.equal(on(engine), "fold");
+    project.add(...posted("J9 r1", { subject: "Thorn", tell: "ready" }));
+    await engine.changed(project.log);
+    assert.match(engine.text, /Rally\n4\n/);
+  });
+
+  test("it does not leave the keyboard in a field that is not drawn, and opens with what was folded out before", async () => {
+    const project = lamps(...posted("J6 r1", { subject: "Nettle", tell: "history" })), engine = await dashboard(project, { layout: block(project, { weight: 1 }) });
+    await engine.click("show-J3-r1");
+    await engine.click("past");
+    await engine.type("j6");
+    await engine.click("fold");
+    assert.equal(on(engine), "fold");
+    await engine.click("fold");
+    assert.match(row(engine, "J3 r1"), /Next\npaint it/);
+    assert.ok(engine.find("row-found-J6-r1"));
   });
 });
 

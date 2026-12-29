@@ -217,7 +217,7 @@ A closed worker is not a told person. The log keeps the two apart, and it is the
 awk 'function part(name,  f, i, n, v) {n=split($0, f, " · "); for (i=2; i<=n; i++) if (index(f[i], name": ")==1) v=substr(f[i], length(name)+3); return v}
      function card(k,  j, s) {j=k; sub(/ .*/, "", j); s=subject[j]; if (tell[k]) s=s (s ? ", " : "") tell[k]; return s ? "  ["s"]" : ""}
      /^J[0-9]+ r[0-9]+ result /{k=$1" "$2; line[k]=FILENAME": "$0; has[$1]; delete owed[$1]; tell[k]=part("tell"); if (part("subject")) subject[$1]=part("subject")}
-     /^J[0-9]+ r[0-9]+ tell · /{split($0, f, " · "); tell[$1" "$2]=f[2]; delete settled[$1" "$2]}
+     /^J[0-9]+ r[0-9]+ tell · /{split($0, f, " · "); tell[$1" "$2]=f[2]; delete settled[$1" "$2]; if (f[2]!="history") delete seen[$1" "$2]}
      /^J[0-9]+ subject · /{split($0, f, " · "); subject[$1]=f[2]}
      /^J[0-9]+ r[0-9]+ decision · /{if (($1" "$2) in told) settled[$1" "$2]}
      /^J[0-9]+ decision · /{for (k in told) if (index(k, $1" ")==1) settled[k]}
@@ -236,7 +236,7 @@ awk 'function part(name,  f, i, n, v) {n=split($0, f, " · "); for (i=2; i<=n; i
 - **`PENDING`** is a result the person has not been given. Post them all in one message, in full, then write the `reported` lines.
 - **`UNREAD`** was posted, and the person has not said it is read. List them all under the pending ones, one short line for each card (or for each result without one): the job and number, a few words, the date and that day's log. Do not post the whole item again unless they ask. Entries reported before this rule are unread too.
 - **Still open:** end with the decisions and playtests in the decision list that have no answer yet, by number, a few words each. They come back at every catch-up until the person answers.
-- **Do not replay.** What has a `read` line is not listed again. If the person asks what happened earlier, give one line for each, with the date and a link to that day's log.
+- **Do not replay.** What has a `read` line is listed again only if a later `tell` line has news about it (Cards, below). If the person asks what happened earlier, give one line for each, with the date and a link to that day's log.
 
 It reads the logs in the order of their names, so date them `2026-12-28`, give each job a line of its own, and carry on job numbers from the last log. `examples/what-finished.md` beside this guide shows it from the logs to the message, and then a day with cards.
 
@@ -275,9 +275,11 @@ J3 r1 tell · history · superseded by J8 r1, which asks P1 again
 J6 r1 tell · issue · the lamps vanish in fog, found by J9
 ```
 
+**A `tell` line after the `read` line is news,** with any word but `history`. They read the result before that was known, so it is unread again, and you tell them what is new: "J6 r1, which you read on the 28th: the lamps vanish in fog." When they have read that too, it gets a second `read` line. If nothing in it is news to them, the word is `history`.
+
 A result the person was told about leaves the list without a `read` line in only four cases: they answered what it asked, a newer one replaced it, the problem or blocker in it is settled, or it should never have been told. For the last three, say which in a `tell · history` line. A question it still asks is first repeated in the newer result, or it stays. A long list is no reason.
 
-**Work on the way of working is another project.** Changes to hivemind, to your panels or to other tools of the root have a run log of their own, in that project's folder, with their own cards. They do not go in the log of the game or the site that happened to need them. If they are in there already, leave the lines and give those jobs a subject of their own, such as `J73 subject · Hivemind`.
+**Work on the way of working is another project.** Changes to hivemind, to your panels or to other tools of the root have a run log of their own, in that project's folder, with their own cards. They do not go in the log of the game or the site that happened to need them. If they are in there already, leave the lines and give those jobs a subject of their own, such as `J73 subject · Hivemind`. A new job gets the next number that is free in both logs, so that J84 is one job to the person. When you catch them up, run the command over that folder too.
 
 **Logs from before this rule** stay as they are. A result without `tell` is pending and then unread, as it always was, unless a `decision` line settled it, and a job without a subject is a card by itself. A panel may keep its own list of which older job belongs to which card. A `subject` or `tell` line in the log wins over it.
 

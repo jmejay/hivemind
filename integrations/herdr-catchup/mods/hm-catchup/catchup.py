@@ -136,7 +136,7 @@ class Logs:
         self.answers: list[tuple[str, str | None, bytes, str, int]] = []  # each one: job, revision, words, log, place
         self.began: dict[str, tuple[str, str, bytes, int]] = {}  # by job, while nothing has come of it: how, log, line, place
         self.place: dict[str, int] = {}  # by result: how far down the logs it was written, or was last given to the person
-        self.lines = 0
+        self.lines = 0  # how far down this is. It starts with the day of the log, so that it says what is newer in two projects too
         settled = set()
         for name in self.names:
             if not (folder / name).is_file():
@@ -146,6 +146,7 @@ class Logs:
             except OSError as error:
                 raise Refused(f"{name} could not be read: {error.strerror}.")
             self.plain = self.plain and b"\0" not in data
+            self.lines = max(self.lines, dated(name).toordinal() * 10**6 if dated(name) else 0)
             for line in data.split(b"\n"):
                 self.take(name, line, settled)
 
@@ -208,8 +209,8 @@ class Logs:
         self.subject[job] = subject
 
     def told(self, key: str) -> bool:
-        """Whether the guide's command lists this result: it is not history, not answered and not read."""
-        return word_of(self.tell.get(key, b"")) != b"history" and key not in self.settled and key not in self.read
+        """Whether the guide's command lists this result: it is not history, not answered and not read to the end."""
+        return word_of(self.tell.get(key, b"")) != b"history" and key not in self.settled and not self.seen(key)
 
     def seen(self, key: str) -> bool:
         """Whether the person read all there is about this result, also what was told about it later."""
@@ -301,9 +302,9 @@ def project_said(root: Path, folder: Path) -> dict:
 def described(logs: Logs, key: str) -> dict:
     """One result, as the log has it."""
     (job, rev), (name, raw) = key.split(" "), logs.results[key]
-    line = raw.decode(errors="replace")
+    line, news = raw.decode(errors="replace"), logs.tell[key].split(DOT, 1)[-1].decode(errors="replace") if key in logs.again else None
     return {"job": job, "rev": rev, "log": name, "posted": logs.reported[key][0] if key in logs.reported else None,
-            "line": line, **fields(line), "seal": logs.seal(key), "hold": logs.hold_on(key)}
+            "line": line, **fields(line), "news": news, "seal": logs.seal(key), "hold": logs.hold_on(key)}
 
 
 def listing(root: Path, most: int | None = None) -> dict:

@@ -7,10 +7,12 @@
 //
 // A block of the layout may name a dashboard file in its props. dashboard.js then draws the project of that block, as cards.
 // The header, the keyboard and when to look again are the same, and every other block is as described here.
+//
+// Hide folds this block to one line, so that the others in its column get the height, and Show gives it back what it had.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Button, Scrollbar, ScrollHandle } from "gpui-base";
-import { watchFolder, focused, terminals, spaces, props, theme, nextCommand, pickFolder, run, checking, closeOverlay } from "herdr";
+import { watchFolder, focused, terminals, spaces, props, theme, nextCommand, pickFolder, run, checking, closeOverlay, layout, shared, setShared } from "herdr";
 
 import { baseName, day, helper, keyOf, needsNothing, plain, summary } from "./common.js";
 import { Dashboard } from "./dashboard.js";
@@ -18,6 +20,8 @@ import { Dashboard } from "./dashboard.js";
 const LOG = /^worker-log-.*\.md$/;
 const MOST = 50;              // results drawn, unread ones first; the headings count them all. Herdr stops a drawing after 50 ms
 const LOOK_EVERY = 30000;     // only where the folder cannot be watched
+const BAR = 32;               // the height of the line that stays of a folded panel: "min" of its block in the layout, as for Desk
+const FOLDED = 60;            // up to this height it is that line. Dragged taller, it is a panel again
 
 export default class CatchUp extends View {
   init(_props, cx) {
@@ -31,10 +35,10 @@ export default class CatchUp extends View {
     this.stops = [];      // what the keyboard can go to, in the order drawn
     this.cursor = null;   // the row last marked by keyboard
     this.hovered = this.menu = this.asking = this.again = this.fresh = false;
-    this.watching = null; // the folder being watched, as { folder, now }
+    this.watching = new Map(); // by folder being watched: { now }
     this.dash = props()?.dashboard ? new Dashboard(this, props().dashboard) : null;
     this.handle = cx.focus_handle();
-    this.handles = Object.fromEntries(["project", "refresh", "choose", "follow"].map((id) => [id, cx.focus_handle()]));
+    this.handles = Object.fromEntries(["project", "fold", "refresh", "choose", "follow"].map((id) => [id, cx.focus_handle()]));
     this.scroll = ScrollHandle.new();
     // A press here must not take the keyboard from the terminal. It also counts as the pointer being on the list.
     this.pressed = (_e, cx) => { this.hovered = true; cx.stop_propagation(); };
@@ -45,6 +49,7 @@ export default class CatchUp extends View {
         const command = await nextCommand();
         if (command === "refresh") this.load(cx, true);
         if (command === "focus") this.enter(cx);
+        if (command === "toggle") this.toggle(cx);
       }
     });
   }
@@ -99,6 +104,44 @@ export default class CatchUp extends View {
     cx.notify();
   }
 
+  // --- folding the panel away
+
+  /** The block of the layout this copy is drawn in, if that is certain and it is one of a column's. A dialog has none, and of
+   *  two blocks for the same project nothing says from in here which is which. */
+  block() {
+    if (props()?.overlay) return null;
+    const mine = ({ mod, props: its }) => mod === "hm-catchup" && ["project", "dashboard"].every((key) => its?.[key] === props()?.[key]);
+    const found = [];
+    const look = (node, column) => {
+      if (node?.content && mine(node.content)) found.push(column ? node : null);
+      for (const child of node?.children ?? []) look(child, node.type === "column");
+    };
+    look(layout(), false);
+    return found.length === 1 ? found[0] : null;
+  }
+
+  /** The size in the layout is the only record of this, so it is the same after a restart and cannot disagree with the screen. */
+  folded(block = this.block()) { return !!block && (block.size?.px ?? Infinity) <= FOLDED; }
+
+  /** Folds this block, or gives it back the size it had. No other block's size is touched. */
+  toggle(cx) {
+    const block = this.block();
+    if (!block) return;
+    const key = `hm-catchup.size.${block.id}`;
+    if (this.folded(block)) run("layout.resize", { id: block.id, ...(shared(key) ?? { weight: 1 }) });
+    else {
+      setShared(key, block.size ?? { weight: 1 });
+      if (this.typing()) {
+        this.dash?.query.blur();
+        this.handles.fold.focus();  // not on something that is not drawn any more
+      }
+      run("layout.resize", { id: block.id, px: BAR });
+      this.menu = this.hovered = false;
+      this.tidy(cx);
+    }
+    cx.notify();
+  }
+
   // --- the list
 
   /** Asks the log again, once more if something changed while it was answering. `fresh` also starts the list over. */
@@ -119,7 +162,8 @@ export default class CatchUp extends View {
       if (this.show(said, cx)) cx.notify();
       // After a refusal the folder stays watched, unless the project changed: a log can be gone for just a moment.
       const answered = JSON.stringify(where);
-      if (said.ok || answered !== this.answered) this.watch(said.ok ? said.project.logs : null, cx);
+      const logs = said.ok ? [said.project, ...(said.others ?? []).map((other) => other.project)] : [];
+      if (said.ok || answered !== this.answered) this.watch(logs.filter(Boolean).map((project) => project.logs ?? project.root), cx);
       this.answered = answered;
     });
   }
@@ -129,7 +173,8 @@ export default class CatchUp extends View {
   /** Takes over an answer and says whether that changes anything on screen. */
   show(said, cx) {
     const before = this.look(), fresh = this.fresh;
-    const root = said.ok ? said.project.root : null, same = said.ok && this.board?.project.root === root;
+    const root = said.ok ? said.project.root : null, which = (board) => JSON.stringify([board?.project.root, board?.others?.map((other) => other.file)]);
+    const same = said.ok && which(this.board) === which(said);
     if (this.dash) {
       const held = same && this.within() && !fresh;
       Object.assign(this, { board: said.ok ? said : null, why: said.ok ? null : said.why, fresh: false });
@@ -163,9 +208,11 @@ export default class CatchUp extends View {
 
   unreadCount() { return this.rows.filter((row) => row.state !== "read").length + this.rest; }
 
-  within() {
-    return this.hovered || !!this.dash?.held() || [this.handle, ...Object.values(this.handles), ...this.rows.map((row) => row.handle)].some((h) => h.is_focused());
-  }
+  /** Whether the keyboard is somewhere in the panel. */
+  typing() { return !!this.dash?.held() || [this.handle, ...Object.values(this.handles), ...this.rows.map((row) => row.handle)].some((h) => h.is_focused()); }
+
+  /** Whether somebody is at the list, so that nothing on it may move. Nobody is at one that is folded away. */
+  within() { return !this.folded() && (this.hovered || this.typing()); }
 
   /** Rows that were read go when nobody is at the list any more, so that nothing moves under the pointer. */
   tidy(cx) {
@@ -175,14 +222,21 @@ export default class CatchUp extends View {
     if (read.length || this.dash?.tidy(cx)) cx.notify();
   }
 
-  watch(folder, cx) {
-    if (folder === (this.watching?.folder ?? null)) return;
-    this.watching?.now?.cancel();
-    const mine = folder ? { folder, now: null } : null;
-    this.watching = mine;
-    if (!mine) return;
+  /** Watches these folders, and no other any more. */
+  watch(folders, cx) {
+    for (const [folder, { now }] of this.watching) {
+      if (folders.includes(folder)) continue;
+      this.watching.delete(folder);
+      now?.cancel();
+    }
+    for (const folder of folders) if (!this.watching.has(folder)) this.watchOne(folder, cx);
+  }
+
+  watchOne(folder, cx) {
+    const mine = { now: null };
+    this.watching.set(folder, mine);
     cx.spawn(async (cx) => {
-      while (this.watching === mine) {
+      while (this.watching.get(folder) === mine) {
         const first = !mine.now;
         let paths = [];
         try {
@@ -190,8 +244,8 @@ export default class CatchUp extends View {
           if (first) this.load(cx);  // for what was written since the log was read
           paths = await mine.now;
         } catch { /* It cannot be watched: look now and then instead. */ }
-        if (this.watching === mine && !paths.length) await cx.sleep(LOOK_EVERY);
-        if (this.watching !== mine) return;
+        if (this.watching.get(folder) === mine && !paths.length) await cx.sleep(LOOK_EVERY);
+        if (this.watching.get(folder) !== mine) return;
         // The folder itself in the batch means that anything may have changed.
         if (!paths.length || paths.some((path) => LOG.test(baseName(path)) || baseName(path) === baseName(folder))) this.load(cx);
       }
@@ -275,10 +329,35 @@ export default class CatchUp extends View {
       .on_mouse_down("left", this.pressed).on_click(click);
   }
 
+  counted() {
+    const pending = this.board?.counts?.pending;
+    return `${this.unreadCount()} unread${pending ? ` · ${pending} pending` : ""}`;
+  }
+
+  /** What Hide and Show do. The second click of a double click does not undo the first. */
+  folding(cx, event) { if (event.click_count < 2) this.toggle(cx); }
+
+  /** All that is drawn of a folded panel: how much is in it, and a press anywhere on it opens it again. */
+  line(t) {
+    const { board, dash } = this;
+    const about = !board ? [] : dash ? dash.counts() : [{ name: plain(board.project.name, 60), count: this.counted(), any: this.unreadCount() > 0 }];
+    const said = about.map(({ name, count, open }) => `${name}: ${count}${open === undefined ? "" : " open"}`).join(", ") || plain(this.why ?? "Reading the run log…", 160);
+    return this.button(t, "fold", `Catch Up is folded. ${said.replace(/\.$/, "")}. Show it`, this.handles.fold, { quiet: true, click: (event, cx) => this.folding(cx, event) })
+      .size_full().px(11).gap(10).justify_start().rounded(0)
+      .child(h_flex().flex_none().gap(5).items_center().child(div().text_size(10).text_color(t.dim).child("▸"))
+        .child(div().text_size(12).font_semibold().text_color(t.muted).child("Catch Up")))
+      // Where it is too narrow for all of it this is cut off, and Show never is.
+      .child(h_flex().flex_1().min_w(0).overflow_hidden().gap(10).items_center()
+        .when(!about.length, (el) => el.child(div().min_w(0).truncate().text_color(t.muted).child(said)))
+        .children(about.map(({ name, count, any }) => h_flex().min_w(0).gap(5).items_center().child(div().min_w(0).truncate().text_color(t.muted).child(name))
+          .child(div().flex_none().text_color(any ? t.foreground : t.dim).child(count)))))
+      .child(div().flex_none().text_color(t.muted).child("Show"));
+  }
+
   header(t) {
-    const unread = this.unreadCount(), pending = this.board?.counts?.pending, news = this.dash?.news;
+    const unread = this.unreadCount(), news = this.dash?.news;
     const name = this.board ? plain(this.board.project.name, 60) : "";
-    const count = !this.dash ? `${unread} unread${pending ? ` · ${pending} pending` : ""}` : news ? `${news} new, press ↻` : "";
+    const count = !this.dash ? this.counted() : news ? `${news} new, press ↻` : "";
     return h_flex().flex_none().h(32).px(8).gap(6).items_center()
       .child(this.button(t, "project", `Catch Up${name && `: ${name}`}. Which project to show`, this.handles.project,
         { quiet: true, click: (_e, cx) => { this.menu = !this.menu; cx.notify(); } })
@@ -288,6 +367,8 @@ export default class CatchUp extends View {
         .when(!!name, (el) => el.child(div().min_w(0).truncate().text_size(12).child(name)))
         .child(div().flex_none().text_size(10).text_color(t.muted).child(this.menu ? "▴" : "▾")))
       .when(!!this.board && !!count, (el) => el.child(div().id("count").role("status").flex_none().text_color(unread || news ? t.foreground : t.muted).child(count)))
+      .when(!!this.block(), (el) => el.child(this.button(t, "fold", "Hide Catch Up", this.handles.fold, { quiet: true, click: (event, cx) => this.folding(cx, event) })
+        .px(6).text_color(t.muted).tooltip("Fold this panel to one line").child("Hide")))
       .child(this.button(t, "refresh", "Refresh", this.handles.refresh, { quiet: true, click: (_e, cx) => this.load(cx, true) })
         .w(24).text_size(13).tooltip("Read the log again").child("↻"));
   }
@@ -302,6 +383,7 @@ export default class CatchUp extends View {
     return v_flex().flex_none().px(12).pt(4).pb(10).gap(8).border_b(1).border_color(t.border)
       .child(say(fixed ? "The layout names this project." : chosen ? "You chose this project." : "This follows the terminal you are in."))
       .when(!!this.board, (el) => el.child(say(`Log folder: ${plain(this.board.project.logs)}`)))
+      .children((this.board?.others ?? []).filter((other) => other.project).map(({ view, project }) => say(plain(`Log folder of ${view}: ${project.logs ?? `none yet, in ${project.root}`}`))))
       .when(!fixed, (el) => el.child(h_flex().flex_wrap().gap(6).child(this.chooseButton(t))
         .when(!!chosen, (el) => el.child(this.button(t, "follow", "Follow the terminal", this.handles.follow, { click: (_e, cx) => this.follow(cx) })
           .child("Follow the terminal")))));
@@ -332,6 +414,7 @@ export default class CatchUp extends View {
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(when))
         .when(!!end, (el) => el.child(end)))
       .child(div().pb(2).text_size(12).line_height("17px").child(summary(item)))
+      .when(!!item.news, (el) => el.child(this.part(t, "New", item.news, true)))  // told after it was read, so it is back
       .when(!!item.stage, (el) => el.child(this.part(t, "Stage", item.stage)))
       .when(!!item.see, (el) => el.child(this.part(t, "See", item.see)))
       .child(this.part(t, "Needs you", item.needs, !!item.needs && !needsNothing(item.needs)))
@@ -360,6 +443,12 @@ export default class CatchUp extends View {
     // Whoever was at the list may have left without the pointer having been on it.
     if (this.dash?.next && !this.within()) cx.spawn(async (cx) => { await cx.sleep(0); if (!this.within()) this.tidy(cx); });
     this.stops = [];
+    const frame = v_flex().id("hm-catchup").role("region").accessibility_label("Catch Up").size_full().min_h(0).overflow_hidden()
+      .bg(t.chrome).text_color(t.foreground).text_size(11).line_height("15px").border_t(1).border_color(t.border)
+      .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
+      .on_hover((on, cx) => { this.hovered = on; if (!on && !this.within()) this.tidy(cx); })
+      .on_mouse_down("left", this.pressed);
+    if (this.folded()) return frame.child(this.line(t));
     const { board, rows } = this;
     const header = this.header(t), menu = this.menu ? this.chooser(t) : null, tabs = board && this.dash && board.views.length > 1 ? this.dash.tabs(t) : null;
     const list = [];
@@ -387,12 +476,7 @@ export default class CatchUp extends View {
           (item) => div().flex_none().px(12).py(6).border_t(1).border_color(t.border).child(plain(item.line)));
       }
     }
-    return v_flex().id("hm-catchup").role("region").accessibility_label("Catch Up").size_full().min_h(0).overflow_hidden()
-      .bg(t.chrome).text_color(t.foreground).text_size(11).line_height("15px").border_t(1).border_color(t.border)
-      .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
-      .on_hover((on, cx) => { this.hovered = on; if (!on && !this.within()) this.tidy(cx); })
-      .on_mouse_down("left", this.pressed)
-      .child(header).when(!!menu, (el) => el.child(menu)).when(!!tabs, (el) => el.child(tabs))
+    return frame.child(header).when(!!menu, (el) => el.child(menu)).when(!!tabs, (el) => el.child(tabs))
       // Scrolls the way Herdr's own Changes panel does: overflow_y_scrollbar() wraps the list and loses its share of the height.
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("results").role("list").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).children(list))

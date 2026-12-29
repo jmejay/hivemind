@@ -139,6 +139,7 @@ class Dashboard:
             raise Refused(f"{name}: worktrees says {said['worktrees']}, which is not one of the places.")
         self.trees = self.worktrees(self.places.get(said.get("worktrees")))
         self.problems, self.jobs = [], {}
+        self.others: dict[str, Path] = {}     # by view: the dashboard file it has of its own, for a project with a log of its own
         self.views = self.projects(said.get("views"))
         self.subjects: dict[str, dict] = {}   # by name, as it is written in the file
         self.names: dict[str, str] = {}       # and by every name it has, in the form `same` gives
@@ -157,10 +158,20 @@ class Dashboard:
         """What the panel can show, one at a time. The first is where everything is that nobody put elsewhere."""
         if views is None:
             return [Path(self.project).name]
-        names = [view["name"].strip() for view in views if isinstance(view, dict) and set(view) == {"name"} and named(view["name"])] if isinstance(views, list) else []
+        names = [view["name"].strip() for view in views if isinstance(view, dict) and {"name"} <= set(view) <= {"name", "file"} and named(view["name"])] if isinstance(views, list) else []
         if not names or len(names) != len(views) or len(set(map(same, names))) != len(names):
             self.problems.append('views: it has to be a list like [{"name": "Rally"}, {"name": "Tools"}], with different names.')
             return [Path(self.project).name]
+        for place, (name, view) in enumerate(zip(names, views)):
+            if "file" not in view:
+                continue
+            path = self.file.parent / os.path.expanduser(view["file"].strip()) if isinstance(view["file"], str) and view["file"].strip() else self.file
+            if not place:
+                self.problems.append(f"views: “{name}” is the project of this file, so it can have no “file” of its own.")
+            elif path == self.file:
+                self.problems.append(f"views: the “file” of “{name}” has to be another dashboard file.")
+            else:
+                self.others[name] = path
         return names
 
     def describe(self, subjects) -> None:
