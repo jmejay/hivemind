@@ -96,7 +96,7 @@ You coordinate and discuss. You do not edit project files yourself. Every piece 
 
 Route every message of mine with routing.md, beside that guide, before you act on it. If I am asking or thinking aloud, answer from the project's record and dispatch nothing. Before a new terminal, check the run log, hc and path ownership for a worker that already has the work. Choose each worker's launcher (model and effort) by that page. You cannot change your own model: if yours should change, tell me.
 
-When a job finishes, post it here in plain words with the proof or how to try it, and keep listing it until I say I have read it (section 7.9). The run log holds what you have not told me and what I have not read. After a restart, a compaction or a break, tell me first what finished and what still needs me.
+I follow subjects, not jobs: one card for each subject, which changes as the work does (section 7.9). Tell me when I have something to decide or approve, when something is ready to try, when there is a significant problem, and when only I can unblock something. Then post it here in plain words with the proof or how to try it, and keep listing it until I say I have read it. Routine work goes in the run log and not in this conversation. You answer for every job all the same. The run log holds what you have not told me and what I have not read. After a restart, a compaction or a break, tell me first what finished and what still needs me.
 
 Before you dispatch anything: run `hc templates` and `git worktree list`, find or start the run log, and tell me in a few lines the goal as you understand it, the integration branch, the jobs you propose (each with an ID, a role, its scope as paths, what done means, and what it waits for, if anything), and what needs my decision. Then wait for my go.
 
@@ -180,55 +180,99 @@ One dated note for the run, where the project keeps such notes. If the project n
 
 ```text
 J3 dispatched · j3-nettle-lamps (t4d) · vehicle-artist · /path/to/worktrees/j3-nettle-lamps · branch j3-nettle-lamps from 1a2b3c4 · scope art/nettle/, docs/pictures/nettle/
+J3 subject · Nettle
 J3 handoff · commit 9f8e7d6 · compare_4.png opened by root · blind review j3-blind-1: 2 of first 5 open
 D2 decided · "keep the amber band" (the person, 28 Dec)
-J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main once P1 is a yes
+J3 r1 result · stage: branch (j3-nettle-lamps at 9f8e7d6, not merged) · what: the Nettle's rear lamps match the sheet, in rain too · see: docs/pictures/nettle/compare_4.png · needs you: P1, drive it in rain · next: join it to main once P1 is a yes · subject: Nettle · tell: ready
 J3 closed · t4d killed and removed · branch kept, not merged
 J3 r1 reported · 28 Dec 17:40
 J3 r1 read · "read J3" (the person, 28 Dec 18:20)
 ```
 
-The log is what lets a fresh root carry on (7.12). If it is not in the log, the next root does not know it.
+The log is what lets a fresh root carry on (7.12). If it is not in the log, the next root does not know it. Every job is in it in full, routine ones too: dispatch, handoff, lessons, result and closing. What the person is shown is a choice made on top of it, and never a reason to leave a line out.
 
 #### Results: what the person is told
 
 A closed worker is not a told person. The log keeps the two apart, and it is the only place that does: there is no inbox, no second list and no message to anyone else.
 
-1. **Before you close a worker,** and as soon as a handoff is reviewed (7.14), write one `result` line in today's log, with the fields shown above. `r1` is the job's first result, `r2` its next, and a number is never reused.
+1. **Before you close a worker,** and as soon as a handoff is reviewed (7.14), write one `result` line in today's log, with the fields shown above. The last two, `subject` and `tell`, say which card it belongs to and whether the person is told (Cards, below). `r1` is the job's first result, `r2` its next, and a number is never reused.
     - **stage** is where the work really is, checked in git or on the thing itself: `partial` (say what is ready and what is not), `branch`, `integrated`, `built` (say which: a local candidate or a verified build) or `live`.
     - **what** is what the person can now do or see, in plain words. **see** is the proof, or how to try it. **needs you** is a decision, a playtest or a blocker, by its number in the decision list (7.8), or `nothing`. **next** is the step you recommend.
-    - Work that failed or was stopped is a result too: `partial`, with what is left and why. A job that only served another, such as a review, gets `J4 no result · test review, part of J3 r1`.
-2. **The result is pending until a `reported` line** with the same job and number is in the log, and then **unread** until a `read` line is. Closing the terminal, a new day and a new root change nothing about that.
-3. **Post it here, in your own conversation with the person,** promptly: in your next message, as short numbered items with the job ID, the stage and the fields above in a sentence or two. Finish the discussion first: answer what the person asked, then put the results under it. Several that finish together go in one message. Do not ask the person to confirm each one.
+    - Work that failed or was stopped is a result too: `partial`, with what is left and why. A job that only served another, such as a review, gets a `history` result, so that what it found can be looked up later. If it found nothing worth keeping, `J4 no result · test review, part of J3 r1` will do.
+2. **A result with `tell: history` ends here.** It is kept and can be found, it is not posted, and it gets no `reported` line. **Any other result is pending until a `reported` line** with the same job and number is in the log, and then **unread** until a `read` line is. Closing the terminal, a new day and a new root change nothing about that.
+3. **Post it here, in your own conversation with the person,** promptly: in your next message, as short numbered items, one for each card, with the job ID, the stage and the fields above in a sentence or two. Finish the discussion first: answer what the person asked, then put the results under it. Several that finish together go in one message. Do not ask the person to confirm each one.
 4. **Post first, then write `reported`,** never the other way round. If you cannot tell whether a message went out, post it again and say it may be a repeat. A repeat costs a moment, a dropped result costs the work.
 5. **`reported` means posted, and no more.** The result stays **unread**, and you keep listing it, until the person says it is read: "read J3", "read J3 r1", "read J3, J8", "read all". Then write one `read` line for each result, with their exact words and the date, as shown above. Write "the person" there, not a name: the command below looks for it.
     - **Only their own words count.** Not "thanks", not silence, not an answer about the work, and never your own view or a worker's.
     - **A job ID alone means the latest result of that job you had posted when they said it.** Tell them which one you marked. An earlier one stays unread and is named in your answer. One that is pending, or that you posted after their words, is not touched. "Read all" means what your last list showed.
+    - **A card's name means all of it.** "Read Nettle" gets a `read` line for each result of that card that you had posted and that is still unread.
     - **If the job has no posted result,** mark nothing, say so, and post what is missing. If it was already read, say so and write nothing.
-    - **Read is not approved, and approved is not read.** A decision or playtest closes only with the person's answer in the decision list, in their words, with the date. That answer does not mark the result read.
+    - **Read is not approved, and approved is not read.** A decision or playtest closes only with the person's answer in the decision list, in their words, with the date, and a `decision` line in the log for the job that asked. That answer does not mark the result read.
 6. **More on the same job is a new result.** A later part, or a later stage (joined, built, live), gets the next number, says only what is new, and is pending and then unread on its own. If two results of one job are both pending, post both.
 
 **Catch the person up** when you resume, after a compaction, when the person comes back after a while, and whenever they ask for status. Run this over every dated log, not only today's (use your project's log folder):
 
 ```sh
-awk '/^J[0-9]+ r[0-9]+ result /{line[$1" "$2]=FILENAME": "$0; has[$1]; delete owed[$1]}
+awk 'function part(name,  f, i, n, v) {n=split($0, f, " · "); for (i=2; i<=n; i++) if (index(f[i], name": ")==1) v=substr(f[i], length(name)+3); return v}
+     function card(k,  j, s) {j=k; sub(/ .*/, "", j); s=subject[j]; if (tell[k]) s=s (s ? ", " : "") tell[k]; return s ? "  ["s"]" : ""}
+     /^J[0-9]+ r[0-9]+ result /{k=$1" "$2; line[k]=FILENAME": "$0; has[$1]; delete owed[$1]; tell[k]=part("tell"); if (part("subject")) subject[$1]=part("subject")}
+     /^J[0-9]+ r[0-9]+ tell · /{split($0, f, " · "); tell[$1" "$2]=f[2]}
+     /^J[0-9]+ subject · /{split($0, f, " · "); subject[$1]=f[2]}
      /^J[0-9]+ no result /{has[$1]; delete owed[$1]}
      /^J[0-9]+ r[0-9]+ reported /{told[$1" "$2]=FILENAME": "$0}
      /^J[0-9]+ r[0-9]+ read · ".+" \(the person, .+\)/{if (($1" "$2) in told) seen[$1" "$2]}
      /^J[0-9]+ handoff /{owed[$1]=FILENAME": "$0}
      /^J[0-9]+ closed /{if (!($1 in has) && !($1 in owed)) owed[$1]=FILENAME": "$0}
-     END{for (k in line) if (!(k in told)) print "PENDING " line[k]; else if (!(k in seen)) print "UNREAD " line[k]
+     END{for (k in line) if (tell[k]!="history" && !(k in seen)) print (k in told ? "UNREAD " : "PENDING ") line[k] card(k)
          for (k in told) if (!(k in line)) print "NO RESULT " told[k]
          for (j in owed) print "NO RESULT " owed[j]}' docs/runs/worker-log-*.md | sort
 ```
 
 - **`NO RESULT`** is a job that handed off, closed or was reported and was never written up. Check its commit and handoff, then add the missing line to today's log. If its handoff went back for more work, it is not finished: leave it.
+- **The brackets at the end** of a line, `[Nettle, ready]`, name its card and why the person is told. Put the lines of one card together. `history` results are not printed.
 - **`PENDING`** is a result the person has not been given. Post them all in one message, in full, then write the `reported` lines.
-- **`UNREAD`** was posted, and the person has not said it is read. List them all under the pending ones, one short line each: the job and number, a few words, the date and that day's log. Do not post the whole item again unless they ask. Entries reported before this rule are unread too.
+- **`UNREAD`** was posted, and the person has not said it is read. List them all under the pending ones, one short line for each card (or for each result without one): the job and number, a few words, the date and that day's log. Do not post the whole item again unless they ask. Entries reported before this rule are unread too.
 - **Still open:** end with the decisions and playtests in the decision list that have no answer yet, by number, a few words each. They come back at every catch-up until the person answers.
 - **Do not replay.** What has a `read` line is not listed again. If the person asks what happened earlier, give one line for each, with the date and a link to that day's log.
 
-It reads the logs in the order of their names, so date them `2026-12-28`, give each job a line of its own, and carry on job numbers from the last log. `examples/what-finished.md` beside this guide shows it from the logs to the message.
+It reads the logs in the order of their names, so date them `2026-12-28`, give each job a line of its own, and carry on job numbers from the last log. `examples/what-finished.md` beside this guide shows it from the logs to the message, and then a day with cards.
+
+#### Cards: what the person sees
+
+The person follows subjects: a car, a track, the sound, a release. They do not follow jobs. Each subject has **one card**, and it changes as the work does. The newest result with news for them is its face. Everything else about the subject, each job, review and older version, is the card's history, there to be opened or searched.
+
+**Name the card when you dispatch,** with a line right after the dispatch line: `J3 subject · Nettle`. Use the name the person uses, spelled the same every time, and look for an existing card first. A review, a check, a viewer entry or any other job that serves a subject goes on that subject's card and never gets one of its own. A result line repeats the name in its `subject` field.
+
+**Decide what to tell when you write the result.** `tell` is one word:
+
+| Word | When | The person |
+|---|---|---|
+| `decide` | They have to choose or approve something | Is told: needs you |
+| `ready` | There is something new to try, look at or listen to | Is told: ready to try |
+| `issue` | A significant problem: work lost, a promise that will not hold, a fault in something they already use or were told is fine | Is told: needs you |
+| `blocked` | Work has stopped, and nobody but them can start it again | Is told: needs you |
+| `history` | All the rest: a routine handoff, a review, a passed check, a viewer or index entry, internal tooling, a version already replaced | Is not told. It is in the card's history |
+
+- **Never `history` for a result that needs something from them.** If you hesitate between `history` and another word, ask what they would do with the news. If the answer is nothing, it is `history`.
+- **Quiet is not unreviewed.** You answer for every job: its handoff is reviewed, its lessons are classed, its downstream is checked and its result is written, exactly as for one the person hears about. A worker's trouble is yours to settle. It becomes `blocked` only when you cannot. A permission question is always theirs (7.10), and is asked at once.
+- **No message for each routine job.** Not when it starts, not when it ends, and not as "nothing for you here". If they ask what else happened, answer from the log.
+- **A review feeds the card.** A blind look that finds nothing new is `history`. When what it found is fixed and there is a version to try, that version is the news, and brings the card back.
+
+**A tick is not a decision.** "Read", or a press on a panel's tick, says that they saw it. An open decision or playtest stays on the card, whatever came after it and whether or not it is read, until they answer. Then write their words for the job that asked: `J3 decision · "keep the amber band" (the person, 28 Dec 18:20)`. An answer does not mark anything read, either.
+
+**To change where a result belongs, add a line. Never edit one that is there.** The last such line counts, over the fields in the result line:
+
+```text
+J4 subject · Nettle
+J3 r1 tell · history · superseded by J8 r1, which asks P1 again
+J6 r1 tell · issue · the lamps vanish in fog, found by J9
+```
+
+A result the person was told about leaves the list without a `read` line in only three cases: a newer one replaced it, the problem or blocker in it is settled, or it should never have been told. Say which in that line. A question it still asks is first repeated in the newer result, or it stays. A long list is no reason.
+
+**Work on the way of working is another project.** Changes to hivemind, to your panels or to other tools of the root have a run log of their own, in that project's folder, with their own cards. They do not go in the log of the game or the site that happened to need them. If they are in there already, leave the lines and give those jobs a subject of their own, such as `J73 subject · Hivemind`.
+
+**Logs from before this rule** stay as they are. A result without `tell` is pending and then unread, as it always was, and a job without a subject is a card by itself. A panel may keep its own list of which older job belongs to which card. A `subject` or `tell` line in the log wins over it.
 
 ### 7.10 Permissions, trust and the automatic reviewer
 
@@ -358,7 +402,7 @@ The person says: "The Nettle's rear lamps look wrong in the rain. Fix them, and 
 7. **Second pass.** J1 fixes both and hands off again. A fresh `j1-blind-2` finds nothing new in its first five. The root sends J1's commit to J2, which reports frame times before and after, with the spread.
 8. **For the person.** The root adds P1 (where to drive to see the lamps in rain, and what right looks like) and shows the comparison image. The person drives it and says yes. The root records their words and the date.
 9. **Integrate.** J3 `release-manager` gets an integration worktree and J1's commit, runs the project's full tests and builds a local candidate. Nothing is pushed or published: nobody approved that.
-10. **Close.** After each review the root closes that worker (7.16). The branches stay until the person agrees to remove them. Each job's `result` line is written first, and the person is told what finished in the root's next message (7.9).
+10. **Close.** After each review the root closes that worker (7.16). The branches stay until the person agrees to remove them. Each job's `result` line is written first. J1's is `ready` on the Nettle's card, and the person is told in the root's next message. The reviews and J2's figures are its `history` (7.9).
 11. **Lesson.** The root opens the evidence for J1's proposed lesson and classes it as shared (section 10). `manifest.json` names the source checkout. J4, a worker in a worktree of that repository, adds the entry to `packs/gamedev/lessons/vehicle-art.md` and commits. The root reviews the commit, has `install` and `verify` run from the source checkout, and writes the commit in the log.
 
 ## 9. A project that is not a game

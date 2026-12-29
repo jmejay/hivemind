@@ -24,6 +24,7 @@ A project that is not a game has lines of the same shape:
 ## Where this run's records are
 
 - **Run log:** `docs/runs/worker-log-<date>.md`
+- **Cards the person follows** (section 7.9 of the guide): Nettle, Gorse, Kestrel, Music, Menus, 0.14. Changes to hivemind or to panels are not among them: that is a project with a log of its own.
 - **Decision and playtest list:** `docs/decisions.md`
 - **Handoffs:** `docs/handoffs/`
 - **Review pictures, clips and measurements:** `docs/pictures/`, `docs/audio/clips/`, `data/qa/`

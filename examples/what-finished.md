@@ -80,3 +80,43 @@ J5 r1 read · "read J3, J5" (the person, 28 Dec 09:20)
 > Marked read: J3 r2 (rear lamps) and J5 r1 (menu music). **Unread:** J3 r1 (front lamps, 27 December) and J8 r1 (pause menu). **Still open:** P4, D6 and D2.
 
 "J3" alone meant the latest result shown, r2, so r1 stays on the list. D6 is still open too: the person has read about the tracks and has not picked one.
+
+## 6. The next day, with cards
+
+The lines above name no card, so each job is one by itself. From 29 December the root names the subject of each job (section 7.9 of the guide, "Cards"). It gives the lamps job a card too, by adding a line, and four jobs finish. Today's log, `worker-log-2026-12-29.md`:
+
+```text
+J3 subject · Nettle
+J9 r1 result · stage: branch (blind look, no files) · what: two strangers saw no fault in the rear lamps · see: docs/pictures/nettle/blind_5.md · needs you: nothing · next: nothing · subject: Nettle · tell: history
+J10 r1 result · stage: integrated (main at 3e2d1c0) · what: the model viewer lists the new lamps · see: tools/model-viewer/ · needs you: nothing · next: nothing · subject: Nettle · tell: history
+J11 r1 result · stage: built (local candidate from 3e2d1c0) · what: the Nettle can be driven in rain with its new lamps · see: build/nettle-rain · needs you: P4, drive the forest stage in rain · next: keep the lamps if P4 is a yes · subject: Nettle · tell: ready
+J12 r1 result · stage: partial (licence check on j12-licences at 8a9b0c1) · what: one of the three menu tracks may not be used in a game · see: docs/licences/menu.md · needs you: nothing · next: D6 is now between two tracks · subject: Music · tell: issue
+```
+
+The command prints four lines, and nothing of J9 and J10:
+
+```text
+PENDING docs/runs/worker-log-2026-12-29.md: J11 r1 result · stage: built (local candidate from 3e2d1c0) · what: the Nettle can be driven in rain with its new lamps · see: build/nettle-rain · needs you: P4, drive the forest stage in rain · next: keep the lamps if P4 is a yes · subject: Nettle · tell: ready  [Nettle, ready]
+PENDING docs/runs/worker-log-2026-12-29.md: J12 r1 result · stage: partial (licence check on j12-licences at 8a9b0c1) · what: one of the three menu tracks may not be used in a game · see: docs/licences/menu.md · needs you: nothing · next: D6 is now between two tracks · subject: Music · tell: issue  [Music, issue]
+UNREAD docs/runs/worker-log-2026-12-27.md: J3 r1 result · stage: partial (front lamps on j3-nettle-lamps at 1a2b3c4, rear lamps not started) · what: the Nettle's front lamps match the sheet · see: docs/pictures/nettle/compare_4.png · needs you: nothing · next: the rear lamps  [Nettle]
+UNREAD docs/runs/worker-log-2026-12-28.md: J8 r1 result · stage: integrated (main at 7c6b5a4, not built) · what: the pause menu works with a gamepad · see: docs/pictures/menu/pause_2.png · needs you: nothing · next: a local build to try it in
+```
+
+Four jobs finished, and the person gets two items:
+
+> 1. **Music: one of the three tracks is out (J12 r1).** Its licence does not allow use in a game: `docs/licences/menu.md`. D6 is now between the other two. I still recommend the second.
+> 2. **Nettle: ready to drive in rain (J11 r1).** A local build with the new lamps: `build/nettle-rain`. To try: the forest stage in rain (P4).
+>
+> **Still open:** P4, D6, D2. **Unread:** Nettle (J3 r1, 27 December) and J8 r1 (pause menu, 28 December).
+
+The person answers: "read Nettle. I like them, keep them." Those are two things, and the root writes both:
+
+```text
+J11 r1 reported · 29 Dec 10:02
+J12 r1 reported · 29 Dec 10:02
+J3 r1 read · "read Nettle" (the person, 29 Dec 10:15)
+J11 r1 read · "read Nettle" (the person, 29 Dec 10:15)
+J11 decision · "I like them, keep them" (the person, 29 Dec 10:15)
+```
+
+P4 is closed by the last line, not by the two before it. Music is still unread, and D6 is still open. J9 and J10 were never mentioned, and are in the Nettle's history for whoever looks.

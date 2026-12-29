@@ -1083,9 +1083,8 @@ class DownstreamCheckTest(unittest.TestCase):
         self.assertNotIn("downstream", (SRC / "protocol" / "blind.md").read_text().lower())
 
 
-class ResultsTest(unittest.TestCase):
-    """What finished reaches the person, and is listed until the person says it is read. The guide's own command, run as written on the logs of the
-    worked example (and on small ones), because that command is what a root goes by after it lost its context."""
+class ResultsCase(unittest.TestCase):
+    """The guide's own command, run as written on small logs, because that command is what a root goes by after it lost its context."""
 
     def setUp(self):
         self.project = Path(tempfile.mkdtemp(prefix="gd"))
@@ -1108,6 +1107,10 @@ class ResultsTest(unittest.TestCase):
     def keys(self) -> list[str]:
         """PENDING J3 r1, UNREAD J3 r1, or NO RESULT J5: what is outstanding, without the log line it quotes."""
         return [re.match(r"(PENDING|UNREAD|NO RESULT) \S+: (J\d+(?: r\d+)?)", line).expand(r"\1 \2") for line in self.missing()]
+
+
+class ResultsTest(ResultsCase):
+    """What finished reaches the person, and is listed until the person says it is read, on the logs of the worked example and on small ones."""
 
     def test_the_worked_example_is_what_the_command_really_prints(self):
         text = (SRC / "examples" / "what-finished.md").read_text()
@@ -1196,7 +1199,7 @@ class ResultsTest(unittest.TestCase):
         self.assertGreaterEqual(len(shown), 5)
         for line in shown:
             fields = dict(part.split(": ", 1) for part in line.split(" · ")[1:])
-            self.assertEqual(list(fields), ["stage", "what", "see", "needs you", "next"], line)
+            self.assertIn(list(fields), (["stage", "what", "see", "needs you", "next"], ["stage", "what", "see", "needs you", "next", "subject", "tell"]), line)
             self.assertIn(fields["stage"].split(" ")[0].rstrip(","), ("partial", "branch", "integrated", "built", "live"), line)
 
     def test_the_rule_is_where_the_root_meets_it(self):
@@ -1214,6 +1217,86 @@ class ResultsTest(unittest.TestCase):
         self.assertIn("What finished since I was away?", discussion)
         self.assertIn("**In plain words:**", (SRC / "skills" / "handoff" / "SKILL.md").read_text())
         self.assertIn("until the person says it is read", (SRC / "install.py").read_text().replace("\n", " "))
+
+
+class CardsTest(ResultsCase):
+    """The person follows subjects, not jobs: a routine result is kept in the log and never waits for them, and what does wait
+    names its card. Logs from before this rule mean what they always did."""
+
+    RESULT = "J3 r1 result · stage: branch · what: lamps · see: compare_4.png · needs you: {} · next: join it"
+
+    def test_a_routine_result_never_waits_for_the_person_and_its_job_is_still_owed_a_result(self):
+        self.log("2026-12-28", "J4 handoff · commit 1a2b3c4 · lessons used: none", "J4 closed · t4e removed")
+        self.assertEqual(self.keys(), ["NO RESULT J4"])  # quiet for the person is not quiet for the root
+        self.log("2026-12-28", "J4 r1 result · stage: branch · what: the viewer lists the trial · see: 1a2b3c4 · needs you: nothing · next: nothing · subject: Nettle · tell: history")
+        self.assertEqual(self.missing(), [])
+
+    def test_everything_but_history_waits_and_says_which_card_and_why(self):
+        for number, word in enumerate(("decide", "ready", "issue", "blocked"), 1):
+            self.log("2026-12-28", f"J{number} r1 result · stage: branch · what: lamps · subject: Nettle rally · tell: {word}")
+            self.assertTrue(self.missing()[-1].endswith(f"  [Nettle rally, {word}]"), self.missing())
+        self.log("2026-12-28", "J5 r1 result · stage: branch · what: lamps · tell: histroy")
+        self.assertIn("PENDING J5 r1", self.keys())  # a slip of the pen is shown, never lost
+
+    def test_a_later_line_moves_a_result_and_the_result_line_stays_as_it_was(self):
+        self.log("2026-12-28", self.RESULT.format("nothing"), "J3 r1 reported · 28 Dec 09:10")
+        before = self.missing()
+        self.log("2026-12-29", "J3 subject · Nettle")
+        self.assertEqual(self.missing(), [before[0] + "  [Nettle]"])
+        self.log("2026-12-29", "J3 r1 tell · history · superseded by J8 r1")
+        self.assertEqual(self.missing(), [])
+        self.log("2026-12-30", "J3 r1 tell · issue · the lamps vanish in fog")
+        self.assertEqual(self.missing(), [before[0] + "  [Nettle, issue]"])
+
+    def test_moving_one_result_leaves_the_others_on_its_card_waiting(self):
+        self.log("2026-12-28", "J3 subject · Nettle", self.RESULT.format("D2, the amber band") + " · tell: decide", "J3 r1 reported · 28 Dec 09:10",
+                 "J8 r1 result · stage: built · what: the Nettle can be driven · subject: Nettle · tell: ready",
+                 "J9 r1 result · stage: branch · what: a blind look · subject: Nettle · tell: history")
+        self.assertEqual(self.keys(), ["PENDING J8 r1", "UNREAD J3 r1"])  # the open decision outlives the newer result
+        self.log("2026-12-28", "J8 r1 reported · 28 Dec 10:00", 'J8 r1 read · "read J8" (the person, 28 Dec 10:05)')
+        self.assertEqual(self.keys(), ["UNREAD J3 r1"])
+
+    def test_a_log_from_before_cards_prints_exactly_what_it_did(self):
+        self.log("2026-12-27", self.RESULT.format("nothing"), "J3 r1 reported · 27 Dec 18:05", "J5 handoff · commit 5e6f7a8")
+        self.log("2026-12-28", "J8 r1 result · stage: live · what: tell: history is a word in here, and so is subject: menus")
+        name = "docs/runs/worker-log-2026-12-2"
+        self.assertEqual(self.missing(), [
+            f"NO RESULT {name}7.md: J5 handoff · commit 5e6f7a8",
+            f"PENDING {name}8.md: J8 r1 result · stage: live · what: tell: history is a word in here, and so is subject: menus",
+            f"UNREAD {name}7.md: " + self.RESULT.format("nothing")])
+
+    def test_the_rule_is_where_the_root_meets_it(self):
+        guide = (SRC / "agent.md").read_text()
+        rule = guide.split("#### Cards: what the person sees")[1].split("\n### ")[0]
+        self.assertEqual(re.findall(r"^\| `([a-z]+)` \|", rule, re.M), ["decide", "ready", "issue", "blocked", "history"])
+        for needed in ("one card", "Quiet is not unreviewed", "Never `history` for", "superseded by", "A tick is not a decision",
+                       "stays on the card", "a run log of their own", "Never edit", "before this rule"):
+            self.assertIn(needed, rule)
+        self.assertIn("one card for each subject", guide.split("## 6. Starting a root")[1].split("\n## ")[0])
+        routing = (SRC / "routing.md").read_text()
+        self.assertIn("read Nettle", routing.split("## 1. Discussion or action")[1].split("\n## ")[0])
+        downstream = routing.split("## 6. Downstream work")[1].split("\n### ")[0]
+        self.assertIn("same card", downstream)
+        self.assertIn("`tell`", (SRC / "skills" / "handoff" / "SKILL.md").read_text())
+        self.assertIn("one card for each subject", (SRC / "install.py").read_text().replace("\n", " "))
+
+    def test_the_worked_day_with_cards_is_what_the_command_really_prints(self):
+        text = (SRC / "examples" / "what-finished.md").read_text()
+        before, day = text.split("## 6. The next day, with cards")
+        for date, lines in re.findall(r"`docs/runs/worker-log-([0-9-]+)\.md`:\n\n```text\n(.+?)```", before, re.S):
+            self.log(date, *lines.splitlines())
+        logged, printed, answered = re.findall(r"```text\n(.+?)```", day, re.S)
+        self.log("2026-12-29", *logged.splitlines())
+        self.assertEqual(self.missing(), printed.splitlines())
+        self.log("2026-12-29", *answered.splitlines())
+        self.assertEqual(self.keys(), ["UNREAD J8 r1", "UNREAD J12 r1"])  # "read Nettle" is every posted result of that card, and only those
+
+    def test_every_new_result_line_shown_names_its_card_and_a_known_word(self):
+        shown = [l for page in ("agent.md", "examples/what-finished.md") for l in fenced("text", page) if l.startswith("J") and " · tell: " in l]
+        self.assertGreaterEqual(len(shown), 3)
+        for line in shown:
+            self.assertRegex(line, r" · subject: [^·]+ · tell: (decide|ready|issue|blocked|history)$")
+        self.assertEqual({l.rsplit(" ", 1)[1] for l in shown} & {"history"}, {"history"})  # a quiet one is shown too
 
 
 class HcCase(unittest.TestCase):
