@@ -39,16 +39,24 @@ LESSON_WARN = 24   # from here install says so, to start pruning before the limi
 UNPROVEN = "not yet located"  # an entry whose evidence is someone's word: the first to go when a file is full
 SNIPPET = """## Workers
 
-This project uses the hivemind worker system. Before dispatching or closing
-a worker, read `{guide}` and follow it.
+This project uses the hivemind worker system: the root talks with the person, and
+one coordinator runs the workers. Before you do either's part, read
+`{guide}` and follow it (section 7.17 says who does what).
 This file's own rules win wherever the two differ.
 
+If you are the root, you start no worker yourself. When the person has said go,
+`{coordinator} start "<what
+they authorised, in their words, with its scope and limits>"` starts the
+coordinator, or finds the live one. It sends you only what needs the person or
+you. Read the rest in the run log whenever a subject is finished here.
+
 Route every message first, with `{routing}`: answer a discussion from this
-project's record and dispatch nothing. For an action, check the run log, `hc ls`
-and path ownership for a worker that already has it, choose the launcher (model
-and effort) by that page, and schedule or defer each downstream consumer a
-handoff lists. Run independent work side by side. Hold only the parts that build
-on an open decision or on another job's unreleased result (section 6 there).
+project's record and dispatch nothing. For an action, the coordinator checks the
+run log, `hc ls` and path ownership for a worker that already has it, chooses the
+launcher (model and effort) by that page, and schedules or defers each downstream
+consumer a handoff lists. It runs independent work side by side, and holds only
+the parts that build on an open decision or on another job's unreleased result
+(section 6 there).
 
 The project context index is `<its path in this project>`. To make one, copy
 `{example}`.
@@ -494,7 +502,7 @@ def snippet(args, env: dict) -> int:
     data = targets(env)[1]
     if not (data / "agent.md").is_file():
         raise Problem(f"not installed: {data / 'agent.md'} is missing")
-    print(SNIPPET.format(guide=data / "agent.md", routing=data / "routing.md",
+    print(SNIPPET.format(guide=data / "agent.md", routing=data / "routing.md", coordinator=data / "bin" / "coordinator",
                          example=data / "examples" / "project-context.md"))
     return 0
 

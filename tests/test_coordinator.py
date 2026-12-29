@@ -7,6 +7,8 @@ down every message they get, so what these tests show is who hc really tells, an
 from __future__ import annotations
 
 import fcntl
+import functools
+import hashlib
 import json
 import os
 import re
@@ -21,7 +23,7 @@ from datetime import date
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_hivemind import FABLE_HIGH, OTHER_USER, ROLES, SRC, STAND_IN, Base, HcCase  # noqa: E402
+from test_hivemind import FABLE_HIGH, OTHER_USER, ROLES, SRC, STAND_IN, Base, HcCase, ResultsCase, fenced  # noqa: E402
 
 # The same stand-in agent, with a letter box for each terminal: a root and its coordinator work in one folder.
 BY_ADDRESS = STAND_IN.replace("os.path.basename(os.getcwd())", 'os.environ["HC_TERMINAL_ID"]')
@@ -56,6 +58,16 @@ class InstalledTest(Base):
         for role in ROLES:  # and nobody else is told that they could be one
             self.assertNotIn("skills/coordinate/", (self.box.templates / f"{role}.md").read_text(), role)
 
+    def test_a_worker_reports_to_whoever_its_task_names_and_a_blind_reviewer_learns_nothing_of_it(self):
+        self.installed()
+        for role in ROLES:
+            text = (self.box.templates / f"{role}.md").read_text()
+            if role == "visual-reviewer":
+                self.assertNotIn("coordinator", text.lower())
+                continue
+            for needed in ("hc send <root>", "which may be the project's coordinator", "to nobody else", "do not force it"):
+                self.assertIn(needed, text, role)
+
     def test_verify_says_so_when_hc_does_not_answer_what_the_launcher_asks(self):
         self.installed()  # the launcher starts nothing without that answer, so it should be found out here and not at the first job
         fake = self.box.root / "old-hc"
@@ -76,6 +88,84 @@ class InstalledTest(Base):
         self.assertEqual(done.returncode, 1)
         self.assertIn("the profile gives no launcher for role 'coordinator'; add it under [roles]", done.stderr)
         self.assertEqual(self.box.files(), before)
+
+
+class PagesTest(Base):
+    """What the root, the coordinator and somebody new to it read. Everything shown can be typed as it stands."""
+    pages = ("agent.md", "routing.md", "skills/coordinate/SKILL.md", "examples/coordinator.md")
+
+    def part(self, title: str, page: str = "agent.md") -> str:
+        level = "\n#{2,%d} " % title.index(" ")
+        return re.split(level, (SRC / page).read_text().split(f"\n{title}")[1])[0]
+
+    def test_every_command_shown_is_one_the_helper_has(self):
+        shown = [shlex.split(line)[1:] for page in self.pages for line in fenced("sh", page) if re.match(r"(\S+/)?coordinator ", line)]
+        self.assertEqual({words[0] for words in shown}, {"start", "status", "log", "to-root"})
+        for words in shown:
+            usage = subprocess.run([sys.executable, "-B", str(SRC / "bin" / "coordinator"), words[0], "--help"], capture_output=True, text=True).stdout
+            self.assertIn(f"usage: coordinator {words[0]}", usage)
+            for option in [word for word in words if word.startswith("--")]:
+                self.assertIn(option, usage, words)
+
+    def test_the_guide_says_who_does_what(self):
+        part = self.part("### 7.17 ")
+        for needed in ("One coordinator for each project", "starts no worker itself", "What reaches the root", "a decision that only the person can make",
+                       "a blocker that needs", "a summary that the root asked for", "`reported`, `read`, `decision` and `decided`", "hc cannot move",
+                       "`--take-over`", "`examples/coordinator.md`", "A blind reviewer", "Without a coordinator", "not prevented"):
+            self.assertIn(needed, part)
+        for reader in ("## 1. ", "## 6. ", "## 7. ", "### 7.1 ", "### 7.5 ", "### 7.6 ", "### 7.12 ", "### 7.13 ", "### 7.16 ", "## 8. ", "## 12. "):
+            self.assertIn("7.17", self.part(reader), reader)
+        self.assertIn("tests/test_coordinator.py", self.part("## 11. "))
+
+    def test_the_root_is_told_from_its_first_message_on(self):
+        self.installed()
+        helper = f"{self.box.data / 'bin' / 'coordinator'} start"
+        self.assertIn(f"`{helper}", self.box.install("snippet").stdout.replace("\n", " "))
+        prompt = self.part("## 6. ").split("```text\n")[1].split("```")[0]
+        for needed in ("a coordinator does", "bin/coordinator> start", "in my words", "Look in the log yourself"):
+            self.assertIn(needed, prompt)
+
+    def test_the_routing_page_says_whose_part_each_section_is(self):
+        opening = (SRC / "routing.md").read_text().split("\n## ")[0]
+        self.assertIn("With a coordinator", opening)
+        self.assertIn("9 with a coordinator", opening)
+        part = self.part("## 9. ", "routing.md")
+        for message in ("Discussion", "Action", "Status", "Read", "An answer"):
+            self.assertRegex(part, rf"\n\| \*\*{message}\*\* \|")
+
+    def test_somebody_with_an_older_install_finds_the_steps(self):
+        part = self.part("## 12. ")
+        for needed in ("without the coordinator", "`coordinator = <launcher>`", "`snippet`", "To go back"):
+            self.assertIn(needed, part)
+        self.assertIn("One coordinator", (SRC / "README.md").read_text())
+
+
+class LogWordsTest(ResultsCase):
+    def test_the_coordinators_own_lines_change_nothing_for_whoever_reads_the_log(self):
+        plain = ["J3 dispatched · j3-lamps (t4) · vehicle-artist", "J3 subject · Nettle", "J3 handoff · commit 9f8e7d6",
+                 "J3 r1 result · stage: branch · what: the lamps match · see: docs/a.png · needs you: P1 · next: join it · subject: Nettle · tell: decide",
+                 "J3 r1 reported · 29 Dec 18:00", "J4 dispatched · j4-times (t5) · simulation-engineer", "J4 handoff · commit 1a2b3c4", "J4 closed · t5 removed"]
+        extra = ['J3 authorised · "fix the lamps" (the person, 29 Dec 17:00) · scope: art/nettle/', "J3 blocked · asks to delete a folder · needs: yes or no",
+                 "J3 sent to root · t1 · 29 Dec 17:20", "J3 resumed · the person said no", "D5 asked · Nettle · how wide? · from: J3", "D5 sent to root · t1 · 29 Dec 17:31",
+                 "J4 waits for J3 · decision: D5, how wide (the person) · source: art/ · needs: J3 built it · released by: root · now: before · held: after",
+                 "J3 released v1 · art/nettle/ at 9f8e7d6 · told J4", "J3 r1 sent to root · t1 · 29 Dec 17:50",
+                 'lesson shared · vehicle-art "Match the lens" · J3 · deferred: for the root']
+        mod = SRC / "integrations" / "herdr-catchup" / "mods" / "hm-catchup"
+        (self.project / "cards.json").write_text(json.dumps({"project": str(self.project), "controller": "t1", "places": {}, "jobs": {}}))
+
+        def seen() -> list:
+            tools = [["catchup.py", "list", "--project", str(self.project)],
+                     *[["subjects.py", verb, "--file", str(self.project / "cards.json"), "--project", str(self.project)] for verb in ("show", "words")]]
+            said = [subprocess.run([sys.executable, "-I", "-X", "utf8", str(mod / tool), *args], capture_output=True, text=True, timeout=60) for tool, *args in tools]
+            self.assertEqual([done.returncode for done in said], [0, 0, 0], [done.stderr for done in said])
+            return [self.missing(), *(re.sub(r'"at": \d+', "", done.stdout) for done in said)]  # which line of the file it is
+        self.log("2026-12-29", *plain)
+        before = seen()
+        self.assertEqual(self.keys(), ["NO RESULT J4", "UNREAD J3 r1"])
+        (self.runs / "worker-log-2026-12-29.md").unlink()
+        for line in plain:  # all of them, at every place
+            self.log("2026-12-29", line, *extra)
+        self.assertEqual(seen(), before)
 
 
 @unittest.skipUnless(shutil.which("hc") and shutil.which("zsh") and shutil.which("git"), "hc, zsh and git are needed")
@@ -694,6 +784,67 @@ class RefusedStartTest(CoordinatorCase):
         done = subprocess.run([self.script, "check", "t9"], env=dict(self.box.env, PATH=f"{fake}:{self.box.env['PATH']}"),
                               capture_output=True, text=True, timeout=30)
         self.assertEqual((done.returncode, done.stderr), (1, "hc does not list terminal t9\n"))
+
+
+class ExampleTest(CoordinatorCase):
+    """examples/coordinator.md, done for real from the first line to the last: every command, log line and message in it."""
+
+    def test_the_worked_example_is_what_really_happens(self):
+        text, project = (SRC / "examples" / "coordinator.md").read_text(), self.project("project")
+        self.addCleanup(self.close_all, project)
+        self.log_of(project).write_text("")
+        root = self.root(project, "root")
+        name = "coord-" + hashlib.sha256(str(project).encode()).hexdigest()[:6]
+        pairs = [("/path/to/worktrees/", f"{self.box.work}/project-"), ("/path/to/project", str(project)), ("coord-1a2b3c", name),
+                 ("worker-log-2026-12-29", f"worker-log-{date.today()}")]
+        real = lambda words: functools.reduce(lambda said, pair: said.replace(*pair), pairs, words)
+        shown = lambda words: functools.reduce(lambda said, pair: said.replace(*pair[::-1]), pairs, words)
+        awk = re.search(r"```sh\n(awk .+?)```", (SRC / "agent.md").read_text(), re.S).group(1)
+        chief = lambda: self.coordinators(project)[0]
+        printed, heard = "", 0
+        for language, block in re.findall(r"```(sh|text)\n(.+?)\n```", text, re.S):
+            if language == "sh":
+                who = chief() if " to-root " in block else root
+                env = dict(self.box.env, HC_TERMINAL_ID=who, PATH=f"{self.box.data / 'bin'}:{self.box.env['PATH']}")
+                done = subprocess.run(["sh", "-ec", real(block)], env=env, cwd=project, capture_output=True, text=True, timeout=60)
+                self.assertEqual(done.returncode, 0, f"{block}\n{done.stderr}")
+                printed = shown(done.stdout)
+                if " to-root J" in block or " to-root D" in block:
+                    self.assertRegex(self.log_of(project).read_text().splitlines()[-1], r"^[JD]\d+ sent to root · t1 · \d+ [A-Z][a-z]{2} \d\d:\d\d$")
+            elif block.startswith("<hc"):
+                if " exited " in block:
+                    self.hc("kill", chief())
+                self.until(lambda: len(self.inbox(root)) > heard, block)
+                self.assertEqual(shown(self.inbox(root)[heard]), block)
+                heard += 1
+            elif re.match(r"started: |t\d+ coord-", block):
+                self.assertEqual(printed.strip(), block)
+            elif block.startswith("PENDING "):
+                self.assertEqual(shown(subprocess.run(["sh", "-c", awk], cwd=project, capture_output=True, text=True).stdout.strip()), block)
+            else:
+                for line in block.splitlines():
+                    if start := re.match(r"(J\d+) dispatched · (\S+) \((t\d+)\) · (\S+) · /path/to/worktrees/(\S+) ", line):
+                        job, worker, address, role, folder = start.groups()
+                        self.assertEqual(self.dispatch(chief(), worker, role, self.worktree(project, folder), job=job)["address"], address)
+                        self.until(lambda: self.inbox(address), "the brief")
+                    elif line.startswith("J3 blocked "):
+                        self.hc("keys", "t3", "b")
+                        note = "<hc>t3 j3-nettle-lamps is blocked (permission). See: hc read t3</hc>"
+                        self.assertIn(f"`{note}`", text)
+                        self.until(lambda: note in self.inbox(chief()), note)
+                    elif line.startswith("J3 resumed "):
+                        self.hc("keys", "t3", "y")
+                    elif line.startswith("J3 closed "):
+                        self.hc("kill", "t3")
+                        self.hc("rm", "t3")
+                    who = root if re.match(r"\S+( r\d)? (reported|decided)", line) else chief()
+                    done = self.tool(who, "log", real(line), cwd=project)
+                    self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.tool(chief(), "to-root", "J3", "r1").returncode, 1)  # `ready` is not sent up
+        self.by("t4", "send", name, "J4 handoff: no slower.")
+        self.until(lambda: any("J4 handoff" in message for message in self.inbox(chief())), "the handoff, at the next coordinator")
+        self.never(lambda: len(self.inbox(root)) > heard, "the root heard more than the example says")
+        self.assertEqual((heard, "Four messages" in text), (4, True))
 
 
 class FromBeforeTest(CoordinatorCase):

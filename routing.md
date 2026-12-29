@@ -2,9 +2,11 @@
 
 The root goes through this page when a message arrives from the person, before it answers and before it dispatches. It prevents four failures: starting work nobody asked for, answering from memory what the project has already written down, starting a second worker on paths a live one owns, and spending the most capable model on a job a simpler one does well.
 
+**With a coordinator** (7.17 of the guide), which is the usual way, the root goes through sections 1 and 2 and hands an action over. Sections 3 to 6 are then the coordinator's, and "the root" in them means it. Section 9 says who does what with each kind of message.
+
 Section numbers such as 7.5 mean the guide, `agent.md`, beside this file. This page uses only the run log, `hc` and `git`. There is no inbox.
 
-**Contents:** 1 discussion or action · 2 the record first · 3 an existing worker first · 4 the directory · 5 model and effort for this task · 6 downstream work, work that waits, vehicle concepts and screens · 7 adopting it in a project · 8 a worked scenario
+**Contents:** 1 discussion or action · 2 the record first · 3 an existing worker first · 4 the directory · 5 model and effort for this task · 6 downstream work, work that waits, vehicle concepts and screens · 7 adopting it in a project · 8 a worked scenario · 9 with a coordinator
 
 ## 1. Discussion or action
 
@@ -335,3 +337,19 @@ J2 dispatched · j2-engine-audio (t4d) · audio-engineer · /path/to/worktrees/j
 5. **Which launcher for J6?** The person said that morning that Fable is near its limit. `audio-engineer` usually starts on `fable-max`. That is a temporary constraint (step 2 of section 5), so the root picks `opus-max` for now, logs it with the date and "look again Friday", adds `--label launcher=opus-max` to the dispatch, and checks with `hc get` and `hc read` that the session shows the Opus version expected, at max effort, in auto mode. The profile is not edited.
 6. **J6 hands off and passes review.** The root writes its `result` line, closes it, and puts the shortlist under its next answer to the person as a numbered item, because they have to pick (`tell: decide`, 7.9). It also logs `J6 outcome · task: music shortlist with licence table · low, reversible · audio-engineer · opus-max · gates: every source page read and dated, root opened three · retries 0 · passed`. That is not `excessive`: nothing simpler was tried. If shortlists come round again, a trial on `opus-high` with the same brief would say.
 7. **J5 hands off a new Gorse loop set.** Its handoff lists one downstream line: the project's table says a changed engine sound needs the sound test page regenerated, status `not started`. No live worker owns `tools/sound-test/`, so the root dispatches J7 with only that path in scope, from J5's commit, and logs it, with `J7 subject · Gorse`: the same card as J5's. J5's terminal is closed after review. The person is told the Gorse is done when J7's commit and its page have been opened too: one `ready` on its card. J7's own result is `history`.
+
+## 9. With a coordinator
+
+The root and the project's coordinator share this page (7.17). What the person says comes to the root, and what a worker says comes to the coordinator.
+
+| The message | The root | The coordinator |
+|---|---|---|
+| **Discussion** | Answers from the record (section 2). Sends nothing | Hears nothing of it |
+| **Action** | Settles the scope with the person if it is open. Then sends their words with the scope and the limits: `coordinator start "…"` the first time, `hc send coord-1a2b3c "…"` after that | Logs it as `J3 authorised · "…"`, and goes through sections 3 to 6 |
+| **Status** | Reads the log itself and catches the person up (7.9). Asks only for what the log does not say | Answers what it was asked, and no more |
+| **Read** | Writes the `read` lines (7.9) | Nothing |
+| **An answer** | Writes it in the log in the person's words, then sends the number | Passes it on word for word, and releases what waited for it |
+| **"Stop"** | Sends it at once, before anything else | Interrupts the worker, and logs where the work stands |
+| **A question, a blocker or a result from below** | Gets only what the person or the root has to settle. Finishes the subject it is on with the person, and then brings it. A permission question does not wait | Settles what it can. Sends the rest up, once (7.17) |
+
+A scenario like the one in section 8 runs the same way. In step 2 the root sends "make the Gorse's idle 2 dB louder", in the person's words, to the coordinator. That finds J2 and reuses it, and steps 3 to 7 are its own. The root comes back in where the person does: they pick a track in step 6, and are told in step 7.

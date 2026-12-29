@@ -1,6 +1,6 @@
 # hivemind: a worker system for Herdr
 
-One controller (the **root**) talks with the person and coordinates. The work is done by **workers**: agents in named Herdr terminals, each started from a role template, each in a git worktree of its own. This file is the guide. `routing.md` beside it is the one page the root goes through at every message: discussion or action, the project's record, the workers already live, which role, which model and effort, and what a finished job leaves for others. The parts every project uses are in this folder. The parts for one kind of project are a **pack** under `packs/`. `packs/gamedev/` is the first, and section 9 shows a project that is not a game.
+One controller (the **root**) talks with the person and settles with them what is to be done. One **coordinator** for each project runs the work. The work itself is done by **workers**: agents in named Herdr terminals, each started from a role template, each in a git worktree of its own. This file is the guide. `routing.md` beside it is the one page the root goes through at every message: discussion or action, the project's record, the workers already live, which role, which model and effort, and what a finished job leaves for others. The parts every project uses are in this folder. The parts for one kind of project are a **pack** under `packs/`. `packs/gamedev/` is the first, and section 9 shows a project that is not a game.
 
 This folder is self-contained: copy it anywhere, install from it, and it works. Nothing in it holds a personal path. Paths are worked out from `$HOME` when you install.
 
@@ -14,7 +14,7 @@ This folder is self-contained: copy it anywhere, install from it, and it works. 
 | **Skill** | How to do one kind of step, the same for every role and every agent CLI. | `skills/<name>/SKILL.md`, here or in a pack | On demand: the role lists each skill with the moment to read it |
 | **Curated experience** | Short lessons from real jobs, each with a scope and evidence. | `lessons/`, here or in a pack | Before starting: the role lists the files in its scope |
 
-The eleven roles: four that every project uses, `release-manager`, `visual-reviewer` (blind: it is given a picture and one question, nothing else), `test-reviewer` (it did not write the change, and checks that its tests would catch it being wrong) and `ui-ux-designer` (it designs screens and keeps the project's design system; the person approves, an engineer builds), and seven from the `gamedev` pack: `vehicle-artist`, `environment-artist`, `gameplay-engineer`, `simulation-engineer`, `audio-engineer`, `game-designer`, `playtester` (it plays the game by script or recorded input, so that what the person tries already runs). `install` reads this folder and every pack and installs them side by side, so a role, skill or lessons file keeps one name across all of them. The directory in `routing.md` (section 4) says which subject goes to which, and the skills each reads.
+The twelve roles: `coordinator`, which does no work of its own but runs the workers for the root (section 7.17), four workers that every project uses, `release-manager`, `visual-reviewer` (blind: it is given a picture and one question, nothing else), `test-reviewer` (it did not write the change, and checks that its tests would catch it being wrong) and `ui-ux-designer` (it designs screens and keeps the project's design system; the person approves, an engineer builds), and seven from the `gamedev` pack: `vehicle-artist`, `environment-artist`, `gameplay-engineer`, `simulation-engineer`, `audio-engineer`, `game-designer`, `playtester` (it plays the game by script or recorded input, so that what the person tries already runs). `install` reads this folder and every pack and installs them side by side, so a role, skill or lessons file keeps one name across all of them. The directory in `routing.md` (section 4) says which subject goes to which, and the skills each reads.
 
 ## 2. What you need
 
@@ -92,22 +92,26 @@ Open your agent in a Herdr terminal in the project's main checkout and paste thi
 ```text
 You are the root for this project, in this Herdr terminal. Read <path to agent.md> and this project's AGENTS.md or CLAUDE.md now, and follow both. The project's rules win.
 
-You coordinate and discuss. You do not edit project files yourself. Every piece of work goes to a named worker terminal started from an hc template, in a git worktree of its own.
+You talk with me and settle with me what is to be done. You do not edit project files, and you do not run the workers: a coordinator does (section 7.17 of the guide). When I have said go, start it, or find the live one, with <path to bin/coordinator> start, and pass on what I authorised, in my words, with its scope and its limits. It gives every piece of work to a named worker terminal started from an hc template, in a git worktree of its own. The workers report to it and not to you.
 
-Route every message of mine with routing.md, beside that guide, before you act on it. If I am asking or thinking aloud, answer from the project's record and dispatch nothing. Before a new terminal, check the run log, hc and path ownership for a worker that already has the work. Choose each worker's launcher (model and effort) by that page. You cannot change your own model: if yours should change, tell me.
+Route every message of mine with routing.md, beside that guide, before you act on it. If I am asking or thinking aloud, answer from the project's record and start nothing. You cannot change your own model: if yours should change, tell me.
 
-I follow subjects, not jobs: one card for each subject, which changes as the work does (section 7.9). Tell me when I have something to decide or approve, when something is ready to try, when there is a significant problem, and when only I can unblock something. Then post it here in plain words with the proof or how to try it, and keep listing it until I say I have read it. Routine work goes in the run log and not in this conversation. You answer for every job all the same. The run log holds what you have not told me and what I have not read. After a restart, a compaction or a break, tell me first what finished and what still needs me.
+I follow subjects, not jobs: one card for each subject, which changes as the work does (section 7.9). Tell me when I have something to decide or approve, when something is ready to try, when there is a significant problem, and when only I can unblock something. Then post it here in plain words with the proof or how to try it, and keep listing it until I say I have read it. The coordinator sends you only what needs me or you. Look in the log yourself for the rest whenever we have finished a subject, and never break into what we are talking about. Routine work goes in the run log and not in this conversation. The run log holds what you have not told me and what I have not read. After a restart, a compaction or a break, tell me first what finished and what still needs me.
 
-Before you dispatch anything: run `hc templates` and `git worktree list`, find or start the run log, and tell me in a few lines the goal as you understand it, the integration branch, the jobs you propose (each with an ID, a role, its scope as paths, what done means, and what it waits for, if anything), and what needs my decision. Then wait for my go.
+Before anything starts: run `hc templates` and `git worktree list`, find the run log, and tell me in a few lines the goal as you understand it, the integration branch, the pieces of work you would pass on (each with its scope as paths, what done means, and what it waits for, if anything), and what needs my decision. Then wait for my go.
 
 Goal: <one concrete goal, and what must be left alone>
 ```
 
+`python3 install.py snippet` prints both paths.
+
 ## 7. How the root works
+
+**Whose part this is.** A project normally has a coordinator (7.17). Then the root talks with the person, settles what is to be done and passes on answers, and **"the root" in 7.2 to 7.16 is the coordinator**, except for the few things that the table in 7.17 keeps for the root. In a project without one, the root does both parts.
 
 ### 7.1 The root coordinates and discusses, and nothing else
 
-The root talks with the person, splits the goal into jobs, dispatches, answers workers, reviews what comes back and keeps the record. It does not write code, art, documents or builds, and it does not merge. Its only writes are the run log and the decision list. If a job is too small for a worker, it is still a worker's job: small jobs get short briefs.
+The root talks with the person, splits the goal into jobs, dispatches, answers workers, reviews what comes back and keeps the record. It does not write code, art, documents or builds, and it does not merge. Its only writes are the run log and the decision list. If a job is too small for a worker, it is still a worker's job: small jobs get short briefs. With a coordinator, all of this but the talking is the coordinator's (7.17).
 
 **Route first.** Every message from the person goes through `routing.md` before anything else happens: is it discussion or action, what does the project's record already say, does a live worker already own those paths, which role, which launcher, and what does the finished work leave for others. A question gets an answer from the record. It does not get a worker.
 
@@ -143,7 +147,7 @@ hc run --bg --name j3-nettle-lamps --label job=J3 --cwd /path/to/worktrees/j3-ne
 hc get j3-nettle-lamps
 ```
 
-Use double quotes, so that your shell puts your own address in place of `$HC_TERMINAL_ID`. The `run` output shows `first_message`: if `sent` is false the task did **not** arrive (7.10). Write the dispatch in the log: ID, name, address, role, worktree, branch, base commit, scope.
+Use double quotes, so that your shell puts your own address in place of `$HC_TERMINAL_ID`. The `run` output shows `first_message`: if `sent` is false the task did **not** arrive (7.10). Write the dispatch in the log: ID, name, address, role, worktree, branch, base commit, scope. A coordinator adds `--outlive-parent` and puts its own name in the brief, not its address, so that its workers carry on without it and report to whoever takes its place (7.17).
 
 To start one worker on another launcher of your profile (a simpler model for a simple job, a stand-in while a model is near its limit), add `--label launcher=<name>` to the same command, then check what started. `routing.md`, section 5, has the choosing, the check and the record. Nothing installed changes, and the label holds for that terminal only.
 
@@ -159,7 +163,7 @@ For a job that must survive the root (overnight, section 7.11), add `--outlive-p
 
 ### 7.6 Reports come straight to the root. No inbox
 
-Workers report with `hc send <root> "…"`, and the message arrives as the root's next input, tagged with the sender. There is no inbox file, no shared folder to poll and no relay through another worker. A long report is a file in the worker's worktree, and the message carries its path. A report is the worker's word: read the actual file, diff or picture before repeating any of it. "Done" in `hc ls` means the worker's turn ended. It says nothing about whether the work is right.
+Workers report with `hc send <root> "…"`, and the message arrives as the root's next input, tagged with the sender. There is no inbox file, no shared folder to poll and no relay through another worker. With a coordinator they go to it, because it dispatched the worker, and the root hears none of them (7.17). A long report is a file in the worker's worktree, and the message carries its path. A report is the worker's word: read the actual file, diff or picture before repeating any of it. "Done" in `hc ls` means the worker's turn ended. It says nothing about whether the work is right.
 
 ### 7.7 Several questions at once
 
@@ -331,6 +335,8 @@ Before an unattended stretch, agree with the person: the stop time, what may be 
 
 ### 7.12 Starting again after the root loses its context
 
+**With a coordinator, the workers are not the root's to pick up.** Do step 1, run `coordinator start` without a text, which finds the live one or starts the next (7.17), and go on with step 4.
+
 A root whose conversation was cut down or restarted knows nothing it did not write down. In order:
 
 1. Read the project's instructions, this guide and the run log.
@@ -347,6 +353,8 @@ Workers end when the root's program ends, unless they were started with `--outli
 |---|---|
 | `first_message` has `sent: false` | Follow "A worker that stops on a permission question" in 7.10: settle the question, check whether the task arrived, and send role and brief once if it did not. |
 | The terminal finished at once with a `hivemind launch:` message | The launcher refused: the wrapper is missing, or the folder is forbidden. Fix the wrapper or the profile, run `install` and `verify`, and dispatch again. Do not start the agent some other way. |
+| The terminal finished at once and the message names a coordinator, another worker or a job number | Somebody else starts workers here, or one already has that job or folder (7.17). Do what the message says, and never start it another way. |
+| hc tells the root that `coord-…` exited | Run `coordinator start` again, without a text (7.17). Its workers are still at work. |
 | A worker is `blocked` | Read its screen, ask the person at once, and check that it resumed (7.10). |
 | A worker is in `error` | Read why. Send a correction, or close it and dispatch a fresh one from its last commit. |
 | A worker is heading the wrong way | `hc interrupt <name>`, then send the correction. |
@@ -385,7 +393,7 @@ Close a finished worker as soon as its handoff is reviewed: at every check on th
 1. **The work is safe.** The handoff's commit is on its branch. `git -C <worktree> status --short` is empty, or every leftover file is committed, kept somewhere, or written in the log as left on purpose.
 2. **Nothing is still running** that the worker started.
 3. **The handoff, the decision, the downstream check and the `result` line are in the log** (7.9). Each downstream consumer has its follow-up job or its deferral there. The person need not have been told yet: the line stays pending without the terminal.
-4. **It is the right terminal.** `hc get <name>`: it is yours (`parent` is your address), it is not `working`, and it is the job you mean.
+4. **It is the right terminal.** `hc get <name>`: it is yours (`parent` is your address, or that of the coordinator before you, and `coordinator status` lists it: 7.17), it is not `working`, and it is the job you mean.
 5. **Close it and check:**
 
     ```sh
@@ -398,9 +406,72 @@ Close a finished worker as soon as its handoff is reviewed: at every check on th
 
 Close only terminals you started. `hc ls` also shows the person's other work.
 
+### 7.17 The coordinator: one for each project
+
+The person wants to talk with the root, and to go through results with it, without a word from the workers in between. So somebody else runs the work. **One coordinator for each project** is a terminal started from the role `coordinator`. It runs the workers, and everything from them lands there. The root talks with the person, settles what is to be done, and starts no worker itself. `examples/coordinator.md` beside this guide is an evening with one, from the go to the last line in the log.
+
+`coordinator` in the commands here stands for `~/.local/share/hivemind/bin/coordinator`.
+
+**Start it when the person has said go,** with what they authorised, in their words, and its limits:
+
+```sh
+coordinator start "The person, 29 Dec 17:00: \"Fix the rear lamps, and see whether the forest stage got slower.\" Scope: art/nettle/, docs/pictures/nettle/. Not: any other car, no merge."
+```
+
+The same command finds the one that is live, so it is safe to repeat. It prints the coordinator's name: `coord-` and six characters that belong to the project and stay the same. Everything after that goes to this name, also the next go: `hc send coord-1a2b3c "…"`. For another model than its usual one, add `--launcher <name>` as you would label a worker (`routing.md`, section 5).
+
+| | The root | The coordinator |
+|---|---|---|
+| The person | Talks with them, goes through results with them, asks what they decide | Never |
+| What is to be done | Passes on each go, in the person's words, with its scope and limits | That, and no more. Anything outside it is a question |
+| Jobs and workers (7.2 to 7.6, 7.11, 7.13, 7.16) | Starts, steers and closes none | All of it: numbers, roles, launchers, worktrees, answers, waiting, closing |
+| Permission questions (7.10) | Asks the person at once | Sends them up at once, touches nothing, and checks afterwards that the worker carried on |
+| Reviews, lessons, downstream, holds (7.14, section 10, `routing.md` section 6) | Opens the proof of whatever it shows the person | All of it |
+| The log (7.9) | The `reported`, `read`, `decision` and `decided` lines: what the person was shown, and what they said | Every other line |
+| The decision list (7.8), and a dashboard file if there is one | The person's answers | The rest |
+
+**What reaches the root** is this, and nothing else:
+
+1. **a decision that only the person can make:** a `D5 asked` line, or a result with `tell: decide`;
+2. **a blocker that needs** the person's or the root's authority or input: a `J3 blocked` line, or a result with `tell: blocked`;
+3. **a summary that the root asked for.**
+
+The coordinator sends the line that is in the log, and sends it once. hc adds a note of its own when the coordinator itself is blocked or has ended, because the root is its parent. Starts, progress, handoffs, reviews, closed workers and every other result stay in the log and on their card.
+
+**So the root looks in the log itself:** when a subject is finished with the person, when they ask how things are, and when it catches them up (7.9). It posts what is new there, and then writes the `reported` lines. What the log does not say, it asks: `hc send coord-1a2b3c "How far are the lamps?"`. Lessons that hold beyond the project wait for it there too, as `lesson shared · … · deferred: for the root` (section 10).
+
+**An answer goes through the log.** The root writes the person's words there first, and then tells the coordinator which number is answered:
+
+```sh
+coordinator log "D5 decided · \"keep it as the sheet\" (the person, 29 Dec 17:52)"
+hc send coord-1a2b3c "D5 is answered. The words are in the log."
+```
+
+The coordinator passes the words on and releases what waited for them. Such a line is also the approval that a push or any other outward action needs (7.10): the coordinator quotes it in the worker's task, and lets nothing outward happen without one.
+
+**What the launcher refuses.** While a coordinator is live, nobody else starts a worker in its project, the root included. Nor does the launcher start a second worker for the same job and role or in the same folder, a worker without a job number, anything that a worker started, or a second coordinator. **A blind reviewer** starts only in a folder outside every project that holds nothing but pictures, with no label but `job` and `launcher`. A refused terminal ends at once and says why.
+
+**When the coordinator is blocked,** the question is on its own screen, and the root asks the person at once (7.10). Until it is answered, hc refuses what the workers send there and does not keep it. The coordinator looks at every worker afterwards.
+
+**When the coordinator is lost,** hc tells the root: `<hc>t2 coord-1a2b3c exited (exit 1). Read: hc read t2</hc>`. Run `coordinator start` again, without a text. The workers have carried on, and the next coordinator has the same name, so their reports reach it. It reads the log, looks what is live and goes on from there. hc tells nobody about a worker whose parent is gone. A small program, `coord-1a2b3c-watch`, therefore starts with it and passes on what hc would have said.
+
+**When the root is another one,** after a restart or in another terminal, it runs `coordinator start` too. That finds the live coordinator and makes this terminal its root. If the root before it is still live, the command says so and changes nothing. `--take-over` says that you do take its place.
+
+**A project that is running already.** Workers that the root started report to the root until they end: hc sets a terminal's parent once, and hc cannot move them. `coordinator status` lists every live worker and who hears from it. Let those finish, and give all new work to the coordinator.
+
+**Two projects have two coordinators,** each with its own project's log. Tell each of them where the other log is, because job numbers have to be free in both (7.9).
+
+**Close it** when `coordinator status` shows no live worker, the log no open job, and nothing more is coming: `hc kill coord-1a2b3c`. One that waits costs nothing.
+
+**Without a coordinator,** everything in 7.2 to 7.16 is the root's, as it stands there. A project works that way until its root starts one.
+
+**Limits.** Some of this is checked by the launcher and the helper: who starts workers, one worker for each job, blind folders, who writes down the person's words, a hold on an open decision, one message for each question. The rest is a rule and not prevented: a worker could still `hc send` to the root, and any program could write in the log file. Workers on another machine (`hc run --on …`) are not covered, because hc there knows nothing of a coordinator here.
+
 ## 8. A worked example
 
 The person says: "The Nettle's rear lamps look wrong in the rain. Fix them, and make sure the forest stage is no slower."
+
+With a coordinator (7.17), it does what "the root" does in steps 2 to 11, and only step 1, D1 and P1 are the root's, with the person. `examples/coordinator.md` shows a run that way.
 
 1. **Plan.** The root reads the project's rules and starts the log. It proposes J1 `vehicle-artist` (scope: `art/nettle/`, `docs/pictures/nettle/`) and J2 `simulation-engineer` (scope: nothing edited; measure the forest stage in rain before and after J1). The person says go.
 2. **Dispatch.** Two worktrees from the same base commit, two `hc run` commands as in 7.5, two lines in the log. `hc get` shows both tasks arrived.
@@ -416,7 +487,7 @@ The person says: "The Nettle's rear lamps look wrong in the rain. Fix them, and 
 
 ## 9. A project that is not a game
 
-The pattern is the same for any project: a root that only coordinates, named terminals, a worktree each, reports straight to the root, reviewed evidence, explicit release lines. Only the roles change.
+The pattern is the same for any project: a root that talks, a coordinator that runs the workers, named terminals, a worktree each, direct reports, reviewed evidence, explicit release lines. Only the roles change.
 
 Example: a documentation site that needs a new landing page and a faster build.
 
@@ -437,7 +508,7 @@ Example: a documentation site that needs a new landing page and a faster build.
     hc run --bg --name j1-landing --label job=J1 --cwd /path/to/worktrees/j1-landing web-engineer "J1. Goal: a new landing page from the approved mock-up. Scope: src/pages/index and its styles. Done when: screenshots at phone and desktop width match the mock-up. Send back: the screenshots and a handoff. The root is $HC_TERMINAL_ID: report with hc send $HC_TERMINAL_ID when done or stuck."
     ```
 
-What carries over unchanged: `handoff`, `rendered-review` (screenshots of the page), `reference-match` (the mock-up is the reference), `blind-review` with `visual-reviewer`, `test-review` with `test-reviewer`, `ui-ux-designer` and its four design skills (the site's own design system is the authority), `measure-first` (build time, page weight), `release-check` and `release-manager` (deploying is an outward action). What does not: `vehicle-artist`, `environment-artist`, `audio-engineer`, `identification-check`, `mesh-checks` and the art and audio lessons. Unused roles do no harm, or delete their files and their directory lines before installing.
+What carries over unchanged: `handoff`, `rendered-review` (screenshots of the page), `reference-match` (the mock-up is the reference), `blind-review` with `visual-reviewer`, `test-review` with `test-reviewer`, `ui-ux-designer` and its four design skills (the site's own design system is the authority), `measure-first` (build time, page weight), `release-check` and `release-manager` (deploying is an outward action), and the `coordinator`. What does not: `vehicle-artist`, `environment-artist`, `audio-engineer`, `identification-check`, `mesh-checks` and the art and audio lessons. Unused roles do no harm, or delete their files and their directory lines before installing.
 
 ## 10. Lessons: the feedback loop
 
@@ -470,15 +541,24 @@ Edit the source folder, never the installed copies, then run `install` again. If
 - **A lesson:** section 10.
 - **A pack:** a folder under `packs/` with any of `roles/`, `skills/` and `lessons/`. Put there what only one kind of project uses, and leave here what every project uses. Every pack is installed. A name already used here or in another pack stops the install.
 - **This guide:** after a real miss, add one short rule where it would have prevented the problem. Keep project-specific decisions in the project.
-- **Tests:** `python3 tests/test_hivemind.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
+- **Tests:** `python3 tests/test_hivemind.py` and `python3 tests/test_coordinator.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
 
 ## 12. What install touches, and limits
 
-`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/hivemind/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the example context index, the skills, the lessons, the launcher script, one small file for each launcher, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
+`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/hivemind/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the examples, the skills, the lessons, the launcher script, the coordinator's helper, one small file for each launcher and each role, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
 
 `python3 install.py uninstall` removes exactly the files in the manifest that are unchanged since install, leaves anything you edited where it is and tells you, and removes only folders that are then empty. Add `--dry-run` to see the list first.
 
 This system was called gamedev-agent before it held more than games. An install made under that name is in `~/.local/share/gamedev-agent/`, and `install` stops and says so when it finds one. Remove it with `python3 install.py uninstall --legacy`, then install again. Do it when no worker is running, because the role templates are replaced.
+
+**Coming from an install without the coordinator** (7.17):
+
+1. Add `coordinator = <launcher>` under `[roles]` in your own profile. It reads a lot, decides a lot and writes little, so give it a capable model. Without that line `install` stops and changes nothing.
+2. Run `install`, then `verify`. Nothing that is running is touched: workers have their role already, and go on reporting to whoever started them.
+3. Print the `snippet` again and put it in place of the old lines in each project's instruction file. The old ones tell the root to dispatch workers itself.
+4. The next time the person says go, the project's root runs `coordinator start`. Until then the project works as before.
+
+To go back, close the coordinator with `hc kill`, and the root dispatches as before. To go back to the older version as well, run `install` from its checkout: it removes the files it no longer has.
 
 Limits to know:
 
@@ -486,4 +566,4 @@ Limits to know:
 - On another machine (`hc run --on …`), install there too: that machine resolves the template and runs the wrapper.
 - Windows is not covered: the launcher needs `sh` and `zsh`.
 - The launcher checks that the wrapper is a function. It cannot check which account that function uses. That is yours to get right, once, in your zsh startup file.
-- A launcher label is read by asking hc about the terminal being started, so `hc` and `python3` must be on the PATH that hc gives its terminals. If they are not, the launcher says so and starts nothing.
+- The launcher asks hc about the terminal being started (its label, and who may start it), so `hc` and `python3` must be on the PATH that hc gives its terminals. If they are not, or if hc does not answer, the launcher says so and starts nothing. `verify` asks hc the same question.

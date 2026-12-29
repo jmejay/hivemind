@@ -12,13 +12,15 @@ description: Use when you are a project's coordinator, at the start, after every
 2. `coordinator status` says which workers are live, and who hears from each one.
 3. Compare the two. For each job that is open in the log: is its worker live, is its handoff there, is its commit on its branch (7.12)? hc is right about what runs, git about what is committed. Correct the log by adding a line, never by changing one.
 4. Carry on from the first unfinished step of what the log says was authorised. Before you dispatch a job that the log already knows, look for its worker, its worktree and its commits.
-5. **Workers of the coordinator before you are still yours,** though hc tells nobody about them any more. They report to your name, which has not changed. A watch, started with you, passes on what hc would have told you. `status` lists them.
+5. **Workers of the coordinator before you are still yours,** though hc tells nobody about them any more. They report to your name, which has not changed. A watch, started with you, passes on what hc would have told you. `status` lists them. Close them as your own (7.16), although their `parent` is the old address.
 6. **Workers the root started before there was a coordinator stay the root's.** hc cannot move them. Leave their folders and paths alone, do not answer them, and plan around them. When the root hands you such a job after its handoff, it is a new dispatch from that commit.
 
 ## When the root writes
 
-- **Work that was authorised.** First the log: `J3 authorised · "fix the Nettle's rear lamps" (the person, 29 Dec 17:00) · scope: art/nettle/ · not: any other car, no merge`. You give the numbers, on from the last one in any log. Then dispatch. Two subjects are two jobs. If the words leave the scope open, take the narrow reading for what can start now, and send up the question.
+- **Work that was authorised.** First the log: `J3 authorised · "fix the Nettle's rear lamps" (the person, 29 Dec 17:00) · scope: art/nettle/ · not: any other car, no merge`. You give the numbers, on from the last one in any log, and free in the other project's log too if the root has two. Then dispatch. Two subjects are two jobs. If the words leave the scope open, take the narrow reading for what can start now, and send up the question.
 - **An answer.** The root has written the person's words in the log. Read them there, pass them on to the worker word for word, and release what waited for them if nothing else is open.
+- **"Stop."** Before anything else, `hc interrupt` each worker it means. Then log where each one stands.
+- **"The root is now …"** From then on that one is your root, and your `root` label says so already. If the project has a dashboard file, write the new address there as its `controller`.
 - **A question about the work.** Answer that question and no more: `coordinator to-root --asked "how far are the lamps?" "J3 has handed in, and its blind review is running."`
 
 ## Dispatch
@@ -55,12 +57,13 @@ A blind reviewer's command has the picture and the question and nothing else (th
 In this order, each with its line in the log:
 
 1. **Review** (7.14): the commit, the scope of the diff, the one claim that matters most, every picture opened, the QA files untouched. A blind or test review where 7.14 asks for one. What falls short goes back to the same worker, with the evidence.
-2. **Lessons,** each one classed (section 10). A shared one is a job in another project: log it and leave it for the root to pass on.
+2. **Lessons,** each one classed (section 10). A shared one is a job in another project, so unless that was authorised too, leave it for the root: `lesson shared · vehicle-art "Match the lens before the lamps" · J3 · docs/pictures/nettle/lens.png · deferred: for the root`.
 3. **Downstream** (`routing.md`, section 6): compare the changed paths with the project's table yourself. Route, dispatch or defer each consumer.
-4. **The outcome** (`routing.md`, section 5) and **the `result` line** (7.9), with its `subject` and the right word for `tell`. This is what puts it on the person's card.
-5. **Release what waited for it,** if every condition in its `waits for` line is now met: a line in the log, and `hc send` to the worker with the version and commit.
-6. **Close it** (7.16).
-7. **Send it up only if it is `decide` or `blocked`.** `ready`, `issue` and `history` are on the card, and the root finds them in the log.
+4. **The dashboard file,** if the project has one: the job's entry, with its `subject`, its `kind` and what to `open` first. It goes in before the result line, because the panel shows a result as soon as that is in the log. Then run the two checks that `integrations/herdr-catchup/README.md` gives, in the source checkout that `manifest.json` names (section 10). Never fill in `decided`: that is the person's answer.
+5. **The outcome** (`routing.md`, section 5) and **the `result` line** (7.9), with its `subject` and the right word for `tell`. This is what puts it on the person's card.
+6. **Release what waited for it,** if every condition in its `waits for` line is now met: a line in the log, and `hc send` to the worker with the version and commit. The helper refuses a `released` line while the person has not answered the decision it waits for. Then the worker stays held.
+7. **Close it** (7.16).
+8. **Send it up only if it is `decide` or `blocked`.** `ready`, `issue` and `history` are on the card, and the root finds them in the log.
 
 ## What goes up
 
@@ -78,4 +81,4 @@ coordinator to-root J7 D5
 
 - While workers are out, wait with `hc wait --children any --timeout 590`, one wait in each tool call. It ends at news from a worker or at a message to you. Every 20 minutes at the latest, look at everyone with `coordinator status`, and read whoever is blocked, in error or quiet for too long (7.11).
 - **"Done" without a report** means that you ask for one. If you were blocked yourself in the meantime, its report was refused: read its handoff file.
-- **When nobody is out,** end your turn. A message wakes you.
+- **When nobody is out,** end your turn. A message wakes you. `hc wait` comes back at once then, because it waits only for workers that you started yourself: do not repeat it.
