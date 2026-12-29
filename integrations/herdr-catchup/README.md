@@ -146,7 +146,8 @@ file there and not in this repository: it holds the places on your computer.
 - **What is new comes back.** It puts its card on top of that part of the list, unread. While you are at the list nothing on it
   moves: the header says "2 new, press ↻", and they are there when you leave. ✓ counts only for what you were shown.
 - **Press a result** for all of it, and again to close it. **History** on a card has its older results and your answers.
-- **Several projects** in one file have a tab each. The first one is shown at every start.
+- **Several projects** in one file have a tab each. The first one is shown at every start. One of them can have a log of its own, such
+  as the tools you work with: [its results join those that were in this log](SUBJECTS.md#a-view-with-a-log-of-its-own).
 
 [SUBJECTS.md](SUBJECTS.md) says which line in the log or the file puts a result where.
 
@@ -250,7 +251,7 @@ search.
 - **It draws only so much.** Herdr stops a drawing that takes about 50 ms, and buttons cost the most. A dashboard therefore stops at
   about 80 buttons and at 40 more in the history, and says how much is left. The search finds what is not drawn.
 
-It keeps up by watching the log's folder. Where Herdr can't watch it, the panel looks every 30 seconds.
+It keeps up by watching the folder of each log. Where Herdr can't watch one, the panel looks every 30 seconds.
 
 **For the root:** a read line with `via Herdr panel` in it is the person's own press. Treat it like "read J15 r1".
 Never write one or press the button yourself: use the made-up project to try it. Add to the log with `>>`. If

@@ -48,7 +48,7 @@ Beside what `README.md` describes:
 
 ```json
 {
-  "views": [{ "name": "Nettle Rally" }, { "name": "Hivemind" }],
+  "views": [{ "name": "Nettle Rally" }, { "name": "Hivemind", "file": "hivemind.json" }],
   "subjects": {
     "Nettle": { "about": "Small rally car", "also": ["Old Nettle"], "open": [{ "label": "Gallery", "path": "gallery/nettle/index.html" }] },
     "Catch Up panel": { "view": "Hivemind" }
@@ -62,10 +62,28 @@ Beside what `README.md` describes:
 
 | | |
 |---|---|
-| `views` | The projects the panel can show, one at a time. The first opens, and gets every subject without a `view` and every job nobody has sorted |
+| `views` | The projects the panel can show, one at a time. The first opens, and gets every subject without a `view` and every job nobody has sorted. `file`: for a project with a log of its own, see below |
 | `subjects` | The cards, by name. `about`: a few words beside the name. `also`: its other names, in the log or in a job here, so a card can be renamed without touching either. `view`: the project it belongs to. `open`: links for the whole subject |
 | `subject` in a job | The card it is on. It has to be one of `subjects`, or one of their other names |
 | `tell` in a job | **By revision**, one of the five words, then ` · ` and the words for the card if the log's are hard to read. It never counts for a later revision, so what is new always shows |
 
 **The log wins:** a `subject` or `tell` in the log counts, whatever this file says. A job in neither is a card by itself in the
 first view, and stays unread until it is read. Nothing is hidden because nobody sorted it.
+
+## A view with a log of its own
+
+Work on the tools around a project has a run log of its own, in the folder of that project (guide, section 7.9). To see it beside
+the rest, give its view the dashboard file of that project: `{ "name": "Hivemind", "file": "hivemind.json" }`. That is a file like any
+other, with its own `project`, `places` and `jobs`. Its path counts from the folder of the file that names it.
+
+The view then shows both logs: the cards this log already has there, and everything in the other one. Nothing is moved or copied, so
+older jobs stay in the log they were written in.
+
+- **A subject in both is one card,** if this file puts that subject in this view. Its links are those of both files. What is newer goes
+  by the day of the log. Within one day it goes by how far down its own log a line is, so there the order between the two means nothing.
+- **The same job number in both is two jobs.** Each has the links of its own file, and ✓ writes the `read` line in the log the result
+  is from. If one of the logs can't take a line, only its own results wait, and the view says why.
+- **No log yet?** The view is as it was, and the first line of the new log shows up by itself. Anything that is wrong with the file or
+  the log is said in that view, and the cards of this log stay.
+- **Discuss** writes `J3 r1 in the log of hivemind`, and goes to the `controller` in that file, or to this file's if it names none.
+- `views` in the other file counts only where that file is shown by itself.

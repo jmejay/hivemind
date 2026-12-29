@@ -6,6 +6,9 @@
 // log for each unread result its card shows, by way of catchup.py. Nothing else here writes to a log: opening, discussing or
 // launching something never marks it read, and a question stays until it is answered. dashboard.py is what opens things. It is
 // told a job or a subject and which button was pressed, so no text from a log ever says what is opened.
+//
+// A view may be a project with a log and a file of its own. Its cards stand in that view with those this log has there, and
+// every row knows which log it is from: that is where it is marked, and whose file says what can be opened.
 
 import { div } from "gpui-kit";
 import { v_flex, h_flex, Button, Input, InputState } from "gpui-base";
@@ -25,7 +28,9 @@ const WORDS = { decide: "Decide", blocked: "Blocked", issue: "Problem", ready: "
 const STATES = { pending: "not posted yet", read: "✓ read, still open", settled: "now in its history" };
 const SAYABLE = /^[\p{L}\p{N} .,'+-]{1,60}$/u;  // names that can do no harm in somebody's prompt
 
-const idOf = (item) => (item.kind === "answer" ? `answer-${item.at}` : `${item.job}-${item.rev}`);
+/** Names a result or an answer in the ids. The same job number in another log is another job. */
+const idOf = (item) => `${item.from ? `${item.from}-` : ""}${item.kind === "answer" ? `answer-${item.at}` : `${item.job}-${item.rev}`}`;
+const usable = ({ declared, project }) => !!declared?.ok && declared.project === project.root;
 const results = (items) => items.filter((item) => item.kind === "result").length;
 const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
 const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
@@ -64,13 +69,13 @@ export class Dashboard {
   take(said, held, fresh, cx) {
     if (fresh) this.notes.clear();
     if (held && this.now && said) {
-      const open = new Map(said.cards.flatMap((card) => card.items.map((item) => [keyOf(item), item]))), here = new Map();
+      const open = new Map(said.cards.flatMap((card) => card.items.map((item) => [idOf(item), item]))), here = new Map();
       for (const item of this.now.cards.flatMap((card) => card.items)) {
-        const is = open.get(keyOf(item));
+        const is = open.get(idOf(item));
         Object.assign(item, { state: is?.state ?? "settled", hold: is?.hold ?? null });
-        here.set(keyOf(item), item.seal);
+        here.set(idOf(item), item.seal);
       }
-      this.now.declared = said.declared;
+      Object.assign(this.now, { declared: said.declared, hold: said.hold, others: said.others });
       this.next = JSON.stringify(said) === JSON.stringify(this.now) ? null : said;
       this.news = [...open].filter(([key, item]) => here.get(key) !== item.seal).length;
     } else Object.assign(this, { now: said, next: null, news: 0 });
@@ -88,22 +93,34 @@ export class Dashboard {
 
   // --- what is known about a result
 
-  get usable() { return this.now.declared.ok && this.now.declared.project === this.now.project.root; }
+  /** The log a row is from: { project, hold, file, declared }. */
+  source({ from }) { return from ? this.now.others[from - 1] : this.now; }
 
-  /** What the file declares for this revision, or else for the job. */
+  /** What the file of its log declares for this revision, or else for the job. */
   declared(item) {
-    const jobs = this.usable ? this.now.declared.jobs : {};
+    const log = this.source(item), jobs = usable(log) ? log.declared.jobs : {};
     return jobs[keyOf(item)] ?? jobs[item.job] ?? NOTHING;
   }
 
-  subject(card) { return (this.usable && this.now.declared.subjects[card.name]) || { also: [], open: [], gone: [] }; }
+  /** What is declared for the subject of a card. Where two logs have it, that is what both files say. */
+  subject(card) {
+    const all = [this.now, ...this.now.others.filter((log) => log.view === card.view)].filter(usable)
+      .map((log) => [log, log.declared.subjects[card.name]]).filter(([log, is]) => is && (log !== this.now || is.view === card.view));
+    return { also: all.flatMap(([, is]) => is.also), gone: all.flatMap(([, is]) => is.gone), open: all.flatMap(([log, is]) => is.open.map((link) => ({ ...link, file: log.file }))) };
+  }
 
-  /** What is the matter with the file, if anything. */
-  trouble() {
-    const { declared } = this.now;
+  /** What is the matter with the file of a log, if anything. */
+  trouble({ file, project, declared }) {
     if (!declared.ok) return `Nothing can be opened from here. ${declared.why}`;
-    if (!this.usable) return `Nothing can be opened from here: the dashboard file is for ${declared.project}.`;
-    return declared.problems.length ? `${baseName(this.file)}: ${declared.problems.join(" ")}` : null;
+    if (declared.project !== project.root) return `Nothing can be opened from here: the dashboard file is for ${declared.project}.`;
+    return declared.problems.length ? `${baseName(file)}: ${declared.problems.join(" ")}` : null;
+  }
+
+  /** What has to be said above a view: about this file in all of them, and about a view's own log and file in that one. */
+  troubles(view) {
+    const own = this.now.others.filter((log) => log.view === view).flatMap((log) => (log.why ? [`Only what is in the log of ${this.now.project.name} is shown here. ${log.why}`]
+      : [log.hold && `Nothing in the log of ${log.project.name} can be marked read just now. ${log.hold}`, log.declared && this.trouble(log)]));
+    return [this.trouble(this.now), ...own].filter(Boolean);
   }
 
   // --- what is on the list
@@ -133,9 +150,9 @@ export class Dashboard {
     if (now) {
       if (this.tab >= now.views.length) this.tab = 0;
       now.views.forEach((_, i) => wanted.add(`tab-${i}`));
-      const view = now.views[this.tab], cards = now.cards.filter((card) => card.view === view), trouble = this.trouble();
+      const view = now.views[this.tab], cards = now.cards.filter((card) => card.view === view);
       const open = cards.filter((card) => card.place !== "past"), over = cards.filter((card) => card.place === "past");
-      if (trouble) add((t) => this.view.notice(t, trouble));
+      for (const trouble of this.troubles(view)) add((t) => this.view.notice(t, trouble));
       if (!open.length) add((t) => div().flex_none().px(12).py(10).text_size(12).text_color(t.muted).child("Nothing here waits for you."));
       let left = 0, hint = TICK;
       for (const [place, label, own] of PARTS) {
@@ -251,7 +268,8 @@ export class Dashboard {
 
   // --- the tick
 
-  /** Marks these results of a card read, all of them or none: what it showed when it was pressed, and nothing that came since. */
+  /** Marks these results of a card read, each in the log it is from, and of one log all of them or none: what the card showed when
+   *  it was pressed, and nothing that came since. */
   mark(card, items, cx) {
     const { view } = this, unread = items.filter((item) => item.state === "unread");
     if (this.saving.has(card.id) || !unread.length) return;
@@ -262,15 +280,19 @@ export class Dashboard {
       view.handle.focus();  // not on to the next card: Enter twice marks one
     }
     cx.notify();
-    const seals = unread.flatMap(({ job, rev, seal }) => ["--job", job, "--rev", rev, "--seal", seal]);
+    const from = new Map(unread.map((item) => [item, this.source(item).project.root]));
     cx.spawn(async (cx) => {
-      const said = await helper("catchup.py", ["mark", "--project", view.board.project.root, ...seals]);
+      const refused = [];
+      for (const root of new Set(from.values())) {
+        const items = unread.filter((item) => from.get(item) === root);
+        const said = await helper("catchup.py", ["mark", "--project", root, ...items.flatMap(({ job, rev, seal }) => ["--job", job, "--rev", rev, "--seal", seal])]);
+        if (said.ok) for (const item of items) item.state = item.asks ? "read" : "settled";
+        else refused.push(said.why);
+      }
       this.saving.delete(card.id);
-      if (said.ok) {
-        for (const item of unread) item.state = item.asks ? "read" : "settled";
-        const stay = card.items.filter((item) => item.state === "read").map(keyOf);
-        if (stay.length) this.notes.set(card.id, { text: `Marked as read. ${listed(stay)} ${stay.length > 1 ? "stay here until you answer them" : "stays here until you answer it"}.`, bad: false, brief: true });
-      } else this.notes.set(card.id, { text: said.why, bad: true });
+      const stay = card.items.filter((item) => item.state === "read").map(keyOf);
+      if (refused.length) this.notes.set(card.id, { text: refused.join(" "), bad: true });
+      else if (stay.length) this.notes.set(card.id, { text: `Marked as read. ${listed(stay)} ${stay.length > 1 ? "stay here until you answer them" : "stays here until you answer it"}.`, bad: false, brief: true });
       cx.notify();
       view.load(cx);  // the log has the last word, also when there was no answer
     });
@@ -284,8 +306,8 @@ export class Dashboard {
   buttons(it) {
     const { id, card, item, from, open } = it;
     if (item.kind === "answer" || (!open && from !== "open")) return [];
-    const { open: links, launch, reveal } = this.declared(item);
-    const asks = (verb, one) => () => helper("dashboard.py", [verb, "--file", this.file, "--job", item.job, "--rev", item.rev, ...(one ? ["--id", one.id] : [])]);
+    const { open: links, launch, reveal } = this.declared(item), { file } = this.source(item);
+    const asks = (verb, one) => () => helper("dashboard.py", [verb, "--file", file, "--job", item.job, "--rev", item.rev, ...(one ? ["--id", one.id] : [])]);
     return [
       ...links.slice(0, open ? links.length : 1).map((link, i) => ({ id: `open-${id}-${i}`, label: plain(link.label, 60), look: i ? "other" : "main", press: asks("open", link) })),
       ...launch.map((one, i) => ({ id: `launch-${id}-${i}`, label: `Launch: ${plain(one.label, 60)}`, look: "launch",
@@ -298,14 +320,16 @@ export class Dashboard {
   /** The buttons of a whole card: the pages of its subject, and Discuss for what is open on it or else for the newest there is. */
   about(card, items) {
     return [...this.subject(card).open.map((link, i) => ({ id: `open-${card.id}-${i}`, label: plain(link.label, 60), look: "other",
-      press: () => helper("dashboard.py", ["open", "--file", this.file, "--subject", card.name, "--id", link.id]) })),
+      press: () => helper("dashboard.py", ["open", "--file", link.file, "--subject", card.name, "--id", link.id]) })),
     this.talk(card.id, card, items.length ? items : card.past.slice(0, 1))].map((button) => ({ ...button, at: card.id, name: plain(card.name, 60) }));
   }
 
   talk(id, card, items) {
-    const keys = items.slice(0, 5).map((item) => (item.rev ? keyOf(item) : item.job)).join(", ") + (items.length > 5 ? ` and ${items.length - 5} more` : "");
+    const which = ({ from, project }) => (from ? ` in the log of ${SAYABLE.test(project) ? project : "another project"}` : "");
+    const keys = items.slice(0, 5).map((item) => `${item.rev ? keyOf(item) : item.job}${which({ from: item.from, project: this.source(item).project.name })}`).join(", ")
+      + (items.length > 5 ? ` and ${items.length - 5} more` : "");
     const words = card.alone || !SAYABLE.test(card.name) ? `About ${keys}: ` : `About ${card.name} (${keys}): `;
-    return { id: `discuss-${id}`, label: "Discuss", look: "quiet", tooltip: "Puts the reference in the controller's prompt. You send it", press: (cx) => this.discuss(words, cx) };
+    return { id: `discuss-${id}`, label: "Discuss", look: "quiet", tooltip: "Puts the reference in the controller's prompt. You send it", press: (cx) => this.discuss(words, this.source(items[0]), cx) };
   }
 
   press(button, cx) {
@@ -330,27 +354,26 @@ export class Dashboard {
     });
   }
 
-  /** The declared controller, if there is still an agent in it, on this computer and at work on this project. */
-  controller() {
-    const { controller: to, project } = this.now.declared;
+  /** The controller this file declares, if there is still an agent in it, on this computer and at work on that project. */
+  controller({ controller: to, project }) {
     const there = terminals().some((t) => t.address === to && t.state === "live" && (t.cwd === project || t.cwd?.startsWith(`${project}/`)));
     return there && !to.includes("/") ? agents().find((agent) => agent.address === to) : undefined;
   }
 
-  /** Leaves a reference in the controller's prompt, for the person to go on from and send. Unless it is certain that it lands
-   *  there and can do no harm, it is only copied. */
-  async discuss(words, cx) {
-    const to = this.usable ? this.now.declared.controller : null;
+  /** Leaves a reference in the prompt of the controller of that log, or else of this dashboard's, for the person to go on from and
+   *  send. Unless it is certain that it lands there and can do no harm, it is only copied. */
+  async discuss(words, log, cx) {
+    const at = [log, this.now].filter(usable).map((one) => one.declared).find((one) => one.controller), to = at?.controller, there = () => this.controller(at);
     const copied = (why) => ({ ok: true, note: `Copied “${words.trim()}”. ${why}` });
     cx.write_to_clipboard(words);
     if (!to) return copied("No terminal is declared to discuss it in, so paste it where you want it.");
-    if (!this.controller()) return copied(`${to} is not an agent at work on this project any more, so paste it where you want it.`);
+    if (!there()) return copied(`${to} is not an agent at work on this project any more, so paste it where you want it.`);
     run("pane.focus", { terminal: to });
     for (let look = 0; look < LOOKS; look++) {
-      if (this.controller()?.status === "blocked") return copied(`${to} is waiting for an answer of its own, so nothing was put in its prompt.`);
+      if (there()?.status === "blocked") return copied(`${to} is waiting for an answer of its own, so nothing was put in its prompt.`);
       await cx.sleep(LOOK);
       const now = focused();
-      if (now?.terminal !== to || now.shown || !this.controller()) continue;
+      if (now?.terminal !== to || now.shown || !there()) continue;
       if (cx.read_from_clipboard() !== words) return { ok: true, note: `Something else was copied meanwhile, so nothing was put in ${to}'s prompt.` };
       run("terminal.paste");  // one line, and pasting never presses Enter
       return { ok: true, note: `“${words.trim()}” is in ${to}'s prompt. It is not sent.` };
@@ -424,7 +447,7 @@ export class Dashboard {
 
   tick(t, place, card, unread) {
     const { view } = this, id = `read-${card.id}`, handle = this.handles.get(id), saving = this.saving.has(card.id);
-    const items = view.board?.hold ? [] : unread.filter((item) => !item.hold), on = items.length > 0 && !saving;
+    const items = unread.filter((item) => !item.hold && !this.source(item).hold), on = items.length > 0 && !saving;
     view.stops.push({ handle, on, key: card.id, place, part: true });
     const names = [...(card.alone ? [] : [plain(card.name, 60)]), ...(items.length ? items : unread).map(keyOf)].join(", ");
     return Button.new(id).flex_none().w(32).h(32).flex().items_center().justify_center().rounded(6).border(1).border_color(t.chrome)
@@ -447,7 +470,7 @@ export class Dashboard {
         .when(open && item.kind === "result", (el) => el.children(this.facts(t, it)))
         .when(buttons.length > 0, (el) => el.child(this.bar(t, place, buttons)))
         .children(shown ? gone.map((text) => say(text)) : [])
-        .when(open && this.usable && item.kind === "result" && !links.length && !gone.length, (el) => el.child(say(`No page is declared for ${item.job}.${reveal ? "" : " Ask the root where to look."}`)))
+        .when(open && usable(this.source(item)) && item.kind === "result" && !links.length && !gone.length, (el) => el.child(say(`No page is declared for ${item.job}.${reveal ? "" : " Ask the root where to look."}`)))
         .when(!!note, (el) => el.child(say(note?.text ?? "", note?.bad ? t.blocked : t.foreground))));
   }
 

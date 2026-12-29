@@ -1293,7 +1293,7 @@ class CardsTest(ResultsCase):
         rule = guide.split("#### Cards: what the person sees")[1].split("\n### ")[0]
         self.assertEqual(re.findall(r"^\| `([a-z]+)` \|", rule, re.M), ["decide", "ready", "issue", "blocked", "history"])
         for needed in ("one card", "Quiet is not unreviewed", "Never `history` for", "superseded by", "A tick is not a decision",
-                       "stays on the card", "a run log of their own", "`J3 r2 decision · …`", "Never edit", "before this rule"):
+                       "stays on the card", "a run log of their own", "free in both logs", "over that folder too", "`J3 r2 decision · …`", "Never edit", "before this rule"):
             self.assertIn(needed, rule)
         self.assertIn("one card for each subject", guide.split("## 6. Starting a root")[1].split("\n## ")[0])
         routing = (SRC / "routing.md").read_text()

@@ -35,7 +35,7 @@ export default class CatchUp extends View {
     this.stops = [];      // what the keyboard can go to, in the order drawn
     this.cursor = null;   // the row last marked by keyboard
     this.hovered = this.menu = this.asking = this.again = this.fresh = false;
-    this.watching = null; // the folder being watched, as { folder, now }
+    this.watching = new Map(); // by folder being watched: { now }
     this.dash = props()?.dashboard ? new Dashboard(this, props().dashboard) : null;
     this.handle = cx.focus_handle();
     this.handles = Object.fromEntries(["project", "fold", "refresh", "choose", "follow"].map((id) => [id, cx.focus_handle()]));
@@ -162,7 +162,8 @@ export default class CatchUp extends View {
       if (this.show(said, cx)) cx.notify();
       // After a refusal the folder stays watched, unless the project changed: a log can be gone for just a moment.
       const answered = JSON.stringify(where);
-      if (said.ok || answered !== this.answered) this.watch(said.ok ? said.project.logs : null, cx);
+      const logs = said.ok ? [said.project, ...(said.others ?? []).map((other) => other.project)] : [];
+      if (said.ok || answered !== this.answered) this.watch(logs.filter(Boolean).map((project) => project.logs ?? project.root), cx);
       this.answered = answered;
     });
   }
@@ -172,7 +173,8 @@ export default class CatchUp extends View {
   /** Takes over an answer and says whether that changes anything on screen. */
   show(said, cx) {
     const before = this.look(), fresh = this.fresh;
-    const root = said.ok ? said.project.root : null, same = said.ok && this.board?.project.root === root;
+    const root = said.ok ? said.project.root : null, which = (board) => JSON.stringify([board?.project.root, board?.others?.map((other) => other.file)]);
+    const same = said.ok && which(this.board) === which(said);
     if (this.dash) {
       const held = same && this.within() && !fresh;
       Object.assign(this, { board: said.ok ? said : null, why: said.ok ? null : said.why, fresh: false });
@@ -220,14 +222,21 @@ export default class CatchUp extends View {
     if (read.length || this.dash?.tidy(cx)) cx.notify();
   }
 
-  watch(folder, cx) {
-    if (folder === (this.watching?.folder ?? null)) return;
-    this.watching?.now?.cancel();
-    const mine = folder ? { folder, now: null } : null;
-    this.watching = mine;
-    if (!mine) return;
+  /** Watches these folders, and no other any more. */
+  watch(folders, cx) {
+    for (const [folder, { now }] of this.watching) {
+      if (folders.includes(folder)) continue;
+      this.watching.delete(folder);
+      now?.cancel();
+    }
+    for (const folder of folders) if (!this.watching.has(folder)) this.watchOne(folder, cx);
+  }
+
+  watchOne(folder, cx) {
+    const mine = { now: null };
+    this.watching.set(folder, mine);
     cx.spawn(async (cx) => {
-      while (this.watching === mine) {
+      while (this.watching.get(folder) === mine) {
         const first = !mine.now;
         let paths = [];
         try {
@@ -235,8 +244,8 @@ export default class CatchUp extends View {
           if (first) this.load(cx);  // for what was written since the log was read
           paths = await mine.now;
         } catch { /* It cannot be watched: look now and then instead. */ }
-        if (this.watching === mine && !paths.length) await cx.sleep(LOOK_EVERY);
-        if (this.watching !== mine) return;
+        if (this.watching.get(folder) === mine && !paths.length) await cx.sleep(LOOK_EVERY);
+        if (this.watching.get(folder) !== mine) return;
         // The folder itself in the batch means that anything may have changed.
         if (!paths.length || paths.some((path) => LOG.test(baseName(path)) || baseName(path) === baseName(folder))) this.load(cx);
       }
@@ -374,6 +383,7 @@ export default class CatchUp extends View {
     return v_flex().flex_none().px(12).pt(4).pb(10).gap(8).border_b(1).border_color(t.border)
       .child(say(fixed ? "The layout names this project." : chosen ? "You chose this project." : "This follows the terminal you are in."))
       .when(!!this.board, (el) => el.child(say(`Log folder: ${plain(this.board.project.logs)}`)))
+      .children((this.board?.others ?? []).filter((other) => other.project).map(({ view, project }) => say(plain(`Log folder of ${view}: ${project.logs ?? `none yet, in ${project.root}`}`))))
       .when(!fixed, (el) => el.child(h_flex().flex_wrap().gap(6).child(this.chooseButton(t))
         .when(!!chosen, (el) => el.child(this.button(t, "follow", "Follow the terminal", this.handles.follow, { click: (_e, cx) => this.follow(cx) })
           .child("Follow the terminal")))));

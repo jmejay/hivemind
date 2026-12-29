@@ -136,7 +136,7 @@ class Logs:
         self.answers: list[tuple[str, str | None, bytes, str, int]] = []  # each one: job, revision, words, log, place
         self.began: dict[str, tuple[str, str, bytes, int]] = {}  # by job, while nothing has come of it: how, log, line, place
         self.place: dict[str, int] = {}  # by result: how far down the logs it was written, or was last given to the person
-        self.lines = 0
+        self.lines = 0  # how far down this is. It starts with the day of the log, so that it says what is newer in two projects too
         settled = set()
         for name in self.names:
             if not (folder / name).is_file():
@@ -146,6 +146,7 @@ class Logs:
             except OSError as error:
                 raise Refused(f"{name} could not be read: {error.strerror}.")
             self.plain = self.plain and b"\0" not in data
+            self.lines = max(self.lines, dated(name).toordinal() * 10**6 if dated(name) else 0)
             for line in data.split(b"\n"):
                 self.take(name, line, settled)
 

@@ -279,7 +279,7 @@ J6 r1 tell · issue · the lamps vanish in fog, found by J9
 
 A result the person was told about leaves the list without a `read` line in only four cases: they answered what it asked, a newer one replaced it, the problem or blocker in it is settled, or it should never have been told. For the last three, say which in a `tell · history` line. A question it still asks is first repeated in the newer result, or it stays. A long list is no reason.
 
-**Work on the way of working is another project.** Changes to hivemind, to your panels or to other tools of the root have a run log of their own, in that project's folder, with their own cards. They do not go in the log of the game or the site that happened to need them. If they are in there already, leave the lines and give those jobs a subject of their own, such as `J73 subject · Hivemind`.
+**Work on the way of working is another project.** Changes to hivemind, to your panels or to other tools of the root have a run log of their own, in that project's folder, with their own cards. They do not go in the log of the game or the site that happened to need them. If they are in there already, leave the lines and give those jobs a subject of their own, such as `J73 subject · Hivemind`. A new job gets the next number that is free in both logs, so that J84 is one job to the person. When you catch them up, run the command over that folder too.
 
 **Logs from before this rule** stay as they are. A result without `tell` is pending and then unread, as it always was, unless a `decision` line settled it, and a job without a subject is a card by itself. A panel may keep its own list of which older job belongs to which card. A `subject` or `tell` line in the log wins over it.
 

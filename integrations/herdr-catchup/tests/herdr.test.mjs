@@ -137,6 +137,18 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     "a dashboard of text nobody vouches for": { said: cards(project([...posted("J1 r1", "\u202eevil\u0007 **x** <b>y</b> \u{1f469}\u200d\u{1f4bb} e\u0301", "z".repeat(5000)), `J1 subject · ${"n".repeat(300)}`,
       `J2 dispatched · ${"d".repeat(3000)}`]).root), dash: { opened: ["J1-r1", "work"] } },
   });
+  // A view with a log of its own: the same job number in both logs, and a card with results from both.
+  const both = (extra = {}, text) => {
+    const tools = project([...posted("J1 r1", "the guide has pictures"), ...posted("J5 r1", "it shows both logs", "D4, which"), "J1 subject · Guide", "J5 subject · Panel", "J7 dispatched · j7-text (t9)", "J8 closed · t8"], extra);
+    const own = join(tools.root, "..", "tools.json");
+    writeFileSync(own, text ?? JSON.stringify({ project: tools.root, places: {}, jobs: { J1: { kind: "Text" }, J2: { subject: "Nowhere" } }, subjects: { PANEL: { about: "its colours" } } }));
+    return cards(rally, { ...file, views: [{ name: "Rally" }, { name: "Tools", file: own }] });
+  };
+  Object.assign(states, {
+    "a view with a log of its own too, with everything folded out": { said: both(), menu: true, dash: { tab: 1, opened: ["J5-r1", "1-J5-r1", "1-J1-r1", "work"] } },
+    "a view with a log of its own in which nothing can be marked": { said: both({ "worker-log-old.md": "J9 closed · t9a\n" }), dash: { tab: 1 } },
+    "a view with a log of its own that cannot be shown": { said: both({}, "{"), dash: { tab: 1 } },
+  });
   for (const [name, state] of Object.entries(states)) {
     test(`it draws the same as in the click tests: ${name}`, async () => {
       const real = check(state), stand = await drawn(state);
