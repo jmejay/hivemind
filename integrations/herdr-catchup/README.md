@@ -103,11 +103,100 @@ The first of these that applies:
 
 Logs are looked for in the project's folder and in its `docs/runs`. The panel only reads logs on this computer.
 
+## A dashboard for one project
+
+![The dashboard as it opens, and with a result open](tests/pictures/pass-3-dashboard.jpg)
+
+*Drawn from what Herdr's own engine built, on a made-up project. It is not a screenshot of Herdr.*
+
+For a project whose results are things to look at, the block in your layout can name a dashboard file. That file says which
+pages, reports and folders belong to a job. Only that block changes: without a file, the panel is as described above.
+
+```json
+"content": { "mod": "hm-catchup", "props": { "project": "~/games/nettle", "dashboard": "catchup/nettle.json" } }
+```
+
+The path counts from Herdr's folder, `~/.config/herdr-app`. A whole path, or one that starts with `~`, works too. Keep the
+file there and not in this repository: it holds the places on your computer.
+
+- **Needs you** comes first: results that ask you something you have not answered yet. An answer is a `J3 decision · …` line
+  after the result in the log, or `decided` in the file. **To read** is the rest.
+- **Press a result** to open it, and again to close it. That shows all of it, with the buttons below.
+- **✓** at its right edge marks it read. It adds the same line as "I read it", with the same refusals, and approves nothing.
+  Nothing else marks a result: not opening it, and none of the buttons.
+
+| Button | What it does |
+|---|---|
+| The solid one, and those with a frame | Open what the file declares, the most important one first: a page, picture, film or folder in its usual app, a report in a new Herdr tab |
+| **Launch: …** | Starts a launcher that somebody reviewed, in a new Herdr tab. It is only there while everything is as it was reviewed |
+| **Discuss** | Goes to the controller's terminal and leaves `About J3 r1: ` in its prompt. You finish it and send it |
+| **Reveal in Finder** | Shows the job's folder |
+
+Discuss goes by way of the clipboard, so it replaces what you had copied. If the controller is gone, is at work on another
+project, waits for an answer of its own or does not come to the front, the words are only copied and the panel says why. Herdr
+can't tell whether a message is half written there. If one is, the words are added to it.
+
+### The dashboard file
+
+```json
+{
+  "project": "~/games/nettle",
+  "controller": "t7p",
+  "places": { "gallery": "~/games/gallery", "jobs": "~/games/worktrees" },
+  "worktrees": "jobs",
+  "jobs": {
+    "J3": {
+      "kind": "Car model",
+      "open": [
+        { "label": "Compare 2 with 1", "path": "gallery/lamps/2--vs-1.html" },
+        { "label": "Report", "path": "jobs/j3-lamps/docs/report.md" }
+      ],
+      "decided": { "r1": "the long nose" }
+    }
+  }
+}
+```
+
+`places` gives folders a name, and every path starts with one. `controller` is the terminal for Discuss. `worktrees` names the
+place with a folder per job, like `j3-lamps`: a job with just one gets "Reveal in Finder" without an entry. An entry for `J3`
+counts for all its revisions. One for `J3 r2` counts for that revision only, and then nothing of `J3` does.
+
+| In an entry | |
+|---|---|
+| `kind` | A few words beside the job, like `Car model`, `Concept art`, `Track`, `Playable trial` or `Report` |
+| `open` | What there is to look at, the most important one first. A path that leads out of its place, or to something that would run, is not opened |
+| `reveal` | What "Reveal in Finder" shows, if it is not the job's folder |
+| `decided` | What you answered, by revision, where the log has no decision line. It does not count for later revisions |
+| `launch` | See below |
+
+**For the root, with every new result:** add the job to this file before you post the result, with what the person should look at
+first. Then check it. This opens nothing:
+
+```sh
+python3 integrations/herdr-catchup/mods/hm-catchup/dashboard.py show --file ~/.config/herdr-app/catchup/nettle.json
+```
+
+`problems` has to be empty. `gone` says what is not offered and why. The panel reads the file again when the log changes, when a
+result is opened and on ↻. If the file can't be read, the results are still there and can be marked.
+
+### Launch
+
+```json
+"launch": [{ "label": "drive all four builds", "run": "jobs/j14-turbo/art/turbo.sh", "with": ["stock"],
+             "commit": "<git rev-parse HEAD>", "sha256": "<shasum -a 256 art/turbo.sh>", "uses": ["art", "game"] }]
+```
+
+Only for a script that somebody has read from top to bottom, with everything it uses committed. `with` is what it is started with.
+`uses` names the files and folders of its repository that it uses, so that notes beside them may change. Without `uses`, nothing in
+the repository may. The button goes away, and the reason is shown, as soon as the script, the commit or one of those files is
+another one. The same is checked again in the tab, just before it starts. Whoever changes the launcher reviews it again and
+writes down the new commit and hash.
+
 ## By keyboard
 
 A click never takes the keyboard from your terminal. To use the keys instead, choose "Catch Up: use the
 keyboard" in the palette, or give `hm-catchup.focus` a key in `keys.json`. The arrows and Tab move, Enter
-presses, and Escape goes back to the terminal.
+presses, and Escape goes back to the terminal. In a dashboard the arrows go from result to result, and Tab to every button.
 
 ## What it runs, reads and writes
 
@@ -116,6 +205,10 @@ presses, and Escape goes back to the terminal.
 - **Reads** the `worker-log-*.md` files. Their text is drawn as plain text. A character that would not show, or
   would turn the text around, is replaced by a visible mark, and a very long part is cut short and says so.
 - **Writes** the one line above, and the folder you chose, in Herdr's own storage. It uses no network.
+- **With a dashboard file** it also runs [`dashboard.py`](mods/hm-catchup/dashboard.py), which reads that file and looks whether
+  things are there. For a launcher it asks `git` whether anything changed, and git writes nothing for that. A press runs `open`, or
+  `glow` or `less` in a new tab for a report, or the launcher. From a log only the job and the revision are used, never a
+  path or a link: what the log says under "See" is text to read.
 
 It keeps up by watching the log's folder. Where Herdr can't watch it, the panel looks every 30 seconds.
 
@@ -130,7 +223,9 @@ None of them opens a window or touches an installed Herdr. Every log they write 
 
 ```sh
 python3 integrations/herdr-catchup/tests/test_catchup.py         # the lines, against the guide's own command
+python3 integrations/herdr-catchup/tests/test_dashboard.py       # what may be opened and started, and what not
 node --test integrations/herdr-catchup/tests/panel.test.mjs      # pressing the buttons, in a stand-in for Herdr's engine
+node --test integrations/herdr-catchup/tests/dashboard.test.mjs  # the same for the dashboard
 node --test integrations/herdr-catchup/tests/herdr.test.mjs      # the same drawing in Herdr's own engine (needs herdr-app)
 node integrations/herdr-catchup/tests/picture.mjs /tmp/catchup   # pictures like the one above (needs a Mac and herdr-app)
 ```
