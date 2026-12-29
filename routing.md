@@ -99,9 +99,11 @@ Which role takes which subject, and the skills that role reads. `install` checks
 
 ## 5. Model and effort for this task
 
-A **launcher** is one line of the profile: the account wrapper, the model, the effort and the approval mode an agent starts with. Each role has a usual launcher. That is the default for a task nobody has evidence about. For one dispatch you may pick another launcher from the same profile. Pick the simplest model **and** the lowest effort that earlier evidence says is adequate for a comparable task.
+A **launcher** is one line of the profile: the account wrapper, the model, the effort and the approval mode an agent starts with. **Take the lightest launcher that fits the job:** the simplest model **and** the lowest effort that will do it well. The job decides that, not its role. A role's usual launcher is only what a dispatch without a label starts. For one dispatch you may pick another launcher from the same profile.
 
 The launchers you may pick from are the `[launcher:…]` sections of `profile.conf`, beside this file. `install.py verify` lists them. They are the person's own accounts. There are no others.
+
+**A root's brief names the goal and any limit that the person set.** It does not name a model unless the person did. Whoever dispatches chooses, as follows.
 
 ### Choosing
 
@@ -111,9 +113,14 @@ Take these in order and stop at the first that settles it.
 2. **What is available and allowed now.** A model near its usage limit, an outage, a budget the person set. These are temporary. From 85% of the account's week, no new job starts on any launcher (7.5 of the guide). Log the constraint, its date and when to look again, and choose among the launchers that remain. Never use another account to get round a limit, and never edit the profile's `[roles]` for a constraint that will lift: the profile holds the usual choice, not today's.
 3. **Evidence from comparable tasks.** Reviewed outcomes (below): the project's own first, then `model-outcomes.md` beside this file. Comparable means the same kind of task, similar difficulty and risk, and the same gates.
     - The simplest launcher that `passed` a comparable task: use it.
-    - One that was `insufficient`: go one step above it.
+    - One that was `insufficient`: go one step above it. From `sonnet-high` that is `opus-high`, and from `opus-high` it is `opus-max`.
     - One that was `excessive`: use the simpler launcher that was shown to do.
-4. **No evidence: the role's usual launcher.** Go one step up if the task is unusually risky or hard to undo. Go down only as a trial (below).
+4. **No evidence: the kind of job.**
+    - **Clear work that can be checked: `sonnet-high`.** Text changes, wording, joins, small measured follow-ups, fixes with a known cause, pages of results.
+    - **Finding causes, design, and what the person judges by trying it: `opus-high`.**
+    - **`opus-max`, or a stronger model: only after `opus-high` was `insufficient` for the job, or for unusually hard work.** The dispatch line gives the reason.
+
+These are the names in `profiles/jme.conf`. In another profile, take its launcher of the same weight. A name that yours does not have starts nothing, so where one launcher is all you have, add no label.
 
 A **step** is one change: the effort one level, or the model one tier. Change one thing at a time, effort before model, so that the outcome says what made the difference.
 
@@ -122,16 +129,16 @@ A **step** is one change: the effort one level, or the model one tier. Change on
 Add one label to the dispatch. It applies to that terminal only. Nothing installed is rewritten, and the next dispatch without the label gets the role's usual launcher.
 
 ```sh
-hc run --bg --name j6-gorse-loops --label job=J6 --label launcher=opus-high --cwd /path/to/worktrees/j6-gorse-loops audio-engineer "J6. Goal: a loop set for the Gorse from the approved voice. Scope: audio/engine/gorse/ only. Done when: the test drive through the loops passes the rev and loudness checks. Send back: the tables and a handoff. The root is $HC_TERMINAL_ID: report with hc send $HC_TERMINAL_ID when done or stuck."
-hc get j6-gorse-loops
-hc read j6-gorse-loops
+hc run --bg --name j6-gorse-table --label job=J6 --label launcher=sonnet-high --cwd /path/to/worktrees/j6-gorse-table audio-engineer "J6. Goal: the engine sound page shows the measured loudness of the Gorse's approved loops. Scope: docs/audio/ only. Done when: every figure on the page matches the measured file. Send back: the page and a handoff. The root is $HC_TERMINAL_ID: report with hc send $HC_TERMINAL_ID when done or stuck."
+hc get j6-gorse-table
+hc read j6-gorse-table
 ```
 
 **There is no silent fallback.** If the label names a launcher the installed profile does not have, or the label cannot be read, the launcher starts nothing. It does not start the role's usual launcher in its place.
 
 **Check what started, every time you chose.** Asked for: `labels.launcher` in `hc get`, and that launcher's `args` in `profile.conf`. Running: `foreground.argv` in `hc get` shows the flags the agent really started with (model, effort, approval mode), and `hc read` shows what the session says of itself (the model's full name and version, and its mode line). A name such as `opus` is an alias for the newest of its kind, so the session must show the version you expect. If the CLI does not display one of the three, write "not shown". Do not assume it. If what is running differs from what was asked for, or the session says it changed model by itself, close the worker, record `no result: launch`, and tell the person. Never carry on with a model nobody chose.
 
-Write both in the dispatch line of the log: `launcher opus-high (the person, 28 Dec: "Fable is near its limit", until Friday) · running claude --model opus --effort high --permission-mode auto, session shows Opus 5.6, auto mode on`.
+Write both in the dispatch line of the log: `launcher opus-max (opus-high insufficient: the lift-off still rises) · running claude --model opus --effort max --permission-mode auto, session shows Opus 5.6, auto mode on`.
 
 ### Outcomes
 
@@ -303,7 +310,7 @@ A menu, a page or a panel passes through several hands. Nobody in this table app
 J12 waits for J11 · decision: D8, which pause menu (the person) · source: docs/design/system.md · needs: D8 answered, J11 wrote its state table and approved pictures into the source, evidence opened by root · released by: root, here and by hc send · now: list of components in the code, tests for opening and closing the menu · held: layout, styles, new components
 ```
 
-- **The builder can run on another launcher,** by label, as for any dispatch (section 5). `[roles]` stays as it is. When the person has asked for Opus to build the screens:
+- **The builder's launcher is chosen for the build,** as for any dispatch (section 5), whatever the designer ran on. `[roles]` stays as it is. A menu is judged by trying it, so here it is `opus-high`, and the label says so, also where that is the role's usual launcher:
 
 ```sh
 hc run --bg --name j11-pause-design --label job=J11 --cwd /path/to/worktrees/j11-pause-design ui-ux-designer "J11. Goal: a pause menu that can be used with every input the game supports. Style authority: docs/design/system.md and the pictures it names. Scope: docs/design/ only. Not in scope: game code. Done when: today's menu is pictured and its faults listed, and each open choice has numbered options with pictures. Send back: the options, the state table and a handoff. The root is $HC_TERMINAL_ID: report with hc send $HC_TERMINAL_ID when done or stuck."
@@ -339,9 +346,9 @@ J2 dispatched · j2-engine-audio (t4d) · audio-engineer · /path/to/worktrees/j
 
 3. **The next morning the root has restarted.** The log still says `t4d`. `hc get j2-engine-audio` shows `state` `finished`, and `hc ls` no longer lists it. The address is history, and so is the name: a new terminal could be given it. The work is in git: the J2 worktree is clean and its branch ends at the handoff's commit. A further change is a new job, J5, in a new worktree from that commit.
 4. **"Find three free tracks for the menu and put the best in on a branch."** An action, and music: `audio-engineer` again. But J5 owns `audio/engine/`, not `audio/music/`. The same role is not the same worker, so this is a new dispatch, J6, with `audio/music/` and the licence record in scope. Downloading a track is an outward action: the brief carries the person's approval for it, or the job stops at a list.
-5. **Which launcher for J6?** The person said that morning that Fable is near its limit. `audio-engineer` usually starts on `fable-max`. That is a temporary constraint (step 2 of section 5), so the root picks `opus-max` for now, logs it with the date and "look again Friday", adds `--label launcher=opus-max` to the dispatch, and checks with `hc get` and `hc read` that the session shows the Opus version expected, at max effort, in auto mode. The profile is not edited.
-6. **J6 hands off and passes review.** The root writes its `result` line, closes it, and puts the shortlist under its next answer to the person as a numbered item, because they have to pick (`tell: decide`, 7.9). It also logs `J6 outcome · task: music shortlist with licence table · low, reversible · audio-engineer · opus-max · gates: every source page read and dated, root opened three · retries 0 · passed`. That is not `excessive`: nothing simpler was tried. If shortlists come round again, a trial on `opus-high` with the same brief would say.
-7. **J5 hands off a new Gorse loop set.** Its handoff lists one downstream line: the project's table says a changed engine sound needs the sound test page regenerated, status `not started`. No live worker owns `tools/sound-test/`, so the root dispatches J7 with only that path in scope, from J5's commit, and logs it, with `J7 subject · Gorse`: the same card as J5's. J5's terminal is closed after review. The person is told the Gorse is done when J7's commit and its page have been opened too: one `ready` on its card. J7's own result is `history`.
+5. **Which launcher for J6?** The person picks the track by ear, so it is judged by trying it: `opus-high` (step 4 of section 5). That is what `audio-engineer` starts on without a label, so the dispatch has none. The root checks with `hc get` and `hc read` that the session shows the Opus version expected, at high effort, in auto mode.
+6. **J6 hands off and passes review.** The root writes its `result` line, closes it, and puts the shortlist under its next answer to the person as a numbered item, because they have to pick (`tell: decide`, 7.9). It also logs `J6 outcome · task: music shortlist with licence table · low, reversible · audio-engineer · opus-high · gates: every source page read and dated, root opened three · retries 0 · passed`. That is not `excessive`: nothing simpler was tried. If shortlists come round again, a trial on `sonnet-high` with the same brief would say.
+7. **J5 hands off a new Gorse loop set.** Its handoff lists one downstream line: the project's table says a changed engine sound needs the sound test page regenerated, status `not started`. No live worker owns `tools/sound-test/`, so the root dispatches J7 with only that path in scope, from J5's commit. Making a page again is clear work that can be checked, so it adds `--label launcher=sonnet-high`. It logs it, with `J7 subject · Gorse`: the same card as J5's. J5's terminal is closed after review. The person is told the Gorse is done when J7's commit and its page have been opened too: one `ready` on its card. J7's own result is `history`.
 
 ## 9. With a coordinator
 

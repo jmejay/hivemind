@@ -16,8 +16,8 @@ the set of roles, rules and checks that keeps that team honest, and the loop tha
   it, with a warning from 24. Every handoff says which lessons the worker used and which were wrong, so when a file is full the
   weakest entry goes to make room for the new one.
 - **It learns which model is enough.** Each job's outcome is logged as `passed`, `insufficient`,
-  `excessive` or `no result`. The coordinator picks the simplest model and effort that the evidence says will do,
-  job by job, instead of running everything on the most expensive one.
+  `excessive` or `no result`. The coordinator takes the lightest model and effort that fit each job, going by those
+  outcomes and, without any, by the kind of job, instead of running everything on the most expensive one.
 - **Nothing is "done" on a worker's word.** A handoff carries evidence: pictures, measurements, the commit.
   The coordinator opens it before it counts. Visual work can also go to a blind reviewer, who sees only the picture and one
   neutral question and has no history to be polite about. Code can go to a test reviewer, who breaks the

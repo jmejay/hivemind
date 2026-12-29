@@ -70,7 +70,7 @@ Things to know when writing `args`:
 - If your agent CLI does not report status to hc, add `ready = quiet` to its launcher section (see hc's own template documentation).
 - Leave out any option that lets the CLI change model by itself (Claude Code's `--fallback-model`). A worker runs on the model that was chosen, or it does not run.
 - **Say how the weekly usage is read,** if something on your computer knows it: a section `[usage:<wrapper>]` with a `command` that prints it as JSON, `{"seven_day": {"pct": 67, "resets_at": 1798797600}, "age_secs": 126}`: per cent used, when the week turns over (Unix time), and how many seconds old the figure is. The coordinator asks before each new job (7.5). Without it the figure is `unknown`, and nothing is held. Let the command look for its program each time, because a path with a version in it ends with the next update.
-- **A profile may hold more launchers than its roles use.** `[roles]` gives each role its usual launcher. The others can be asked for by one dispatch at a time, with a label (`routing.md`, section 5). That is how a stand-in is used while a model is near its limit: Jamie's profile has `opus-high` and `opus-max` beside `fable-high` and `fable-max` for that, and `[roles]` is left alone. A model name such as `opus` is an alias for the newest of its kind: check the version the session shows.
+- **A profile may hold more launchers than its roles use.** `[roles]` gives each role its usual launcher. The others can be asked for by one dispatch at a time, with a label (`routing.md`, section 5). That is how a job gets a lighter or a heavier launcher than its role's, or a stand-in while a model is near its limit, and `[roles]` is left alone. In `profiles/jme.conf` the Claude roles start on `sonnet-high` or `opus-high`, and `opus-max`, `fable-high` and `fable-max` are there to be asked for. A model name such as `opus` is an alias for the newest of its kind: check the version the session shows.
 
 **There are no fallbacks.** `install` has no default profile. A role with no launcher, or a launcher that is not defined, stops the install. At start-up, `bin/launch` runs the wrapper only if it is a function in interactive zsh; if it is missing it prints why and exits, and it never tries a bare `claude` or `codex` in its place. It also refuses to start in any folder under `forbid_cwd`. A dispatch that asks by label for a launcher the profile does not have starts nothing: the role's usual launcher is not used in its place.
 
@@ -544,7 +544,7 @@ The pattern is the same for any project: a root that talks, a coordinator that r
 Example: a documentation site that needs a new landing page and a faster build.
 
 1. **Add the roles you need** in a pack of their own. Copy the nearest one: `mkdir -p packs/web/roles && cp packs/gamedev/roles/gameplay-engineer.md packs/web/roles/web-engineer.md`. Rewrite its description and its bullets for the new job. Keep its `protocol: worker` line, and list the skills and lessons that fit (`rendered-review`, `measure-first`, `handoff`; lessons `all`).
-2. **Give each new role a launcher** under `[roles]` in your profile: `web-engineer = fable-high`.
+2. **Give each new role a launcher** under `[roles]` in your profile: `web-engineer = opus-high`.
 3. **Give it a line in the directory** in `routing.md` (section 4): the subject in your own words, the role, and the same skills as its header. `install` stops if the two differ.
 
     ```text

@@ -32,4 +32,4 @@ The lines below show the format. **They are made up, and they are not evidence.*
 
 ## Entries
 
-None yet. Until there are, the role's usual launcher is the default (`routing.md`, section 5, step 4).
+None yet. Until there are, the kind of job decides (`routing.md`, section 5, step 4).

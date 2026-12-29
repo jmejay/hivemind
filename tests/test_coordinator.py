@@ -26,7 +26,7 @@ from datetime import date, timedelta
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_hivemind import FABLE_HIGH, JME, OTHER_USER, ROLES, SRC, STAND_IN, Base, HcCase, ResultsCase, fenced  # noqa: E402
+from test_hivemind import OPUS_HIGH, JME, OTHER_USER, ROLES, SRC, STAND_IN, Base, HcCase, ResultsCase, fenced  # noqa: E402
 
 # The same stand-in agent, with a letter box for each terminal: a root and its coordinator work in one folder.
 BY_ADDRESS = STAND_IN.replace("os.path.basename(os.getcwd())", 'os.environ["HC_TERMINAL_ID"]')
@@ -38,7 +38,7 @@ class InstalledTest(Base):
         self.installed()
         data, text = self.box.data, (self.box.templates / "coordinator.md").read_text()
         helper = data / "bin" / "coordinator"
-        self.assertEqual(self.box.command("coordinator"), f"{data / 'bin' / 'launch'} {FABLE_HIGH}")
+        self.assertEqual(self.box.command("coordinator"), f"{data / 'bin' / 'launch'} {OPUS_HIGH}")
         self.assertTrue(os.access(helper, os.X_OK))
         self.assertEqual(helper.read_bytes(), (SRC / "bin" / "coordinator").read_bytes())
         for place in (helper, data / "agent.md", data / "routing.md", data / "skills" / "coordinate" / "SKILL.md",
@@ -1441,10 +1441,10 @@ class FirstMessageTest(CoordinatorCase):
         project = self.project("other-model")
         root = self.root(project, "other-model-root")
         self.addCleanup(self.close_all, project)
-        self.assertEqual(self.tool(root, "start", "--launcher", "opus-high", "Go.", cwd=project).returncode, 0)
+        self.assertEqual(self.tool(root, "start", "--launcher", "sonnet-high", "Go.", cwd=project).returncode, 0)
         coordinator = self.coordinators(project)[0]
-        self.assertEqual(self.got(coordinator)["labels"]["launcher"], "opus-high")
-        self.assertIn("launcher opus-high, asked for by this terminal: claudejj --model opus --effort high", self.hc("read", coordinator).stdout)
+        self.assertEqual(self.got(coordinator)["labels"]["launcher"], "sonnet-high")
+        self.assertIn("launcher sonnet-high, asked for by this terminal: claudejj --model sonnet --effort high", self.hc("read", coordinator).stdout)
 
 
 class RefusedStartTest(CoordinatorCase):
