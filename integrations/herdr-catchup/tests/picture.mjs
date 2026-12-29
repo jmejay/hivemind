@@ -105,7 +105,8 @@ function picture(name, caption, panels, scale = 1, share = 1) {
     `<div style="width:${width}px"><div style="color:#8a87a0;font-size:10px;padding:0 0 4px">${escape(title)} (${width} px wide)</div><div class="gpui" style="height:${height}px">${html(spec(state), focused, hovered)}</div></div>`).join("")}</div></div>`);
   execFileSync("qlmanage", ["-t", "-s", "2048", "-o", scratch, page], { stdio: "ignore", timeout: 60000 });
   mkdirSync(out, { recursive: true });
-  if (share < 1) execFileSync("sips", ["-c", `${Math.round(2048 * share)}`, "2048", "--cropOffset", "0", "0", `${page}.png`], { stdio: "ignore" });
+  // One pixel down, because sips takes an offset of 0 0 for the middle of the picture.
+  if (share < 1) execFileSync("sips", ["-c", `${Math.round(2048 * share)}`, "2048", "--cropOffset", "1", "0", `${page}.png`], { stdio: "ignore" });
   execFileSync("sips", ["-Z", "1700", "-s", "format", "jpeg", "-s", "formatOptions", "60", `${page}.png`, "--out", join(out, `${name}.jpg`)], { stdio: "ignore" });
   console.log(join(out, `${name}.jpg`));
 }
