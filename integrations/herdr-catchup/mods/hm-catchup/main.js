@@ -191,9 +191,12 @@ export default class CatchUp extends View {
     if (!mine) return;
     cx.spawn(async (cx) => {
       while (this.watching === mine) {
+        const first = !mine.now;
         let paths = [];
         try {
-          paths = await (mine.now = watchFolder(folder));
+          mine.now = watchFolder(folder);
+          if (first) this.load(cx);  // for what was written since the log was read
+          paths = await mine.now;
         } catch { /* It cannot be watched: look now and then instead. */ }
         if (this.watching === mine && !paths.length) await cx.sleep(LOOK_EVERY);
         if (this.watching !== mine) return;
@@ -285,6 +288,7 @@ export default class CatchUp extends View {
       .child(this.button(t, "project", `Catch Up${name && `: ${name}`}. Which project to show`, this.handles.project,
         { quiet: true, click: (_e, cx) => { this.menu = !this.menu; cx.notify(); } })
         .flex_1().min_w(0).gap(6).justify_start()
+        .when(!!this.board, (el) => el.tooltip(plain(this.board.project.root)))
         .child(div().flex_none().text_size(12).font_semibold().text_color(t.muted).child("Catch Up"))
         .when(!!name, (el) => el.child(div().min_w(0).truncate().text_size(12).child(name)))
         .child(div().flex_none().text_size(10).text_color(t.muted).child(this.menu ? "▴" : "▾")))

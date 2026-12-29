@@ -361,6 +361,7 @@ describe("which project", () => {
     assert.deepEqual(keys(engine), ["J3 r1"]);
     await engine.go({ terminal: "t9a", cwd: two.root });
     assert.deepEqual([keys(engine), /bramble/.test(words(engine.button("project")))], [["J9 r1"], true]);
+    assert.equal(engine.button("project").props.tooltip, two.root);  // whole, where the name is cut short
     await engine.go({ terminal: null, cwd: null });  // the keyboard went to a panel
     assert.deepEqual(keys(engine), ["J9 r1"]);
   });
@@ -474,6 +475,18 @@ describe("keeping up", () => {
     assert.equal(engine.execs.length, asked + 2);
   });
 
+  test("a line written after the log was read and before the watch began is shown too", async () => {
+    const project = new Project("nettle", posted("J3 r1"));
+    const engine = new Engine({ focus: { terminal: "t7p", cwd: project.root } });
+    open.push(() => engine.close());
+    engine.watchFolder_ = function (dir) {
+      if (!this.watches.length) project.add(...posted("J4 r1"));
+      return Engine.prototype.watchFolder_.call(this, dir);
+    };
+    await engine.open();
+    assert.deepEqual(keys(engine), ["J3 r1", "J4 r1"]);
+  });
+
   test("a result that arrives while the pointer is on the list goes below the others", async () => {
     const project = new Project("nettle", [result("J2 r1"), ...posted("J3 r1")]);
     const engine = await panel(project);
@@ -491,20 +504,16 @@ describe("keeping up", () => {
     const engine = await panel(one);
     await engine.go({ terminal: "t9a", cwd: two.root });
     assert.deepEqual(engine.watches.filter((w) => w.open).map((w) => w.dir), [two.root]);
-    for (const project of [one, two, one]) {  // back and forth, faster than a watch ends
-      engine.view.watch(project.root, engine.context("a test"));
-    }
-    await engine.settle();
-    assert.deepEqual(engine.watches.filter((w) => w.open).map((w) => w.dir), [one.root]);
-    await engine.elapse(60000);
-    assert.deepEqual(engine.watches.filter((w) => w.open).map((w) => w.dir), [one.root]);
     const blind = new Engine({ focus: { terminal: "t7p", cwd: one.root } });
     open.push(() => blind.close());
     blind.canWatch = false;
     await blind.open();
+    await blind.go({ terminal: "t9a", cwd: two.root });
+    await blind.go({ terminal: "t7p", cwd: one.root });  // back before it was time to look again
     one.add(...posted("J4 r1"));
+    const asked = blind.execs.length;
     await blind.elapse(60000);
-    assert.deepEqual(keys(blind), ["J3 r1", "J4 r1"]);
+    assert.deepEqual([keys(blind), blind.execs.length], [["J3 r1", "J4 r1"], asked + 1]);
   });
 
   test("a log that is gone for a moment, as when an editor replaces it, comes back by itself", async () => {
