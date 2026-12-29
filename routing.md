@@ -279,7 +279,7 @@ A vehicle concept is shown to two strangers before the modelling part of any `ve
 | Result | What the root does |
 |---|---|
 | Neither names a specific vehicle: `none named` | Releases the modelling, naming the concept and its commit |
-| Both name the same one, at any confidence: `converging` | Keeps the hold. Sends both answers to the artist, who changes the features they cite. The new concept goes to two new reviewers |
+| Both name the same one, at any confidence: `converging` | Keeps the hold. While nobody has approved the picture, sends both answers to the artist, who changes the features they cite. The new concept goes to two new reviewers. Once the person has approved it, nothing is changed: it goes to them, as below |
 | Anything else: `ambiguous` | Keeps the hold. Shows the person the picture and both answers, with a recommendation, as a numbered decision (7.8). Then the person decides |
 
 ```text

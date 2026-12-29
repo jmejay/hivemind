@@ -8,7 +8,7 @@ People who draw a vehicle know what it is meant to be, so they stop seeing what 
 
 **It is needed** for every new vehicle, every remodel, and every concept whose shape or features have changed. A concept with no recorded result has not been checked. A repair that keeps the checked shape needs no new check.
 
-**Who does what.** The artist prepares the picture and holds the modelling. The root starts the reviewers, sorts the result, logs it and releases or holds. The person decides what is ambiguous.
+**Who does what.** The artist prepares the picture and holds the modelling. The root starts the reviewers, sorts the result, logs it and releases or holds. The person decides what is ambiguous, and everything about a picture they have approved.
 
 ## Prepare the picture
 
@@ -32,14 +32,14 @@ A **specific** vehicle is a named model, real or from another work. A kind, a pe
 | Result | When | What happens |
 |---|---|---|
 | `none named` | Neither answer names a specific vehicle | Modelling may start, once the concept has whatever approval the project asks for |
-| `converging` | The same specific vehicle is in both answers, whatever the confidence and wherever it stands in the list | Modelling is held. The artist goes back to the features both reviewers cited, then to those only one cited, and changes the concept's shape there, not only its badge or colour. The new version gets a new number and a full new check by two new reviewers |
+| `converging` | The same specific vehicle is in both answers, whatever the confidence and wherever it stands in the list | Modelling is held. While nobody has approved the picture, the artist goes back to the features both reviewers cited, then to those only one cited, and changes the concept's shape there, not only its badge or colour. The new version gets a new number and a full new check by two new reviewers. Once the person has approved it, nothing is changed: they get the picture, both answers and what gives it away, and decide |
 | `ambiguous` | Anything else: one names a vehicle and the other does not, they name different ones, or they share a maker and not a model | Modelling is held. The root shows the person the picture and both answers with a recommendation, and the person decides: go on, or change it and check again |
 
-- **A result belongs to that exact picture.** Change the concept's shape or features, and it needs a new check. If the person had approved the old version, the new one needs their approval too.
+- **A result belongs to that exact picture.** Change the concept's shape or features, and it needs a new check. An approved one changes only on the person's word, and the new version needs their approval too.
 - **Keep the evidence:** the picture, both answers word for word and the result, where the project keeps review pictures. Keep every round. The log line is in `routing.md`, section 6.
 - **Later reviewers are told nothing** about earlier rounds, the names that came up or what changed.
 
 ## What it is not
 
-- **Not a check of the model.** Whether the model matches its concept is another question, asked later with the reference-match skill and a blind look at the pair. Neither result stands in for the other: a faithful model of a recognisable concept is still recognisable.
+- **Not a check of the model.** Whether the model matches its concept is another question, asked later with the reference-match skill and a blind look at the pair. Neither result stands in for the other: a faithful model of a recognisable concept is still recognisable. If strangers name a real vehicle from the model, nothing on it that the approved picture shows is changed. That goes to the person too.
 - **No promise in law.** However it comes out, it is not a legal opinion. It says what two reviewers recognised in one picture, and no more. Never write that a design is original, safe, cleared or free of infringement because of it. A question of rights goes to the person.

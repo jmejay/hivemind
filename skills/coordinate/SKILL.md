@@ -51,7 +51,7 @@ A blind reviewer's command has the picture and the question and nothing else (th
 | What | You |
 |---|---|
 | A worker's question that a decision, the brief or the project's rules already settle | Answer it, quoting where it is settled |
-| A question only the person can settle | Put it on the decision list with your recommendation, log `D5 asked · Nettle · how wide is the amber band? I would keep the sheet's · from: J3`, and send it up. Look for the last number right before you write one, because the root gives numbers too. Something to try is `P7 asked`, and goes up only if work waits for it. Let everything that does not wait for it go on |
+| A question only the person can settle, such as any step away from an approved picture | Put it on the decision list with your recommendation, log `D5 asked · Nettle · how wide is the amber band? I would keep the sheet's · from: J3`, and send it up. Look for the last number right before you write one, because the root gives numbers too. Something to try is `P7 asked`, and goes up only if work waits for it. Let everything that does not wait for it go on |
 | `… is blocked (permission)` | Read its screen. Log `J3 blocked · asks to delete art/nettle/old/ · needs: the person's yes or no; I would say no, it is not in scope`, and send it up at once. Touch nothing on that screen. When the root says it is answered, check that the worker carried on (7.10) and log `J3 resumed` |
 | `… exited`, or a worker in `error` | Look at its worktree, then 7.13 |
 | A handoff | The next section |
@@ -62,7 +62,7 @@ A blind reviewer's command has the picture and the question and nothing else (th
 
 In this order, each with its line in the log:
 
-1. **Review** (7.14): the commit, the scope of the diff, the one claim that matters most, every picture opened, the QA files untouched. A blind or test review where 7.14 asks for one. What falls short goes back to the same worker, with the evidence.
+1. **Review** (7.14): the commit, the scope of the diff, the one claim that matters most, every picture opened and held against the approved one, the QA files untouched. A blind or test review where 7.14 asks for one. What falls short goes back to the same worker, with the evidence.
 2. **Lessons,** each one classed (section 10). A small shared one, a new entry or better wording, needs no go: log `lesson shared · vehicle-art "Match the lens before the lamps" · J3 · docs/pictures/nettle/lens.png · for the next batch`, and send what has collected in one job, up to the install. Never a push. Anything else that is shared: `… · deferred: needs a go`.
 3. **Downstream** (`routing.md`, section 6): compare the changed paths with the project's table yourself. Route, dispatch or defer each consumer.
 4. **The dashboard file,** if the project has one: the job's entry, with its `subject`, its `kind` and what to `open` first. It goes in before the result line, because the panel shows a result as soon as that is in the log. Then run the two checks that `integrations/herdr-catchup/README.md` gives, in the source checkout that `manifest.json` names (section 10). Never fill in `decided`: that is the person's answer.

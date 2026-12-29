@@ -12,6 +12,21 @@ A blockout is the simplest solid shape on which the person can judge the outline
 2. **Use `reference-match` for the look, scale and cameras.** Mark the ground, centre line, axle centres or mounting holes. On one scale sheet mark the ends, widest section, heights, overhangs, slopes and changes of section. Measure the width of lights, glass or a sign as a share of the face they sit on. Keep each view's scale. A side view tells little about how fast a wing narrows above the tyre.
 3. **Read one working asset through to the game.** Record units, up and forward, origin, scale on import and at draw time, solid shape, ground contact, sockets and what the game supplies. Draw the fixed points on the sheet. Mark any dimension inferred from perspective. If the fixed points disagree with the drawing, show both measurements and hold that choice.
 
+## The gate: the approved picture wins
+
+Do it at the first blockout, and again on the exact export before the handoff.
+
+1. **Lay the model over the approved picture** from every view it has, at one scale, through the cameras of `reference-match`. Open the overlays.
+2. **List every difference you can see,** whatever the numbers say. At the blockout, name what is not built yet.
+3. **Put each one right, or stop and ask.** Send the root the overlay with the place marked, and what each choice would look like. Only the person's yes to that difference lets it stay. Write their yes and its date beside it.
+
+Saying plainly in the handoff what leaves the picture is not a pass. Nor is a reason: a blind reader, the brief, an older model, a budget. Room that must be found is found out of sight.
+
+*Two Banger Rally cars that got past.*
+
+- Piranha, `842aa18`, seen in `docs/pictures/kestrel/j157/d2_old_p8.png` at `b550426`. The pipes left the middle because blind readers named real cars. The front grew 100 mm wider for wheel room and passed as "within, front +4.9%". Both stood in the handoff. Nobody had asked.
+- Orca, `117642a`, `docs/pictures/j154-orca/three-side-by-side.png`. The brief mixed the approved sheet with parts of older models. The worker's own picture shows roof, tail, rear window, tyres and plate plainly wrong, and it was handed in.
+
 ## Budgets
 
 Make a row for each limit the project sets. For each part mark its largest allowed box between neighbours and its share of the triangle budget. Record its dimensions, triangles, materials, texture space, number in view and what is left. Mark your allocations as estimates. Include the parts seen when a door opens or a panel falls off. Count again with `mesh-checks` at blockout, export and handoff.
@@ -40,8 +55,8 @@ Before drawing a wing, agree how far each wheel must go up and down from loaded 
 
 1. **Stand it on the ground.** Draw the full tyre, shoulder and widest sidewall at the game's radius, width, offset and track. Keep rolling radius and displayed radius separate. Apply the display scale once. Measure the signed gap under every tyre on level ground and across a slope. Check the contact shadow and the collision shape. A prop needs the same check at each foot.
 2. **Trace the room it needs.** In the drawn body's frame plot the outermost points at each height, in end and side views. Include steering about the actual pivot, suspension, body lean, pitch and heave together. From runs record common travel, 95th percentile, peak and time past the proposed limit. Name the setup. A spring setting alone gives no arch height.
-3. **Fit the skin around that space.** Allow for the thickness of the folded lip, liner, inner wall, bumper ends and door. Check tyre against actual triangles at both locks, straight and in steps between, at each rise and drop, both sides. Try several wheel angles as it spins. Refine near first touch. Record least clearance, first hit, angle, travel, part and deepest overlap. Look from below and across the lip at the worst pose.
-4. **When they clash**, move hidden returns first. If the outline, running gear or travel must change, stop. Show how many millimetres each choice buys and what the person would see. Keep any accepted clipping in the report.
+3. **Fit that space inside the approved outline.** Allow for the thickness of the folded lip, liner, inner wall, bumper ends and door. Check tyre against actual triangles at both locks, straight and in steps between, at each rise and drop, both sides. Try several wheel angles as it spins. Refine near first touch. Record least clearance, first hit, angle, travel, part and deepest overlap. Look from below and across the lip at the worst pose.
+4. **When they clash**, find the room out of sight: hidden returns, liner, inner wall. Wheel room never moves the outline of an approved picture. If that is not enough, or running gear or travel must change, stop and ask with a picture. Show how many millimetres each choice buys and what the person would see. Clipping that can be seen stays only with their yes.
 
 *Banger Rally examples, different tests.*
 
@@ -71,6 +86,6 @@ Work each joint alone, then with its parent. Measure drift at the pin and closes
 
 ## Look in order, then hold
 
-1. Plain silhouette at player size, then the matched views and overlays in `reference-match`. Fix stance and proportions before details.
+1. Plain silhouette at player size, then the matched views and overlays in `reference-match`. Fix stance and proportions before details. Then pass the gate.
 2. Turn the model under a moving light. Check openings, joins, wheels and the worst measured poses close up. Then use the imported model in the viewer and game with `rendered-review`. Verify the file version, scale, ground and parts in each.
-3. Give the root the comparison, counts, remaining differences and exact export. At a shape hold stop here, even if the numbers pass. Record who released which version before starting `uv-and-paint`. If a later repair changes the approved shape, return to that decision.
+3. Pass the gate again on the exact export. Give the root the overlays, the list with the person's yes beside whatever stays, the counts and the export. At a shape hold stop here, even if the numbers pass. Record who released which version before starting `uv-and-paint`. If a later repair changes the approved shape, return to that decision.

@@ -772,6 +772,59 @@ class IdentificationTest(Base):
                 self.assertNotIn(word, text.lower())
 
 
+class PictureGateTest(Base):
+    """The approved picture wins: whoever builds, checks, asks strangers or reviews is told the same, and none of them something softer.
+    Read from the installed copies, because that is all a worker and the root see."""
+
+    def setUp(self):
+        super().setUp()
+        self.installed()
+
+    def page(self, name: str) -> str:
+        return (self.box.data / name).read_text()
+
+    def skill(self, name: str) -> str:
+        return self.page(f"skills/{name}/SKILL.md")
+
+    def test_the_model_passes_the_gate_at_the_blockout_and_before_the_handoff(self):
+        text = self.skill("model-building")
+        gate = text.split("## The gate: the approved picture wins")[1].split("\n## ")[0]
+        for needed in ("at the first blockout", "again on the exact export before the handoff", "at one scale", "List every difference",
+                       "Put each one right, or stop and ask", "the person's yes", "is not a pass", "out of sight", "`842aa18`", "`117642a`"):
+            self.assertIn(needed, gate)
+        order = text.split("## Look in order, then hold")[1]
+        self.assertEqual(order.count("the gate"), 2)
+        self.assertNotIn("remaining differences", text)
+        clash = next(l for l in text.splitlines() if "**When they clash**" in l)
+        for needed in ("out of sight", "never moves the outline", "stop"):
+            self.assertIn(needed, clash)
+
+    def test_the_other_skills_say_the_same(self):
+        match = self.skill("reference-match")
+        for needed in ("a question to the root before any modelling", "No tolerance excuses", "the person's yes"):
+            self.assertIn(needed, match)
+        for name in ("reference-match", "blind-review"):
+            self.assertNotIn("a decision already written down", self.skill(name), name)
+        self.assertIn("the gate in `model-building`", self.skill("uv-and-paint"))
+        self.assertIn("reference-match", self.skill("rendered-review"))
+
+    def test_strangers_never_change_what_the_person_approved(self):
+        rows = dict(re.findall(r"^\| `([a-z ]+)` \| .+? \| (.+?) \|$", self.skill("identification-check"), re.M))
+        routing = next(l for l in self.page("routing.md").splitlines() if l.startswith("|") and "`converging`" in l)
+        for text in (rows["converging"], routing):
+            self.assertIn("nobody has approved", text)
+            self.assertIn("nothing is changed", text)
+        self.assertIn("what gives it away", rows["converging"])
+        self.assertIn("never changes what an approved picture shows", self.skill("blind-review"))
+
+    def test_whoever_reviews_opens_the_overlay_and_sends_an_unasked_difference_back(self):
+        guide = self.page("agent.md")
+        review = guide.split("### 7.14 ")[1].split("\n### ")[0]
+        for needed in ("**The approved picture wins.**", "before you read the worker's", "the person's yes", "goes back"):
+            self.assertIn(needed, review)
+        self.assertIn("never tells a worker to leave an approved picture", guide.split("### 7.5 ")[1].split("\n### ")[0])
+
+
 class TrackTest(Base):
     """A road to be driven: one role lays it and measures what a driver will feel, another makes the place look right.
     Read from the installed copies, because that is all a worker and the root see."""
