@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import re
 import shlex
@@ -23,7 +24,7 @@ SRC = Path(__file__).resolve().parents[1]
 JME = SRC / "profiles" / "jme.conf"
 GAMEDEV = SRC / "packs" / "gamedev"
 ROLES = ["audio-engineer", "environment-artist", "game-designer", "gameplay-engineer", "playtester", "release-manager",
-         "simulation-engineer", "test-reviewer", "ui-ux-designer", "vehicle-artist", "visual-reviewer"]
+         "simulation-engineer", "test-reviewer", "track-builder", "ui-ux-designer", "vehicle-artist", "visual-reviewer"]
 CORE_ROLES = ["release-manager", "test-reviewer", "ui-ux-designer", "visual-reviewer"]
 COORDINATOR = "coordinator"  # no worker: it runs them for the root. Its own tests are in test_coordinator.py
 DESIGN_SKILLS = ["visual-consistency", "interaction-design", "design-system", "visual-regression"]
@@ -38,6 +39,7 @@ EXPECTED = {
     "ui-ux-designer": ASTRA,
     "gameplay-engineer": FABLE_HIGH, "release-manager": FABLE_HIGH, "playtester": FABLE_HIGH,
     "simulation-engineer": FABLE_MAX, "game-designer": FABLE_MAX, "audio-engineer": FABLE_MAX,
+    "track-builder": OPUS_MAX,
 }
 FAKE_ZSHRC = """\
 codexjj() { print -r -- "codexjj|$PWD|$*" >> "$HOME/launch.log" }
@@ -147,7 +149,7 @@ class InstallTest(Base):
         self.assertIn("would create", done.stdout)
         self.assertEqual(self.box.files(), before)
 
-    def test_writes_twelve_templates_and_stays_in_its_two_folders(self):
+    def test_writes_thirteen_templates_and_stays_in_its_two_folders(self):
         self.installed()
         self.assertEqual(sorted(p.stem for p in self.box.templates.glob("*.md")), sorted([COORDINATOR, *ROLES]))
         for name in self.box.files():
@@ -299,6 +301,7 @@ class InstallTest(Base):
         self.assertIn(f"launcher fable-max: {FABLE_MAX} (usual for: audio-engineer, game-designer, simulation-engineer)",
                       done.stdout)
         self.assertIn(f"launcher opus-high: {OPUS_HIGH} (usual for: no role; by label only)", done.stdout)
+        self.assertIn(f"launcher opus-max: {OPUS_MAX} (usual for: track-builder)", done.stdout)
         snippet = self.box.install("snippet").stdout
         for page in ("agent.md", "routing.md", "examples/project-context.md"):
             self.assertIn(f"`{self.box.data / page}`", snippet)
@@ -355,9 +358,10 @@ class InstallTest(Base):
     def test_jamies_profile_keeps_each_roles_usual_launcher_and_adds_stand_ins_no_role_uses(self):
         text = JME.read_text()
         roles = text.split("\n[roles]\n")[1]
-        for stand_in in ("opus-high", "opus-max", "sonnet-high"):
+        for stand_in in ("opus-high", "sonnet-high"):
             self.assertIn(f"[launcher:{stand_in}]", text)
             self.assertNotIn(stand_in, roles)
+        self.assertEqual([l for l in roles.splitlines() if l.endswith("= opus-max")], ["track-builder = opus-max"])
         self.assertIn("audio-engineer = fable-max", roles)
         self.assertNotIn("--fallback-model", "".join(l for l in text.splitlines() if not l.startswith("#")))
 
@@ -476,8 +480,8 @@ class PackTest(Base):
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "roles").glob("*.md")),
                          sorted(set(ROLES) - set(CORE_ROLES)))
         self.assertEqual(sorted(p.parent.name for p in (GAMEDEV / "skills").glob("*/SKILL.md")),
-                         sorted(AUDIO_SKILLS + ["identification-check", "mesh-checks", "playtest-run"]))
-        self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "vehicle-art"])
+                         sorted(AUDIO_SKILLS + ["identification-check", "mesh-checks", "playtest-run", "track-building"]))
+        self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "track", "vehicle-art"])
 
     def test_a_pack_installs_side_by_side_with_the_core(self):
         self.installed()
@@ -530,7 +534,7 @@ class LessonPruningTest(Base):
         done = self.box.install("lessons")
         self.assertEqual(done.returncode, 0, done.stderr)
         counts = dict(re.findall(r"^([a-z-]+): (\d+) of 30 ", done.stdout, re.M))
-        self.assertEqual(sorted(counts), ["all", "art", "audio", "engineering", "release", "vehicle-art"])
+        self.assertEqual(sorted(counts), ["all", "art", "audio", "engineering", "release", "track", "vehicle-art"])
         self.assertTrue(all(int(n) <= 30 for n in counts.values()), counts)
         self.assertNotIn("warning:", self.installed().stdout)
         copy = self.copy_with(-6)
@@ -717,6 +721,108 @@ class IdentificationTest(Base):
         for word in ("safe to use", "infring", "cleared", "copyright"):
             for text in (self.section, self.skill.split("Never write")[0]):
                 self.assertNotIn(word, text.lower())
+
+
+class TrackTest(Base):
+    """A road to be driven: one role lays it and measures what a driver will feel, another makes the place look right.
+    Read from the installed copies, because that is all a worker and the root see."""
+
+    PARTS = ("Bumps and undulations", "Lean with the bend", "Lean against the bend", "Straights and climbs",
+             "Flow and rhythm", "Width, pinches and a slower way", "Cautions", "Road ends", "Put it before the person")
+
+    def setUp(self):
+        super().setUp()
+        self.installed()
+        self.role = (self.box.templates / "track-builder.md").read_text()
+        self.skill = (self.box.data / "skills" / "track-building" / "SKILL.md").read_text()
+
+    def part(self, title: str) -> str:
+        """What the skill says under one heading, as far as the next."""
+        self.assertIn(f"# {title}\n", self.skill)
+        return re.split(r"^#+ ", self.skill.split(f"# {title}\n", 1)[1], maxsplit=1, flags=re.M)[0]
+
+    def test_whoever_lays_a_road_gets_the_skill_and_the_lessons_and_no_other_role_does(self):
+        for needed in ("skills/track-building/SKILL.md", "skills/measure-first/SKILL.md", "skills/handoff/SKILL.md",
+                       "lessons/track.md", "lessons/all.md", "You cannot drive it", "untried", "beside the old one",
+                       "Say what got less", "hc send <root>"):
+            self.assertIn(needed, self.role)
+        for role in ROLES:
+            if role != "track-builder":
+                other = (self.box.templates / f"{role}.md").read_text()
+                self.assertNotIn("track-building", other, role)
+                self.assertNotIn("lessons/track.md", other, role)
+        lessons = [l for l in (self.box.data / "lessons" / "track.md").read_text().splitlines() if l.startswith("- ")]
+        self.assertGreaterEqual(len(lessons), 5)
+        for line in lessons:
+            self.assertRegex(line, r"^- \*\*.+\*\* .+ \*Evidence:\* .*(\d{4}|\*\*not yet located)", line)
+
+    def test_each_part_of_a_road_is_something_to_do_and_something_to_check(self):
+        for title in self.PARTS:
+            part = self.part(title)
+            for needed in ("- **Do:** ", "- **Check:** "):
+                self.assertIn(needed, part, title)
+        self.assertIn("smoothest line", self.part("Bumps and undulations"))  # one easy side undoes a rough stretch
+        self.assertIn("before it bends", self.part("Lean with the bend"))
+        self.assertIn("the same way", self.part("Lean against the bend"))
+        self.assertIn("not only the steepest", self.part("Straights and climbs"))
+        self.assertIn("before you change the road", self.part("Cautions"))
+        self.assertIn("carry on", self.part("Road ends"))
+
+    def test_the_sums_on_paper_give_the_answers_written_beside_them(self):
+        paper = self.part("Before you lay anything")
+
+        def example(pattern: str) -> list[float]:
+            found = re.search(pattern, paper)
+            self.assertIsNotNone(found, pattern)
+            return [float(number) for number in found.groups()]
+
+        kmh, radius, pull = example(r"([\d.]+) km/h round ([\d.]+) m: ([\d.]+) g")
+        exact = (kmh / 3.6) ** 2 / (9.81 * radius)
+        self.assertAlmostEqual(pull, exact, delta=0.005)
+        rolls, hidden, in_100 = example(r"rolls ([\d.]+) degrees a g hides ([\d.]+) degrees of lean, ([\d.]+) in 100")
+        self.assertAlmostEqual(hidden, rolls * exact, delta=0.05)
+        self.assertAlmostEqual(in_100, 100 * math.tan(math.radians(rolls * exact)), delta=0.5)
+        high, long, kmh, felt, longer, less = example(
+            r"([\d.]+) m high and ([\d.]+) m long at ([\d.]+) km/h: ([\d.]+) g\. ([\d.]+) m long: ([\d.]+) g")
+        self.assertAlmostEqual(felt, 2 * high * (kmh / 3.6 / long) ** 2, delta=0.005)
+        self.assertAlmostEqual(less, 2 * high * (kmh / 3.6 / longer) ** 2, delta=0.005)
+        self.assertGreater(longer, long)  # the same height, longer: seen and hardly felt
+        fast, safe, braking, metres = example(r"from ([\d.]+) km/h to ([\d.]+) at ([\d.]+) m/s²: ([\d.]+) m")
+        self.assertAlmostEqual(metres, fast / 3.6 * 2 + ((fast / 3.6) ** 2 - (safe / 3.6) ** 2) / (2 * braking), delta=0.5)
+
+    def test_it_measures_what_reaches_the_driver_and_trusts_no_measurement_untried(self):
+        self.assertIn("a road they like", self.part("Before you lay anything"))
+        for needed in ("the person's usual car", "on-and-off keys", "the whole road", "one they turned down",
+                       "cannot tell the two apart", "from the driver's camera", "what got less"):
+            self.assertIn(needed, self.part("Measure what a driver will feel"))
+        steps = re.findall(r"^\d\. (.+)$", self.part("When something you built does not show"), re.M)
+        order = ("the game loaded", "standing still", "Where does it come", "takes it away at speed", "Which line", "enough of it")
+        self.assertEqual(len(steps), len(order), steps)
+        for step, needed in zip(steps, order):
+            self.assertIn(needed, step)
+        for needed in ("fun", "fair", "questions for the person"):
+            self.assertIn(needed, self.part("What no number says"))
+        for needed in ("one key each", "what got less", "numbered questions", "nobody has driven it", "their words and the date"):
+            self.assertIn(needed, self.part("Put it before the person"))
+
+    def test_what_nobody_has_driven_is_marked_and_has_a_place_for_its_findings(self):
+        place = self.part("Not yet proven")
+        for needed in ("More than one slope across", "changes along", "Nobody has driven", "Findings go here"):
+            self.assertIn(needed, place)
+
+    def test_how_a_place_looks_and_how_a_road_drives_are_two_roles(self):
+        rows = dict(re.findall(r"^\| (.+?) \| `([a-z-]+)` \|", (self.box.data / "routing.md").read_text(), re.M))
+        subjects = {role: subject for subject, role in rows.items()}
+        self.assertIn("looks", subjects["environment-artist"])
+        self.assertIn("drive", subjects["track-builder"])
+        self.assertNotIn("stage", subjects["environment-artist"])  # a stage is both, and the page says how it is split
+        self.assertIn("**A new stage is two jobs.**", (self.box.data / "routing.md").read_text())
+        artist = (self.box.templates / "environment-artist.md").read_text()
+        for text, needed in ((artist, "how a road drives"), (self.role, "environment artist"), (self.role, "simulation engineer")):
+            self.assertIn(needed, text.lower())
+        guide = (self.box.data / "agent.md").read_text()
+        for needed in ("The thirteen roles:", "and eight from the `gamedev` pack", "`track-builder`", "`track-building`"):
+            self.assertIn(needed, guide)
 
 
 class OtherUserTest(Base):
@@ -1367,7 +1473,7 @@ class HcCase(unittest.TestCase):
 
 @unittest.skipUnless(shutil.which("hc") and shutil.which("zsh"), "hc and zsh are needed")
 class HcTest(HcCase):
-    def test_hc_itself_lists_the_eleven_roles_with_their_commands(self):
+    def test_hc_itself_lists_the_twelve_roles_with_their_commands(self):
         listed = {t["name"]: t for t in json.loads(self.hc("templates", "--json").stdout)["templates"]}
         for role, expected in EXPECTED.items():
             self.assertIn(role, listed)
