@@ -1,6 +1,6 @@
 ---
 name: track-building
-description: Use when laying out, changing or measuring a road to be driven in a game (a rally stage, a track, a circuit, or one stretch of any), and when something built into a road cannot be felt.
+description: Use when laying out, changing or measuring a road to be driven in a game (a rally stage, a track, a circuit, or one stretch of any), when placing or checking the props beside one, and when something built into a road cannot be felt.
 ---
 # Track building
 
@@ -62,6 +62,56 @@ A driver feels what reaches them at the speed they drive, not what is in the fil
 
 - **Do:** Let the road carry on past both ends and out of sight, behind something believable that would stop a car, with an unseen wall behind that. Nothing on the driven road moves for it.
 - **Check:** Send cars at both ends: fast, from each side, through the air. Look at both from the driver's camera.
+
+## Place the props
+
+Trees, rocks, fences, walls, signs, buildings, crowd things, gates: all that stands where a car can reach it, or between the driver and the road.
+
+- **Who does what.** You place each one and check it. The environment artist makes the things themselves and gives the place its look, the far scenery included. What will not stand well where the road needs it goes back to them or is left out, and you say so.
+- **A solid prop is part of the road.** Moving one changes a road that somebody has driven, so it belongs to a new road. After any change to the road or the ground, check them all again.
+
+### Why it is there
+
+- **Do:** Give each prop, or group, one job for the driver: which way the road goes, where to brake, how fast they are going, where they are, or that there is no way through. What has no job stands further back.
+- **Check:** The reason for each group, in a line. From the driver's camera, that none says something false: a gap in the trees reads as the road.
+
+### Clear of the cars
+
+- **Do:** Leave room where a mistake takes a car: outside a bend and after it, past a brow, beside a landing. Nothing solid stands where cars come down, on the racing line, in the run-off or on the slower way. Close a shortcut with something that is seen to be solid. *For example,* metres past the road's edge: 4 at least, 6.5 inside a bend, 10 outside it and for 40 m after, 9 from just before a jump to 70 m past it.
+- **Check:** Measure from the nearest part, branches and overhang too, not from the middle: to the road's edge, and to where cars really went in every run you have, with the quickest car, the late turn-in and the landings. A pinch is meant to be close: list it apart.
+
+### On the ground
+
+- **Do:** Give each kind its own rule. A trunk may go in as far as the low side of a slope. A built thing needs ground level enough for its base, or legs. A fence or a wall follows the ground piece by piece. Beside a leaned road or a bank, take the height of the ground at that spot, not of the road. Then turn its front the right way.
+- **Check:** Rays down onto the ground the game loaded, under the corners, sides and middle of the base: the most air under it and the deepest it goes in. Always both, because the cure for one causes the other. How much of it still shows, and which way it faces. *For example,* for built things: 0.06 m of air, 0.2 m sunk.
+
+### Not through anything
+
+- **Do:** Leave a gap between any two, and room for what moves: a gate that opens, a branch in the wind.
+- **Check:** The real shapes, turned and scaled, against the road, water, rising ground, bridges and each other. Circles on a map miss a roof or a branch. For faces that lie almost on one another, see "Surfaces that sit close together" in `mesh-checks`.
+
+### Solid where it looks solid
+
+- **Do:** Make it solid where it is seen to be, and as high as a car can fly there. What looks heavy stops a car, and what looks light gives way. What a car can drive through looks soft, or stands out of reach.
+- **Check:** Draw the solid shape over the picture: the widest gap between the two, each way. Send a car at each kind: slowly, fast, sideways and through the air.
+
+### Hides nothing
+
+- **Do:** Keep the next bend, a brow, a landing and every caution in view. Low things go inside a bend. Tall ones go outside it, where they show the way round.
+- **Check:** From the height of the driver's camera, left, middle and right, every few metres of the approach: is the line to the road and to the caution open from as far off as the warning sum asks? Leaves block it too. Look again in the worst light and weather.
+
+### What it costs to draw
+
+- **Do:** Use few models, many times, in groups. A group is drawn whole if any of it is in view, so bigger ones save draw calls and cost triangles. Size near and far ones apart.
+- **Check:** With `measure-first`, at the fullest view: frame time before and after, draw calls and triangles, shadows included. *For example,* groups four times as wide took one road from 395 calls to 120, and the graphics card from 8.2 ms to 10.5.
+
+### Every one by numbers, then the worst by eye
+
+1. **Try the check first** on props put wrong on purpose: one in the air, one buried, one on the road, one back to front, one inside another. It has to find them all.
+2. **Measure every prop, not a sample.** A row for each: what it is, metres along the road and which side, room, air, depth, facing, overlap, solid against seen, what it hides. List each fault, and the worst few of each measure even when none is a fault.
+3. **Say what the check did not cover.** Fences, gates and things placed by hand are easily left out. Those are unmeasured, not fine.
+4. **Then look at the worst ones** in the driver's view, coming up to them and going past, and once from close by. Then look along the whole road, as for any road ("Measure what a driver will feel", step 5).
+5. **Report** how many were measured, how many were wrong and in what way, what moved and what was left out.
 
 ## Measure what a driver will feel
 

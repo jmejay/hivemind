@@ -78,7 +78,7 @@ Which role takes which subject, and the skills that role reads. `install` checks
 |---|---|---|
 | A car or other vehicle: its model, textures, paint, and how it looks in the engine | `vehicle-artist` | identification-check, reference-match, rendered-review, mesh-checks, blind-review, handoff |
 | How a place looks: scenery, terrain, textures, light, weather | `environment-artist` | rendered-review, reference-match, mesh-checks, blind-review, measure-first, handoff |
-| How a road drives: a rally stage, a track or a circuit, its line, climbs, lean, bumps, width, warnings and ends, and what a driver will feel | `track-builder` | track-building, measure-first, rendered-review, handoff |
+| How a road drives: a rally stage, a track or a circuit, its line, climbs, lean, bumps, width, warnings and ends, where its props stand, and what a driver will feel | `track-builder` | track-building, mesh-checks, measure-first, rendered-review, handoff |
 | "Does this look right?": an outside look at a picture | `visual-reviewer` | none |
 | What the player does and what the game does back: input, rules, game flow, menus, saves | `gameplay-engineer` | measure-first, rendered-review, handoff |
 | What the game computes: physics, handling, AI, generation, determinism, performance | `simulation-engineer` | measure-first, rendered-review, handoff |
@@ -91,7 +91,7 @@ Which role takes which subject, and the skills that role reads. `install` checks
 | None: it runs the workers for all of them. One for each project, started by the root (section 7.17 of the guide) | `coordinator` | coordinate, blind-review |
 
 - **Two subjects in one message are two jobs.**
-- **A new stage is two jobs.** `track-builder` lays the road, and the person drives it. Then `environment-artist` dresses it. Physics, and the generator that all roads share, are `simulation-engineer`'s.
+- **A new stage is two jobs.** `track-builder` lays the road, and the person drives it. Then `environment-artist` dresses it and makes its props, and `track-builder` places and checks them. Physics, and the generator that all roads share, are `simulation-engineer`'s.
 - **A subject between two roles** goes to the role whose paths it changes. The other is asked for a review or a measurement, as a job of its own.
 - **A subject with no line** needs a new role first (section 9 of the guide). Do not stretch the nearest role over it without saying so.
 - **The role says who. It does not say which model.** That is section 5.

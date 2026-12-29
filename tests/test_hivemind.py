@@ -756,6 +756,8 @@ class TrackTest(Base):
 
     PARTS = ("Bumps and undulations", "Lean with the bend", "Lean against the bend", "Straights and climbs",
              "Flow and rhythm", "Width, pinches and a slower way", "Cautions", "Road ends", "Put it before the person")
+    PROPS = ("Why it is there", "Clear of the cars", "On the ground", "Not through anything", "Solid where it looks solid",
+             "Hides nothing", "What it costs to draw")
 
     def setUp(self):
         super().setUp()
@@ -784,7 +786,7 @@ class TrackTest(Base):
             self.assertRegex(line, r"^- \*\*.+\*\* .+ \*Evidence:\* .*(\d{4}|\*\*not yet located)", line)
 
     def test_each_part_of_a_road_is_something_to_do_and_something_to_check(self):
-        for title in self.PARTS:
+        for title in self.PARTS + self.PROPS:
             part = self.part(title)
             for needed in ("- **Do:** ", "- **Check:** "):
                 self.assertIn(needed, part, title)
@@ -831,6 +833,21 @@ class TrackTest(Base):
             self.assertIn(needed, self.part("What no number says"))
         for needed in ("one key each", "what got less", "numbered questions", "nobody has driven it", "their words and the date"):
             self.assertIn(needed, self.part("Put it before the person"))
+
+    def test_props_are_placed_by_one_role_made_by_the_other_and_every_one_is_measured(self):
+        artist = (self.box.templates / "environment-artist.md").read_text()
+        self.assertIn("You place each one and check it. The environment artist makes", self.part("Place the props"))
+        self.assertIn("You also place what stands beside them", self.role)
+        self.assertIn("the track builder places and checks them", artist)
+        self.assertIn("`track-builder` places and checks them", (self.box.data / "routing.md").read_text())
+        ground = self.part("On the ground")
+        for needed in ("the most air under it and the deepest it goes in", "which way it faces", "the ground the game loaded"):
+            self.assertIn(needed, ground)
+        self.assertIn("`mesh-checks`", self.part("Not through anything"))  # so whoever places them is given it
+        self.assertIn("skills/mesh-checks/SKILL.md", self.role)
+        steps = re.findall(r"^\d\. (.+)$", self.part("Every one by numbers, then the worst by eye"), re.M)
+        for step, needed in zip(steps, ("wrong on purpose", "not a sample", "did not cover", "the driver's view", "left out"), strict=True):
+            self.assertIn(needed, step)
 
     def test_what_nobody_has_driven_is_marked_and_has_a_place_for_its_findings(self):
         place = self.part("Not yet proven")
