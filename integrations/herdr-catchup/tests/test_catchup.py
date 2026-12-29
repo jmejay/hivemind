@@ -210,9 +210,9 @@ class ProjectTest(Base):
             self.assertEqual((said["project"]["root"], len(said["unread"])), (str(self.project), 1), start)
 
     def test_a_git_environment_left_over_from_another_repository_does_not_lead_elsewhere(self):
-        self.repository()
+        tree = self.repository()
         self.env["GIT_DIR"] = str(self.root / "elsewhere")
-        self.assertEqual(self.board("--from", str(self.project))["project"]["root"], str(self.project))
+        self.assertEqual(self.board("--from", str(tree))["project"]["root"], str(self.project))
 
     def test_a_named_project_is_used_exactly_as_named(self):
         tree = self.repository()
@@ -445,11 +445,7 @@ class FailClosedTest(Base):
     def test_a_log_that_may_not_be_written(self):
         self.path().chmod(0o444)
         self.addCleanup(self.path().chmod, 0o644)
-        before = self.files()
-        code, said = self.mark("J3 r1")
-        self.assertEqual(code, 1)
-        self.assertIn("could not be written", said["why"])
-        self.assertEqual(self.files(), before)
+        self.held("could not be written")
 
     def test_a_log_another_program_holds(self):
         catchup = load()
@@ -474,6 +470,15 @@ class FailClosedTest(Base):
         with mock.patch.object(catchup.os, "fsync", saved_over), self.assertRaisesRegex(catchup.Refused, "not in the log"):
             catchup.mark(self.project, "J3", "r1", catchup.listing(self.project)["unread"][0]["seal"])
         self.assertEqual(self.keys(), ["UNREAD J3 r1"])
+
+    def test_a_log_that_is_gone_by_the_time_of_the_press(self):
+        catchup = load()
+        seal = self.item("J3 r1")["seal"]
+        found = catchup.log_folder(self.project)
+        self.path().unlink()
+        with mock.patch.object(catchup, "log_folder", return_value=found), self.assertRaisesRegex(catchup.Refused, "gone"):
+            catchup.mark(self.project, "J3", "r1", seal)
+        self.assertEqual(self.files(), {})
 
     def test_a_job_and_revision_nobody_wrote_down(self):
         self.assertIn("no result line", self.mark("J8 r1", "0" * 64)[1]["why"])
@@ -527,6 +532,24 @@ class TogetherTest(Base):
         self.assertGreater(len(wrote), 20)
         self.assertEqual(sorted(line.split(" read ")[0] for line in added if not line.startswith("J90")), sorted(seals))
         self.assertEqual(self.keys(), [])
+
+    def test_what_was_written_while_a_press_waited_for_the_log_counts(self):
+        shown = result("J3 r1")
+        for name, added, why in (("read", 'J3 r1 read · "read J3" (the person, 28 Dec 10:20)', "already"),
+                                 ("changed", result("J3 r1", stage="live"), "more than once")):
+            with self.subTest(name):
+                self.path().write_text(f"{shown}\nJ3 r1 reported · x\n", encoding="utf-8")
+                seal = self.item("J3 r1")["seal"]
+                with self.path().open("rb") as other:
+                    fcntl.flock(other, fcntl.LOCK_EX)
+                    press = self.start("J3 r1", seal)
+                    time.sleep(0.6)
+                    self.log(DAY, added)
+                    before = self.files()
+                said = json.loads(press.communicate(timeout=60)[0])
+                self.assertFalse(said["ok"], said)
+                self.assertIn(why, said["why"])
+                self.assertEqual(self.files(), before)
 
     def test_a_log_replaced_while_waiting_for_it_gets_the_line_in_its_new_file(self):
         self.log(DAY, result("J3 r1"), "J3 r1 reported · x")

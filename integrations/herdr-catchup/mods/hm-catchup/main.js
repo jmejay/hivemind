@@ -6,7 +6,7 @@
 // anything is uncertain. Opening, refreshing or scrolling writes nothing, and reading approves nothing.
 
 import { View, div } from "gpui-kit";
-import { v_flex, h_flex, Button, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, Button, Scrollbar, ScrollHandle } from "gpui-base";
 import { exec, watchFolder, focused, terminals, spaces, props, appHome, theme, nextCommand, pickFolder, run, checking, closeOverlay } from "herdr";
 
 const LOG = /^worker-log-.*\.md$/;
@@ -28,7 +28,7 @@ function day(log) {
   return month ? `${Number(date)} ${MONTHS[month - 1]}` : "";
 }
 
-const summary = (item) => item.what || item.line.replace(/^J\d+ r\d+ result\s*(· )?/, "");
+const summary = (item, most) => plain(item.what || item.line.replace(/^J\d+ r\d+ result\s*(· )?/, ""), most) || "No summary written down";
 const needsNothing = (text) => /^(nothing|none|no)\.?$/i.test(text);
 
 // Arguments go to the program as they are, with no shell in between, and none of them is text from a log.
@@ -56,7 +56,7 @@ export default class CatchUp extends View {
     this.stops = [];      // what the keyboard can go to, in the order drawn
     this.cursor = null;   // the row last marked by keyboard
     this.hovered = this.menu = this.asking = this.again = this.fresh = false;
-    this.watching = this.watcher = null;
+    this.watching = null; // the folder being watched, as { folder, now }
     this.handle = cx.focus_handle();
     this.handles = Object.fromEntries(["project", "refresh", "choose", "follow"].map((id) => [id, cx.focus_handle()]));
     this.scroll = ScrollHandle.new();
@@ -184,20 +184,19 @@ export default class CatchUp extends View {
   }
 
   watch(folder, cx) {
-    if (folder === this.watching) return;
-    this.watching = folder;
-    this.watcher?.cancel();
-    if (!folder) return;
+    if (folder === (this.watching?.folder ?? null)) return;
+    this.watching?.now?.cancel();
+    const mine = folder ? { folder, now: null } : null;
+    this.watching = mine;
+    if (!mine) return;
     cx.spawn(async (cx) => {
-      while (this.watching === folder) {
-        let paths;
+      while (this.watching === mine) {
+        let paths = [];
         try {
-          paths = await (this.watcher = watchFolder(folder));
-        } catch {
-          paths = [];
-        }
-        if (this.watching !== folder) return;
-        if (!paths.length) await cx.sleep(LOOK_EVERY);
+          paths = await (mine.now = watchFolder(folder));
+        } catch { /* It cannot be watched: look now and then instead. */ }
+        if (this.watching === mine && !paths.length) await cx.sleep(LOOK_EVERY);
+        if (this.watching !== mine) return;
         // The folder itself in the batch means that anything may have changed.
         if (!paths.length || paths.some((path) => LOG.test(baseName(path)) || baseName(path) === baseName(folder))) this.load(cx);
       }
@@ -208,8 +207,9 @@ export default class CatchUp extends View {
 
   holdOn(row) { return this.board?.hold ?? row.item.hold; }
 
-  read(row, cx) {
-    if (row.state !== "unread" || this.holdOn(row)) return;
+  /** `item` is the result as it was drawn: if the log has other words for it by now, the helper refuses. */
+  read(row, item, cx) {
+    if (!this.rows.includes(row) || row.state !== "unread" || this.holdOn(row)) return;
     row.state = "saving";
     row.note = null;
     if (row.handle.is_focused()) {
@@ -217,7 +217,7 @@ export default class CatchUp extends View {
       this.handle.focus();  // not on to the next result: Enter twice marks one
     }
     cx.notify();
-    const { job, rev, seal } = row.item;
+    const { job, rev, seal } = item;
     cx.spawn(async (cx) => {
       const said = await helper(["mark", "--project", row.root, "--job", job, "--rev", rev, "--seal", seal]);
       row.state = said.ok ? "read" : "unread";
@@ -268,12 +268,12 @@ export default class CatchUp extends View {
 
   // --- drawing
 
-  button(t, id, name, handle, { on = true, key, place, click }) {
+  button(t, id, name, handle, { on = true, quiet = false, key, place, click }) {
     this.stops.push({ handle, on, key, place });
-    return Button.new(id).flex_none().h(24).flex().items_center().justify_center().rounded(5).border(1).border_color(t.chrome)
-      .text_size(11).text_color(on ? t.foreground : t.muted)
+    return Button.new(id).flex_none().h(24).px(quiet ? 4 : 10).flex().items_center().justify_center().rounded(5).border(1)
+      .border_color(quiet ? t.chrome : on ? t.accent : t.border).text_size(11).text_color(on ? t.foreground : t.muted)
       .when(on, (el) => el.cursor_pointer().hover((s) => s.bg(t.hover)))
-      .focus((s) => s.bg(t.selected).border_color(t.foreground))
+      .focus((s) => (quiet ? s.bg(t.selected).border_color(t.foreground) : s.bg(t.accent).text_color(t.chrome).border_color(t.foreground)))
       .disabled(!on).accessibility_label(name).track_focus(handle)
       .on_mouse_down("left", this.pressed).on_click(click);
   }
@@ -283,20 +283,19 @@ export default class CatchUp extends View {
     const name = this.board ? plain(this.board.project.name, 60) : "";
     return h_flex().flex_none().h(32).px(8).gap(6).items_center()
       .child(this.button(t, "project", `Catch Up${name && `: ${name}`}. Which project to show`, this.handles.project,
-        { click: (_e, cx) => { this.menu = !this.menu; cx.notify(); } })
-        .flex_1().min_w(0).px(4).gap(6).justify_start()
+        { quiet: true, click: (_e, cx) => { this.menu = !this.menu; cx.notify(); } })
+        .flex_1().min_w(0).gap(6).justify_start()
         .child(div().flex_none().text_size(12).font_semibold().text_color(t.muted).child("Catch Up"))
         .when(!!name, (el) => el.child(div().min_w(0).truncate().text_size(12).child(name)))
         .child(div().flex_none().text_size(10).text_color(t.muted).child(this.menu ? "▴" : "▾")))
       .when(!!this.board, (el) => el.child(div().id("count").role("status").flex_none().text_size(11).text_color(unread ? t.foreground : t.muted)
         .child(`${unread} unread${pending ? ` · ${pending} pending` : ""}`)))
-      .child(this.button(t, "refresh", "Refresh", this.handles.refresh, { click: (_e, cx) => this.load(cx, true) })
+      .child(this.button(t, "refresh", "Refresh", this.handles.refresh, { quiet: true, click: (_e, cx) => this.load(cx, true) })
         .w(24).text_size(13).tooltip("Read the log again").child("↻"));
   }
 
   chooseButton(t) {
-    return this.button(t, "choose", "Choose a project folder…", this.handles.choose, { click: (_e, cx) => this.choose(cx) })
-      .px(10).border_color(t.accent).child("Choose a project folder…");
+    return this.button(t, "choose", "Choose a project folder…", this.handles.choose, { click: (_e, cx) => this.choose(cx) }).child("Choose a project folder…");
   }
 
   chooser(t) {
@@ -307,30 +306,30 @@ export default class CatchUp extends View {
       .when(!!this.board, (el) => el.child(say(`Log folder: ${plain(this.board.project.logs)}`)))
       .when(!fixed, (el) => el.child(h_flex().flex_wrap().gap(6).child(this.chooseButton(t))
         .when(!!chosen, (el) => el.child(this.button(t, "follow", "Follow the terminal", this.handles.follow, { click: (_e, cx) => this.follow(cx) })
-          .px(10).border_color(t.accent).child("Follow the terminal")))));
+          .child("Follow the terminal")))));
   }
 
   heading(t, id, label, count, hint) {
-    return v_flex().px(12).pt(10).pb(6).gap(2)
+    return v_flex().flex_none().px(12).pt(10).pb(6).gap(2)
       .child(h_flex().id(id).role("heading").gap(6).items_center()
         .child(div().text_size(11).font_semibold().text_color(t.foreground).child(label))
         .child(div().text_size(11).text_color(t.muted).child(String(count))))
       .child(div().text_size(11).text_color(t.muted).child(hint));
   }
 
-  notice(t, text) { return div().px(12).py(8).text_size(11).text_color(t.blocked).child(plain(text)); }
+  notice(t, text) { return div().flex_none().px(12).py(8).text_size(11).text_color(t.blocked).child(plain(text)); }
 
   /** One result. `end` is what stands on the right of its first line, `below` what is said under it. */
   result(t, item, when, end, below) {
     const part = (label, text, loud = false) => h_flex().items_start().gap(8)
       .child(div().flex_none().w(60).text_size(11).text_color(loud ? t.blocked : t.muted).when(loud, (el) => el.font_semibold()).child(label))
       .child(div().flex_1().min_w(0).text_size(11).text_color(text ? t.foreground : t.muted).when(loud, (el) => el.font_semibold()).child(plain(text || "not written down")));
-    return v_flex().id(`row-${item.job}-${item.rev}`).role("list_item").px(12).pt(6).pb(10).gap(4).border_t(1).border_color(t.border)
+    return v_flex().id(`row-${item.job}-${item.rev}`).role("list_item").flex_none().px(12).pt(6).pb(10).gap(4).border_t(1).border_color(t.border)
       .child(h_flex().h(24).gap(8).items_center()
         .child(div().flex_none().text_size(12).font_semibold().child(`${item.job} ${item.rev}`))
         .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(when))
         .when(!!end, (el) => el.child(end)))
-      .child(div().pb(2).text_size(12).child(plain(summary(item)) || "No summary written down"))
+      .child(div().pb(2).text_size(12).line_height("17px").child(summary(item)))
       .when(!!item.stage, (el) => el.child(part("Stage", item.stage)))
       .when(!!item.see, (el) => el.child(part("See", item.see)))
       .child(part("Needs you", item.needs, !!item.needs && !needsNothing(item.needs)))
@@ -345,8 +344,8 @@ export default class CatchUp extends View {
       return this.result(t, item, `posted ${day(item.posted)}`, div().flex_none().px(10).text_size(11).text_color(t.done).child("✓ Read")).opacity(0.7);
     }
     const on = state === "unread" && !this.holdOn(row);
-    const button = this.button(t, `read-${item.job}-${item.rev}`, `I read it: ${key}, ${plain(summary(item), 160)}`, row.handle,
-      { on, key, place, click: (_e, cx) => this.read(row, cx) }).px(10).border_color(on ? t.accent : t.border).child(state === "saving" ? "Saving…" : "I read it");
+    const button = this.button(t, `read-${item.job}-${item.rev}`, `I read it: ${key}, ${summary(item, 160)}`, row.handle,
+      { on, key, place, click: (_e, cx) => this.read(row, item, cx) }).child(state === "saving" ? "Saving…" : "I read it");
     return this.result(t, item, `posted ${day(item.posted)}`, button, item.hold ?? row.note);
   }
 
@@ -360,10 +359,10 @@ export default class CatchUp extends View {
     const { board, rows } = this;
     const header = this.header(t), menu = this.menu ? this.chooser(t) : null;
     const list = [];
-    const more = (all) => { if (all.length > MOST) list.push(div().px(12).py(8).text_size(11).text_color(t.muted).child(`${all.length - MOST} more, not drawn here`)); };
+    const more = (all) => { if (all.length > MOST) list.push(div().flex_none().px(12).py(8).text_size(11).text_color(t.muted).child(`${all.length - MOST} more, not drawn here`)); };
     if (!board) {
-      list.push(div().px(12).py(10).text_size(12).text_color(t.muted).child(plain(this.why ?? "Reading the run log…")));
-      if (this.why && !menu && !props()?.project) list.push(h_flex().px(12).child(this.chooseButton(t)));
+      list.push(div().flex_none().px(12).py(10).text_size(12).line_height("17px").text_color(t.muted).child(plain(this.why ?? "Reading the run log…")));
+      if (this.why && !menu && !props()?.project) list.push(h_flex().flex_none().px(12).child(this.chooseButton(t)));
     } else {
       if (board.hold) list.push(this.notice(t, `Nothing can be marked read just now. ${board.hold}`));
       list.push(this.heading(t, "unread", "Unread", rows.filter((row) => row.state !== "read").length,
@@ -377,16 +376,19 @@ export default class CatchUp extends View {
       }
       if (board.missing.length) {
         list.push(this.heading(t, "missing", "No result written", board.missing.length, "Finished, and nobody wrote down what came of it. Ask the root."));
-        for (const item of board.missing.slice(0, MOST)) list.push(div().px(12).py(6).text_size(11).border_t(1).border_color(t.border).child(plain(item.line)));
+        for (const item of board.missing.slice(0, MOST)) list.push(div().flex_none().px(12).py(6).text_size(11).border_t(1).border_color(t.border).child(plain(item.line)));
         more(board.missing);
       }
     }
     return v_flex().id("hm-catchup").role("region").accessibility_label("Catch Up").size_full().min_h(0).overflow_hidden()
-      .bg(t.chrome).text_color(t.foreground).border_t(1).border_color(t.border)
+      .bg(t.chrome).text_color(t.foreground).text_size(11).line_height("15px").border_t(1).border_color(t.border)
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .on_hover((on, cx) => { this.hovered = on; if (!on && !this.within()) this.tidy(cx); })
       .on_mouse_down("left", this.pressed)
       .child(header).when(!!menu, (el) => el.child(menu))
-      .child(v_flex().id("results").role("list").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll).children(list));
+      // Scrolls the way Herdr's own Changes panel does: overflow_y_scrollbar() wraps the list and loses its share of the height.
+      .child(div().flex_1().min_h(0).relative()
+        .child(v_flex().id("results").role("list").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).children(list))
+        .child(Scrollbar.vertical("results").absolute().inset_0()));
   }
 }

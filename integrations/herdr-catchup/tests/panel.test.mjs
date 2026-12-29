@@ -57,6 +57,7 @@ const reads = (engine) => engine.buttons.filter((b) => String(b.props.id).starts
 const keys = (engine) => reads(engine).map((b) => b.props.id.slice(5).replace("-", " "));
 const marks = (engine) => engine.execs.filter((call) => call.args.includes("mark"));
 const row = (engine, key) => words(engine.find(`row-${key.replace(" ", "-")}`));
+const order = (engine) => walk(engine.tree).map((el) => el.props.id).filter((id) => /^row-/.test(id)).map((id) => id.slice(4).replace("-", " "));
 
 describe("looking", () => {
   test("it lists what the guide's command lists, and only a posted, unread result has the button", async () => {
@@ -109,6 +110,23 @@ describe("looking", () => {
     assert.match(row(engine, "J4 r1"), /Needs you\nnot written down/);
   });
 
+  test("a result with no words in it still has a row and a button that make sense", async () => {
+    const engine = await panel(new Project("nettle", ["J4 r1 result · ", "J4 r1 reported · 28 Dec"]));
+    assert.match(row(engine, "J4 r1"), /No summary written down/);
+    assert.equal(engine.button("read-J4-r1").props.accessibility_label, "I read it: J4 r1, No summary written down");
+  });
+
+  test("a very long list draws the first 50 and says how many more there are", async () => {
+    const all = Array.from({ length: 53 }, (_, i) => `J${i + 1} r1`);
+    const engine = await panel(new Project("nettle", all.flatMap((key) => posted(key))));
+    assert.deepEqual(keys(engine), all.slice(0, 50));
+    assert.match(engine.text, /^3 more, not drawn here$/m);
+    assert.match(words(engine.find("count")), /^53 unread$/);
+    await engine.click("read-J1-r1");
+    await engine.hover(false);
+    assert.deepEqual(keys(engine), all.slice(1, 51));
+  });
+
   test("nothing left to read is said, with what is still pending below it", async () => {
     const engine = await panel(new Project("nettle", [result("J4 r1")]));
     assert.match(engine.text, /Nothing unread/);
@@ -140,7 +158,7 @@ describe("pressing I read it", () => {
     const project = new Project("nettle", ["J3 r1", "J4 r1", "J5 r1"].flatMap((key) => posted(key)));
     const engine = await panel(project);
     await engine.hover(true);
-    const order = () => walk(engine.tree).map((el) => el.props.id).filter((id) => /^row-/.test(id));
+    const kept = () => engine.handles.filter((handle) => !handle.released).length, handles = kept();
     const button = engine.button("read-J3-r1");
     engine.press(button);
     engine.press(button);  // before anything was drawn again
@@ -149,12 +167,51 @@ describe("pressing I read it", () => {
     engine.press(engine.button("read-J3-r1"));
     await engine.settle();
     assert.equal(engine.find("read-J3-r1"), null);
-    assert.deepEqual(order(), ["row-J3-r1", "row-J4-r1", "row-J5-r1"]);
+    assert.deepEqual(order(engine), ["J3 r1", "J4 r1", "J5 r1"]);
     assert.equal(marks(engine).length, 1);
     assert.equal(project.reads.length, 1);
     assert.deepEqual(project.guide, ["UNREAD J4 r1", "UNREAD J5 r1"]);
     await engine.hover(false);
-    assert.deepEqual(order(), ["row-J4-r1", "row-J5-r1"]);
+    assert.deepEqual([order(engine), kept()], [["J4 r1", "J5 r1"], handles - 1]);
+  });
+
+  test("a press holds the rows in place even when the pointer was already there and has not moved", async () => {
+    const engine = await panel(new Project("nettle", ["J3 r1", "J4 r1"].flatMap((key) => posted(key))));
+    await engine.click("read-J3-r1");
+    assert.deepEqual(order(engine), ["J3 r1", "J4 r1"]);
+  });
+
+  test("a result being saved cannot be pressed again, also when the list is drawn again meanwhile", async () => {
+    const project = new Project("nettle", posted("J3 r1"));
+    const engine = await panel(project);
+    await engine.hover(true);
+    let let_go;
+    engine.gate = (call) => (call.args.includes("mark") ? new Promise((resolve) => { let_go = resolve; }) : null);
+    engine.press(engine.button("read-J3-r1"));
+    await engine.settle({ held: true });
+    project.add(...posted("J4 r1"));
+    engine.watches.find((w) => w.open).end([project.log]);
+    while (!engine.find("row-J4-r1")) await engine.settle({ held: true });
+    assert.deepEqual([words(engine.button("read-J3-r1")), engine.button("read-J3-r1").props.disabled], ["Saving…", true]);
+    let_go();
+    await engine.settle();
+    assert.deepEqual([marks(engine).length, project.guide], [1, ["UNREAD J4 r1"]]);
+  });
+
+  test("a refusal never looks like a result that was marked, not even until the log is read again", async () => {
+    const project = new Project("nettle", posted("J3 r1", { stage: "branch" }));
+    const engine = await panel(project);
+    await engine.hover(true);
+    writeFileSync(project.log, project.text.replace("stage: branch", "stage: live"));
+    let let_go;
+    engine.gate = (call) => (call.args.includes("list") ? new Promise((resolve) => { let_go = resolve; }) : null);
+    engine.press(engine.button("read-J3-r1"));
+    while (!let_go) await engine.settle({ held: true });
+    assert.match(row(engine, "J3 r1"), /changed after you were shown it/);
+    assert.doesNotMatch(row(engine, "J3 r1"), /✓/);
+    assert.match(words(engine.find("count")), /^1 unread$/);
+    let_go();
+    await engine.settle();
   });
 
   test("several results marked quickly one after the other are each written once", async () => {
@@ -195,6 +252,29 @@ describe("pressing I read it", () => {
     assert.doesNotMatch(row(engine, "J3 r1"), /changed after/);
   });
 
+  test("a press that lands just before a changed result is drawn again counts for the words that were on screen", async () => {
+    const project = new Project("nettle", posted("J3 r1", { stage: "branch" }));
+    const engine = await panel(project);
+    await engine.hover(true);
+    const shown = engine.button("read-J3-r1");
+    writeFileSync(project.log, project.text.replace("stage: branch", "stage: live"));
+    await engine.changed(project.log);
+    engine.call(shown.props.on_click, { click_count: 1 });
+    await engine.settle();
+    assert.deepEqual(project.reads, []);
+    assert.match(row(engine, "J3 r1"), /changed after you were shown it/);
+  });
+
+  test("a press that lands on a row that is already gone does nothing", async () => {
+    const one = new Project("nettle", posted("J3 r1")), two = new Project("bramble", posted("J3 r1"));
+    const engine = await panel(one);
+    const shown = engine.button("read-J3-r1");
+    await engine.go({ terminal: "t9a", cwd: two.root });
+    engine.call(shown.props.on_click, { click_count: 1 });
+    await engine.settle();
+    assert.deepEqual([one.reads, two.reads, marks(engine)], [[], [], []]);
+  });
+
   test("a later revision that arrives before the press stays unread", async () => {
     const project = new Project("nettle", posted("J3 r1"));
     const engine = await panel(project);
@@ -223,6 +303,8 @@ describe("pressing I read it", () => {
     assert.deepEqual([project.reads, keys(engine)], [[], ["J3 r1", "J4 r1"]]);
     assert.match(row(engine, "J3 r1"), /the program did not start/);
     engine.gate = null;
+    await engine.click("refresh");
+    assert.doesNotMatch(row(engine, "J3 r1"), /did not start/);
     await engine.click("read-J3-r1");
     assert.deepEqual(project.guide, ["UNREAD J4 r1"]);
   });
@@ -328,7 +410,8 @@ describe("which project", () => {
   test("a worker's terminal in a project without a log shows the log of the terminal that started it", async () => {
     const root = new Project("nettle", posted("J3 r1")), other = new Project("bramble");
     const terminals = [{ address: "t9y", parent: "t9x", cwd: other.root }, { address: "t9x", parent: "t7p", cwd: other.root },
-      { address: "t7p", parent: "t9y", cwd: root.root }, { address: "t1a", parent: "shed/t2b", cwd: other.root }];
+      { address: "t7p", parent: "t9y", cwd: root.root }, { address: "t1a", parent: "shed/t2b", cwd: other.root },
+      { address: "shed/t2b", parent: null, cwd: root.root }];
     const engine = await panel(other, { focus: { terminal: "t9y", cwd: other.root }, terminals });
     assert.deepEqual([keys(engine), /nettle/.test(words(engine.button("project")))], [["J3 r1"], true]);
     await engine.click("read-J3-r1");
@@ -346,7 +429,7 @@ describe("which project", () => {
 
   test("a project named in the layout is kept to, whatever terminal is used", async () => {
     const one = new Project("nettle", posted("J3 r1")), two = new Project("bramble", posted("J9 r1"));
-    const engine = await panel(two, { props: { project: one.root } });
+    const engine = await panel(two, { props: { project: one.root }, storage: { project: two.root } });
     assert.deepEqual(keys(engine), ["J3 r1"]);
     await engine.go({ terminal: "t9b", cwd: two.root });
     assert.deepEqual(keys(engine), ["J3 r1"]);
@@ -408,6 +491,13 @@ describe("keeping up", () => {
     const engine = await panel(one);
     await engine.go({ terminal: "t9a", cwd: two.root });
     assert.deepEqual(engine.watches.filter((w) => w.open).map((w) => w.dir), [two.root]);
+    for (const project of [one, two, one]) {  // back and forth, faster than a watch ends
+      engine.view.watch(project.root, engine.context("a test"));
+    }
+    await engine.settle();
+    assert.deepEqual(engine.watches.filter((w) => w.open).map((w) => w.dir), [one.root]);
+    await engine.elapse(60000);
+    assert.deepEqual(engine.watches.filter((w) => w.open).map((w) => w.dir), [one.root]);
     const blind = new Engine({ focus: { terminal: "t7p", cwd: one.root } });
     open.push(() => blind.close());
     blind.canWatch = false;
@@ -457,6 +547,7 @@ describe("by keyboard and by screen reader", () => {
     assert.equal(on(), "read-J3-r1");
     await engine.key("down");
     assert.equal(on(), "read-J4-r1");
+    assert.equal(engine.find("results").kids[engine.view.scroll.to], engine.find("row-J4-r1"));  // scrolled to
     await engine.key("enter");
     assert.deepEqual(project.guide, ["UNREAD J3 r1", "UNREAD J5 r1"]);
     assert.equal(on(), "hm-catchup");  // not on the next result, so Enter twice marks one
@@ -470,6 +561,7 @@ describe("by keyboard and by screen reader", () => {
     assert.equal(on(), "refresh");
     await engine.key("escape");
     assert.deepEqual(engine.ran.at(-1), ["pane.focus", { terminal: "t7p" }]);
+    assert.deepEqual(order(engine), ["J3 r1", "J5 r1"]);
   });
 
   test("every control has a name that starts with the words on it, and each I read it names its own result", async () => {
@@ -502,8 +594,9 @@ describe("text nobody vouches for", () => {
     const engine = await panel(project);
     for (const text of walk(engine.tree).flatMap((el) => el.kids.filter((kid) => typeof kid === "string"))) {
       assert.doesNotMatch(text, /[\p{Cc}\p{Bidi_Control}\u200b\u2028\u2029]/u);
-      assert.ok(text.length < 1000, `${text.length} characters in one piece`);
+      assert.ok([...text].length < 450, `${[...text].length} characters in one piece`);
     }
+    assert.match(row(engine, "J3 r1"), /x{400}… \(cut short here, not in the log\)/);
     assert.match(row(engine, "J3 r1"), /\*\*bold\*\* <img src=x>/);
     assert.ok(!engine.button("read-J3-r1").props.accessibility_label.includes("\u202e"));
     await engine.click("read-J3-r1");

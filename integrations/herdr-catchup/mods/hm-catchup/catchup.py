@@ -156,6 +156,8 @@ class Logs:
 
     def hold(self) -> str | None:
         """Why no line can be added with certainty, whichever result it is for."""
+        if not self.names:
+            return "The run log is gone."
         for name in self.names:
             if not dated(name):
                 return f"{name} has no date in its name, so it is not certain which log comes last."
@@ -179,7 +181,7 @@ class Logs:
     def refuse_unless_unread(self, key: str, seal: str) -> None:
         if why := self.hold():
             raise Refused(why)
-        if key not in self.results:
+        if key not in self.results:  # nor is there one for anything that is no job and revision
             raise Refused(f"There is no result line for {key} in the log.")
         if key not in self.reported:
             raise Refused(f"{key} has not been posted to you yet, so there is nothing to mark.")
@@ -248,8 +250,6 @@ def lock(log, until: float) -> None:
 
 def mark(root: Path, job: str, rev: str, seal: str) -> dict:
     """Adds the person's `read` line for one result, or refuses. Only ever adds to the end of a log that exists."""
-    if not (re.fullmatch("J[0-9]+", job) and re.fullmatch("r[0-9]+", rev)):
-        raise Refused("That is not a job number and a revision.")
     key, folder, until = f"{job} {rev}", log_folder(root), time.monotonic() + WAIT
     while True:
         logs = Logs(folder)

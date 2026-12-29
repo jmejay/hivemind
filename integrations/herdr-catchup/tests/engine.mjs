@@ -27,7 +27,7 @@ export default class extends CatchUp {
     if (STATE.said) this.show(STATE.said, cx);
     (STATE.rows ?? []).forEach((set, i) => Object.assign(this.rows[i], set));
     this.menu = STATE.menu ?? false;
-    if (STATE.press) this.read(this.rows.find((row) => row.key === STATE.press), cx);
+    if (STATE.press) for (const row of this.rows) if (row.key === STATE.press) this.read(row, row.item, cx);
   }
 }
 `);
@@ -79,7 +79,7 @@ export class Engine {
     this.dir = realpathSync(mkdtempSync(join(tmpdir(), "hm-panel-")));
     Object.assign(this, { focus, props, storage: new Map(Object.entries(storage)), spaces, terminals, execs: [], running: new Set(), ran: [], watches: [],
       asked: [], waiting: [], picked: null, keyboard: null, drawing: false, dirty: false, draws: 0, failed: [], timers: [], checking,
-      gate: null, canWatch: true });
+      gate: null, canWatch: true, handles: [] });
     const app = join(this.dir, "app");
     install(join(app, "mods", "hm-catchup"), state);
     mkdirSync(join(this.dir, "home"));
@@ -93,6 +93,7 @@ export class Engine {
     stub("gpui-kit", "export class View {}\nexport const div = () => e.element('div');\n");
     stub("gpui-base", ["export const v_flex = () => e.element('v_flex');", "export const h_flex = () => e.element('h_flex');",
       "export const Button = { new: (id) => e.element('Button', id) };",
+      "export const Scrollbar = { vertical: () => e.element('Scrollbar') };",
       "export const ScrollHandle = { new: () => ({ to: null, scroll_to_item(i) { this.to = i; } }) };"].join("\n"));
     stub("herdr", ["exec", "watchFolder", "focused", "spaces", "terminals", "props", "appHome", "home", "theme", "nextCommand", "pickFolder", "run", "checking", "closeOverlay"]
       .map((name) => `export const ${name} = (...args) => e.${name}_(...args);`).join("\n"));
@@ -156,8 +157,10 @@ export class Engine {
   }
   handle() {
     const engine = this;
-    return { released: false, focus() { if (this.released) throw new Error("a released focus handle"); engine.keyboard = this; engine.dirty = true; },
-      is_focused() { return engine.keyboard === this; }, release() { this.released = true; return true; } };
+    const handle = { released: false, focus() { if (this.released) throw new Error("a released focus handle"); engine.keyboard = this; engine.dirty = true; },
+      is_focused() { if (this.released) throw new Error("a released focus handle"); return engine.keyboard === this; }, release() { this.released = true; return true; } };
+    this.handles.push(handle);
+    return handle;
   }
   task(body) {
     const cx = this.context("its task");
