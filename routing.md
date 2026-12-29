@@ -18,6 +18,7 @@ Decide which the message is before doing anything else, and say which you took i
 | Names a change and tells you to make it. "Fix", "add", "make", "go". A yes to a job you proposed | **Action** | Routes it to a worker (sections 2 to 5) |
 | "What finished since I was away?" "Where are we?" Or the person is back after a while | **Status** | Catches them up from every dated log (7.9): what was never reported, what is still unread, then what still needs them. One item for each card. Dispatches nothing |
 | "Read J3", "read J3, J8", "read Nettle", "read all" | **Read** | Marks those results read in the log, with their exact words (7.9), and says which. A card's name means every posted result on it. It approves nothing |
+| They have clearly talked a posted result through with you, and it asks nothing more | **Discussed** | Closes it at once, with their words and the older results it replaced: `coordinator discussed` (7.9). When in doubt it stays |
 | "What do I still have to decide?" "Take me through the open questions." "Carry on with the review." `/guided-review` | **Review** | Reads the skill `skills/guided-review/SKILL.md`, beside this file, and follows it: lists every open decision and playtest from the records, then asks them one at a time and writes each answer down. Dispatches nothing |
 | Could be either. "The lamps look wrong in the rain" | **Unclear** | Treats it as discussion: says what the record shows and what job it would propose, and asks |
 
@@ -352,6 +353,7 @@ The root and the project's coordinator share this page (7.17). What the person s
 | **Action** | Settles the scope with the person if it is open. Then sends their words with the scope and the limits: `coordinator start "…"` the first time, `hc send coord-1a2b3c "…"` after that | Logs it as `J3 authorised · "…"`, and goes through sections 3 to 6. Starts each worker from its own terminal, so that the person sees it there in Herdr (7.17) |
 | **Status** | Answers at once from the log, and catches the person up (7.9). Asks only for what the log does not say, and does not wait for it | Writes the answer in the log, and sends up two lines at most |
 | **Read** | Writes the `read` lines (7.9) | Nothing |
+| **Discussed** | Closes the result with `coordinator discussed` (7.9) | Nothing |
 | **Review** | Goes through it with the person as the `guided-review` skill says, and writes each answer in the log. Sends the number at once if work waits for it | Hears nothing of the rest. What the person put off stays down, and what waits for it stays held |
 | **An answer** | Writes it in the log in the person's words, then sends the number | Passes it on word for word, and releases what waited for it |
 | **"Stop"** | Sends it at once, before anything else | Interrupts the worker, and logs where the work stands |

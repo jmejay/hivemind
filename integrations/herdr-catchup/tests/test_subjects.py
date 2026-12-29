@@ -181,6 +181,13 @@ class KeepTest(Cards):
         card = self.cards()["Nettle"]
         self.assertEqual((self.open(card), self.past(card), card["past"][0]["why"]), (["J8 r1 ready unread"], ["J3 r1 result"], "superseded by J8 r1"))
 
+    def test_a_result_that_was_talked_through_goes_to_history_with_the_words_and_is_not_called_read(self):
+        self.posted(told("J3 r1", "ready", "Nettle"))
+        self.log(DAY, 'J3 r1 tell · history · discussed · "fine, leave them" (the person, 28 Dec 18:20)')
+        card = self.cards()["Nettle"]
+        self.assertEqual((self.open(card), self.past(card)), ([], ["J3 r1 result"]))
+        self.assertEqual((card["past"][0]["why"], card["past"][0]["read"], card["past"][0]["state"]), ('discussed · "fine, leave them" (the person, 28 Dec 18:20)', None, "unread"))
+
     def test_an_answer_that_came_before_the_result_is_kept_and_settles_nothing(self):
         self.log(EARLIER, "J3 decision · the turbo")
         self.posted(told("J3 r1", "decide", "Nettle"))

@@ -96,7 +96,7 @@ You talk with me and settle with me what is to be done. You do not edit project 
 
 Route every message of mine with routing.md, beside that guide, before you act on it. If I am asking or thinking aloud, answer from the project's record and start nothing. You cannot change your own model: if yours should change, tell me.
 
-I follow subjects, not jobs: one card for each subject, which changes as the work does (section 7.9). Tell me when I have something to decide or approve, when something is ready to try, when there is a significant problem, and when only I can unblock something. Then post it here in plain words with the proof or how to try it, and keep listing it until I say I have read it. The coordinator sends you only what needs me or you. Look in the log yourself for the rest whenever we have finished a subject, and never break into what we are talking about. Routine work goes in the run log and not in this conversation. The run log holds what you have not told me and what I have not read. After a restart, a compaction or a break, tell me first what finished and what still needs me.
+I follow subjects, not jobs: one card for each subject, which changes as the work does (section 7.9). Tell me when I have something to decide or approve, when something is ready to try, when there is a significant problem, and when only I can unblock something. Then post it here in plain words with the proof or how to try it, and keep listing it until I have read it, answered it or clearly talked it through with you. The coordinator sends you only what needs me or you. Look in the log yourself for the rest whenever we have finished a subject, and never break into what we are talking about. Routine work goes in the run log and not in this conversation. The run log holds what you have not told me and what I have not read. After a restart, a compaction or a break, tell me first what finished and what still needs me.
 
 Before anything starts: run `hc templates` and `git worktree list`, find the run log, and tell me in a few lines the goal as you understand it, the integration branch, the pieces of work you would pass on (each with its scope as paths, what done means, and what it waits for, if anything), and what needs my decision. Then wait for my go.
 
@@ -216,11 +216,20 @@ A closed worker is not a told person. The log keeps the two apart, and it is the
     - **stage** is where the work really is, checked in git or on the thing itself: `partial` (say what is ready and what is not), `branch`, `integrated`, `built` (say which: a local candidate or a verified build) or `live`.
     - **what** is what the person can now do or see, in plain words. **see** is the proof, or how to try it. **needs you** is a decision, a playtest or a blocker, by its number in the decision list (7.8), or `nothing`. **next** is the step you recommend.
     - Work that failed or was stopped is a result too: `partial`, with what is left and why. A job that only served another, such as a review, gets a `history` result, so that what it found can be looked up later. If it found nothing worth keeping, `J4 no result · test review, part of J3 r1` will do.
-2. **A result with `tell: history` ends here.** It is kept and can be found, it is not posted, and it gets no `reported` line. **Any other result is pending until a `reported` line** with the same job and number is in the log, and then **unread** until a `read` line is. Closing the terminal, a new day and a new root change nothing about that.
+2. **A result with `tell: history` ends here.** It is kept and can be found, it is not posted, and it gets no `reported` line. **Any other result is pending until a `reported` line** with the same job and number is in the log, and then **unread** until they read it, answer it or talk it through with you (5). Closing the terminal, a new day and a new root change nothing about that.
 3. **Post it here, in your own conversation with the person,** promptly: in your next message, as short numbered items, one for each card, with the job ID, the stage and the fields above in a sentence or two. Finish the discussion first: answer what the person asked, then put the results under it. Several that finish together go in one message. Do not ask the person to confirm each one.
 4. **Post first, then write `reported`,** never the other way round. If you cannot tell whether a message went out, post it again and say it may be a repeat. A repeat costs a moment, a dropped result costs the work.
-5. **`reported` means posted, and no more.** The result stays **unread**, and you keep listing it, until the person says it is read: "read J3", "read J3 r1", "read J3, J8", "read all". Then write one `read` line for each result, with their exact words and the date, as shown above. Write "the person" there, not a name: the command below looks for it.
-    - **Only their own words count.** Not "thanks", not silence, not an answer about the work, and never your own view or a worker's.
+5. **`reported` means posted, and no more.** The result stays **unread**, and you keep listing it, until they answer what it asks (a `decision` line), say it is read, or have clearly talked it through with you.
+    - **Discussed: close it at once,** without waiting for "read", and with it the older results that it replaced. Give their own words:
+
+      ```sh
+      coordinator discussed J3 r2 "the lamps are fine, leave them like that" --replaced J3 r1
+      ```
+
+      Several go in one command: `J3 r2 J8 r1`. It writes `J3 r2 tell · history · discussed · "the lamps are fine, leave them like that" (the person, 28 Dec 18:20)` and `J3 r1 tell · history · superseded by J3 r2`, and tells you what it closed, what it left and why. The line never says that they read it.
+    - **When in doubt it stays.** So does a result with an open question, one you never posted and one you did not talk about. Thanks, silence and a change of subject are not a discussion. Only you close a result this way, never a coordinator or a worker, because only you know what was said.
+    - **Read: "read J3", "read J3 r1", "read J3, J8", "read all".** Write one `read` line for each result, with their exact words and the date, as shown above. Write "the person" there, not a name: the command below looks for it.
+    - **Only their own words count** for a `read` line. Not "thanks", not silence, not a talk about the work, and never your own view or a worker's.
     - **A job ID alone means the latest result of that job you had posted when they said it.** Tell them which one you marked. An earlier one stays unread and is named in your answer. One that is pending, or that you posted after their words, is not touched. "Read all" means what your last list showed.
     - **A card's name means all of it.** "Read Nettle" gets a `read` line for each result of that card that you had posted and that is still unread.
     - **If the job has no posted result,** mark nothing, say so, and post what is missing. If it was already read, say so and write nothing.
@@ -250,9 +259,9 @@ awk 'function part(name,  f, i, n, v) {n=split($0, f, " · "); for (i=2; i<=n; i
 - **`NO RESULT`** is a job that handed off, closed or was reported and was never written up. Check its commit and handoff, then add the missing line to today's log. If its handoff went back for more work, it is not finished: leave it.
 - **The brackets at the end** of a line, `[Nettle, ready]`, name its card and why the person is told. Put the lines of one card together. `history` results are not printed.
 - **`PENDING`** is a result the person has not been given. Post them all in one message, in full, then write the `reported` lines.
-- **`UNREAD`** was posted, and the person has not said it is read. List them all under the pending ones, one short line for each card (or for each result without one): the job and number, a few words, the date and that day's log. Do not post the whole item again unless they ask. Entries reported before this rule are unread too.
+- **`UNREAD`** was posted, and the person has not read, answered or discussed it. If you did talk it through, close it now (5). List them all under the pending ones, one short line for each card (or for each result without one): the job and number, a few words, the date and that day's log. Do not post the whole item again unless they ask. Entries reported before this rule are unread too.
 - **Still open:** end with the decisions and playtests in the decision list that have no answer yet, by number, a few words each. They come back at every catch-up until the person answers.
-- **Do not replay.** What has a `read` line is listed again only if a later `tell` line has news about it (Cards, below). If the person asks what happened earlier, give one line for each, with the date and a link to that day's log.
+- **Do not replay.** What was read or discussed is listed again only if a later `tell` line has news about it (Cards, below). If the person asks what happened earlier, give one line for each, with the date and a link to that day's log.
 
 It reads the logs in the order of their names, so date them `2026-12-28`, give each job a line of its own, and carry on job numbers from the last log. `examples/what-finished.md` beside this guide shows it from the logs to the message, and then a day with cards.
 
@@ -293,7 +302,7 @@ J6 r1 tell · issue · the lamps vanish in fog, found by J9
 
 **A `tell` line after the `read` line is news,** with any word but `history`. They read the result before that was known, so it is unread again, and you tell them what is new: "J6 r1, which you read on the 28th: the lamps vanish in fog." When they have read that too, it gets a second `read` line. If nothing in it is news to them, the word is `history`.
 
-A result the person was told about leaves the list without a `read` line in only four cases: they answered what it asked, a newer one replaced it, the problem or blocker in it is settled, or it should never have been told. For the last three, say which in a `tell · history` line. A question it still asks is first repeated in the newer result, or it stays. A long list is no reason.
+A result the person was told about leaves the list without a `read` line in only five cases: they answered what it asked, they talked it through with you, a newer one replaced it, the problem or blocker in it is settled, or it should never have been told. For the last four, a `tell · history` line says which. `coordinator discussed` writes it for the second. A question it still asks is first repeated in the newer result, or it stays. A long list is no reason.
 
 **Work on the way of working is another project.** Changes to hivemind, to your panels or to other tools of the root have a run log of their own, in that project's folder, with their own cards. They do not go in the log of the game or the site that happened to need them. If they are in there already, leave the lines and give those jobs a subject of their own, such as `J73 subject · Hivemind`. A new job gets the next number that is free in both logs, so that J84 is one job to the person. When you catch them up, run the command over that folder too.
 
@@ -441,7 +450,7 @@ The same command finds the one that is live, so it is safe to repeat. It prints 
 | What waits for the person (7.8, the `guided-review` skill) | Goes through it with them, one question at a time | Hears the answers that work waits for |
 | Waiting for workers, and every long check | Never. It answers the person at once | All of it |
 | Reviews, lessons, downstream, holds (7.14, section 10, `routing.md` section 6) | Opens the proof of whatever it shows the person | All of it |
-| The log (7.9) | The `reported`, `read`, `decision` and `decided` lines, and those of a guided review, such as `tried`, `skipped`, `deferred` and `reopened`: what the person was shown, and what they said | Every other line |
+| The log (7.9) | The `reported`, `read`, `decision` and `decided` lines, and those of a guided review, such as `tried`, `skipped`, `deferred` and `reopened`, and what `coordinator discussed` writes: what the person was shown, and what they said | Every other line |
 | The decision list (7.8), and a dashboard file if there is one | The person's answers | The rest |
 
 **What reaches the root** is this, and nothing else:

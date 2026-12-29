@@ -66,7 +66,9 @@ When a job finishes, write its result in the run log. The person sees one card
 for each subject: post here only what they must decide or approve, what is ready
 to try, a significant problem, and what only they can unblock. Keep listing it
 until the person says it is read, in their own words, or has answered what it
-asked. All the rest is history, in the log. Reading approves nothing.
+asked, or has clearly talked it through with you: then close it yourself with
+`coordinator discussed` (section 7.9 of that guide). All the rest is history, in
+the log. Reading approves nothing.
 After a restart, a compaction or a break, first catch them up from every dated
 log (section 7.9 of that guide).
 

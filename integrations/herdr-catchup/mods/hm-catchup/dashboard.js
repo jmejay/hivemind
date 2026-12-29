@@ -504,8 +504,9 @@ export class Dashboard {
   /** The rest of a result: what the log says about it that is not in sight already, and what became of it. */
   facts(t, { item, from }) {
     const { title, what, ask, stage, see, needs, told, answer, next, read } = item, here = from === "open";
+    const talked = /^discussed · (.+)/.exec(item.why ?? "")?.[1];  // all of it: beside the job it is cut short
     return [["What", what !== title && what], ["Stage", stage], ["See", see], ["Needs you", !(here && ask) && (needs || " "), here && item.asks],
-      ["Told you", told], ["Answer", answer], ["Next", next], ["Read", read]].filter(([, text]) => text).map(([label, text, loud]) => this.view.part(t, label, text.trim(), !!loud));
+      ["Told you", told], ["Answer", answer], ["Talked through", talked], ["Next", next], ["Read", read]].filter(([, text]) => text).map(([label, text, loud]) => this.view.part(t, label, text.trim(), !!loud));
   }
 
   /** The end of a card: what can be done about the whole of it, and with `more` its history. */

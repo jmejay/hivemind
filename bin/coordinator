@@ -4,6 +4,8 @@
 For the root:
     coordinator start [--launcher NAME] [--log DIR] [--take-over] ["what the person authorised"]
                                        start the project's coordinator, or find the live one again
+    coordinator discussed J3 r2 J8 r1 "their words" [--replaced J3 r1]
+                                       take results that the person talked through off the Catch Up list
 For the coordinator:
     coordinator to-root J3 r1 J7 D5    send up, once, what these lines of the run log ask
     coordinator to-root --asked "the root's question" "the answer, in two lines at most"
@@ -41,8 +43,9 @@ PICTURES = (".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tif", ".tiff")
 CARRY_ON = ("Nothing new is authorised with this message. Read the run log and look what is live, and carry on from the "
             "first unfinished step of what the log says was authorised.")
 # What the person was shown, and what they said: to a decision (D), and about something they were to try (P)
-ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision)|[DP]\d+ (decided|tried|skipped|deferred|reopened))\b")
+ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision|tell · history · discussed)|[DP]\d+ (decided|tried|skipped|deferred|reopened))\b")
 ITEM = r"(?:J\d+ r\d+|[JDP]\d+)"
+RESULT = r"J\d+(?: r\d+)?"
 LINES, WIDTH = 2, 120  # how much of the root's conversation a summary may take. A longer line counts as the lines it fills
 
 
@@ -490,6 +493,82 @@ def write_log(args: argparse.Namespace) -> int:
     return 0
 
 
+def results_in(said: list[str]) -> list[str]:
+    """`J3 r2, J8` as results. Nothing if there is anything else in it."""
+    text = " ".join(" ".join(said).replace(",", " ").split())
+    return list(dict.fromkeys(re.findall(RESULT, text))) if re.fullmatch(rf"{RESULT}(?: {RESULT})*", text) else []
+
+
+def review_of(folder: Path):
+    """The logs as the guided review reads them, so that there is one answer to what is listed and what is still open."""
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(INSTALLED / "skills" / "guided-review"))
+    import outstanding
+    records = outstanding.Records(date.today())
+    for path in sorted(folder.glob("worker-log-*.md")):
+        records.log(path, path.read_text(errors="replace"))
+    return records
+
+
+def discussed(args: argparse.Namespace) -> int:
+    """Closes each result it can and says why the others stay. A `read` line is never written: nobody said that they read it."""
+    everything = terminals()
+    alive, project = live(everything), this_project(args, everything)
+    chief = coordinator_of(project, alive)
+    if ME not in alive or protocol(alive[ME]) or chief and label(chief, "root") in alive and label(chief, "root") != ME:
+        raise Refused("only the root says what was discussed, from its own Herdr terminal. Nothing was written")
+    words, keys, older = " ".join(args.what[-1].split()).strip('"“” '), results_in(args.what[:-1]), results_in(args.replaced)
+    if not words or not keys or results_in(args.what) or args.replaced and not older:
+        raise Refused(f"say which results, and then the person's words in quotes: {SCRIPT} discussed J3 r2 J8 r1 \"their words\" --replaced J3 r1. Nothing was written")
+    folder = log_folder(project, everything)
+    records, now = review_of(folder), datetime.now().strftime("%-d %b %H:%M")
+    results = {key: result for key, result in records.results.items() if result.written}
+
+    def exact(key: str) -> str:
+        """A job alone is its latest result that was posted."""
+        posted = [k for k, result in results.items() if k.startswith(f"{key} ") and result.posted]
+        return max(posted, key=lambda k: int(k.split(" r")[1]), default=key)
+
+    def card(key: str) -> str:
+        return (records.subject.get(key.split()[0]) or key.split()[0]).strip().casefold()
+
+    def stays(key: str) -> str | None:
+        if key not in results:
+            return f"there is no such result in {folder}"
+        if not results[key].posted:
+            return "it was never posted to the person. Post it first"
+        if asks := records.still_asks(key):
+            return f"its question is still open: {asks}. If they answered it, log that: {key} decision · \"their words\" (the person, {now})"
+        return None
+
+    def replacing(key: str) -> str | None:
+        """The newest of the closed results that came after this one, of its own card if there is one."""
+        later = [k for k in gone if results[k].written > results[key].written]
+        return max([k for k in later if card(k) == card(key)] or later, key=lambda k: results[k].written, default=None)
+
+    keys, older = (list(dict.fromkeys(map(exact, named))) for named in (keys, older))
+    lines, said, left, gone = [], [], [], []
+    for key in [*keys, *(key for key in older if key not in keys)]:
+        by = replacing(key) if key not in keys and key in results else None
+        if key in results and not results[key].listed():
+            said.append(f"Off the list already: {key}")
+        elif why := stays(key) or (None if by or key in keys else "nothing newer that you named is off the list"):
+            left.append(f"Left listed: {key}: {why}" if key in results else f"Not closed: {key}: {why}")
+            continue
+        else:
+            lines.append(f"{key} tell · history · " + (f"superseded by {by}" if by else f'discussed · "{words}" (the person, {now})'))
+            said.append(f"Closed: {key}, " + (f"superseded by {by}" if by else "discussed"))
+        if key in keys:
+            gone.append(key)
+    if lines:
+        append(folder, lines)
+    beside = [key for key, result in results.items() if result.listed() and result.posted and key not in (*keys, *older)
+              and card(key) in map(card, gone) and replacing(key)]
+    print("\n".join([*said, *left, *(f"Left listed: {key}: older, on the same card. " + (f"Its question is still open: {asks}" if (asks := records.still_asks(key))
+                                    else f"If {replacing(key)} replaced it, run this again with --replaced {key}") for key in beside)]))
+    return 1 if left else 0
+
+
 def question(key: str, log: list[str]) -> str:
     """The newest line in the log that asks something under this key. Refused if it is not for the root, is settled or put off, or was sent."""
     kind = "result" if " " in key else "blocked" if key[0] == "J" else "asked"
@@ -571,6 +650,9 @@ def main(argv: list[str]) -> int:
     one.add_argument("what", nargs="+", help="J3 r1, J3, D5 or P7, one or more; with --asked, the answer")
     verb("status", status, "this project's live workers, and who hears from each")
     verb("log", write_log, "add lines to today's run log").add_argument("line", nargs="+")
+    one = verb("discussed", discussed, "for the root: take results that the person talked through off the Catch Up list")
+    one.add_argument("what", nargs="+", help="J3 r2, one or more, and then the person's own words, in quotes")
+    one.add_argument("--replaced", nargs="+", default=[], metavar="RESULT", help="the older results that these replaced")
     verb("check", check, "asked by bin/launch", project=False).add_argument("terminal")
     verb("watch", watch, "started by `start`, for workers whose parent is gone")
     args = parser.parse_args(argv)

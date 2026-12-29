@@ -65,6 +65,7 @@ For a playtest, say **where to go, what to try and what success feels like** in 
 | go back to one | `D4 reopened · "go back to D4" (the person, 29 Dec 10:30)`. Quote the earlier answer and ask again |
 | answer several at once | A line for each number, with the same words |
 | ask something, or think aloud | Nothing. Answer, and ask again. Discussion is not a decision |
+| talk through a result that asks nothing | Close it: `coordinator discussed J8 r1 "their words"` (guide, 7.9). It refuses one that still asks something |
 
 - **The result that asked gets the answer too,** or its card keeps asking: `J5 r1 decision · "the second, but quieter" (the person, 29 Dec 10:15)`. If a part is still open, add `J5 r1 tell · decide · D7 is still open`. If the list has a page of its own, write the answer beside the item there as well.
 - **Their exact words, with the date,** from their own message here. Write "the person", not a name. A worker's report, a tick on a panel, "thanks" and silence are not answers.

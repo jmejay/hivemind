@@ -490,6 +490,19 @@ describe("the history", () => {
     assert.match(row(engine, "J7 r1"), /Read\n28 Dec 18:20/);
   });
 
+  test("a result that was talked through says so there, with all of the words once it is opened, and not that it was read", async () => {
+    const words = `"${"they are fine as they are, ".repeat(9)}leave them" (the person, 28 Dec 18:20)`;
+    const project = lamps(...posted("J5 r1", { what: "low lamps", subject: "Nettle", tell: "ready" }), `J5 r1 tell · history · discussed · ${words}`);
+    const engine = await dashboard(project);
+    assert.deepEqual(open(engine, "Nettle"), ["J3 r1"]);
+    await history(engine, "Nettle");
+    assert.match(row(engine, "J5 r1"), /J5 r1\ndiscussed · "they are fine/);
+    assert.ok(!row(engine, "J5 r1").includes(words));
+    await unfold(engine, "J5 r1");
+    assert.ok(row(engine, "J5 r1").includes(`Talked through\n${words}`));
+    assert.doesNotMatch(row(engine, "J5 r1"), /\bRead\b|you read it/);
+  });
+
   test("a subject with nothing open is one line in the history at the end", async () => {
     const engine = await dashboard(long());
     assert.deepEqual(board(engine), { needs: ["Nettle"], past: [] });

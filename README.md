@@ -32,8 +32,8 @@ the set of roles, rules and checks that keeps that team honest, and the loop tha
 - **You hear what matters.** You follow subjects, not jobs: each has one card that changes as the work does.
   You are told when there is something to decide or approve, something ready to try, a significant problem, or
   something only you can unblock, in plain words, with the proof or how to try it. It stays on the list, across
-  restarts and days, until you say "read J3" or "read Nettle", or answer it. Reading is not approving: open decisions come back
-  until you answer. Routine work is not announced, but every job is reviewed and is in the dated run log.
+  restarts and days, until you say "read J3" or "read Nettle", answer it or talk it through. None of these but an answer closes a decision:
+  open ones come back until you give one. Routine work is not announced, but every job is reviewed and is in the dated run log.
 - **Your open questions, one at a time.** Say "what do I still have to decide?" and the root collects every open
   decision and playtest from the logs and the handoffs, including those that nobody passed on, and shows the list. Then
   it asks them one by one, with the proof, the choices and a recommendation, and writes down your words with the date

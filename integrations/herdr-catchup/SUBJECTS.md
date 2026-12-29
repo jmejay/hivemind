@@ -16,6 +16,7 @@ J3 r1 reported · 28 Dec 17:40
 J3 r1 read · "read J3" (the person, 28 Dec 18:20)
 J3 r1 decision · "keep the amber band" (the person, 28 Dec 18:20)
 J3 r1 tell · history · superseded by J8 r1
+J8 r1 tell · history · discussed · "fine, leave them like that" (the person, 29 Dec 18:20)
 ```
 
 - **`subject`** belongs to the job. The last one written counts. Capitals and spaces at the ends make no difference. It may also
@@ -34,6 +35,8 @@ J3 r1 tell · history · superseded by J8 r1
 - **An answer** is a `decision` line. `J3 r1 decision · …` answers that result, and `J3 decision · …` every result of J3. Either
   counts only for what has a `reported` line above it: nobody can have answered what they were not shown. An answered result goes
   to history. Nothing is marked read by that.
+- **Talked through** is a `tell · history · discussed` line, which the root writes with `coordinator discussed`. The result goes to
+  history and says "discussed" there, with the person's words, and in full under "Talked through" when it is opened. It is not marked read.
 - **Still open after an answer?** Write `J3 r1 tell · decide · P2 is still open`. A `tell` line after the answer opens it again.
 - **A problem in something they read?** Write `J3 r1 tell · issue · the lamps vanish in fog, found by J9`. A `tell` line after the
   `read` line, with any word but `history`, is news: the result is unread again, with these words. The guide's command lists it again

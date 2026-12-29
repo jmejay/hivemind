@@ -58,6 +58,7 @@ class Result:
     where: str
     written: int = 0  # when its line came, as the number of lines read by then
     ask: str = ""  # empty if it asks nothing
+    wants: bool = False  # it waits for an answer: `ask` is not only news of something to try
     see: str = ""
     quiet: bool = False  # its own line says `tell: history`
     posted: bool = False
@@ -72,6 +73,10 @@ class Result:
         if self.posted:
             return "read, not answered" if self.read else "posted, not read"
         return "logged as history" if self.quiet else "not posted yet"
+
+    def listed(self) -> bool:
+        """Whether the catch-up command of the guide lists it (7.9), as pending or as unread."""
+        return bool(self.written and not (self.read or self.answer or self.gone or self.quiet))
 
     def asks(self) -> bool:
         return bool(self.ask and not self.answer and not self.gone)
@@ -208,7 +213,7 @@ class Records:
             if NOTHING.match(needs) and not NUMBER.search(needs):
                 needs = said["what"] if said["tell"] in ("decide", "blocked") else ""
             result.written, result.where, result.gone, result.ask = self.now, where, "", needs
-            result.see, result.quiet = said["see"], said["tell"] == "history"
+            result.see, result.quiet, result.wants = said["see"], parts(said["tell"])[0] == "history", bool(needs)
             self.subject[job] = said["subject"] or self.subject.get(job, "")
             self.ended[job] = ""
         elif word == "reported":
@@ -221,6 +226,7 @@ class Records:
             result.answer, result.gone = "", (" · ".join(why) or tell) if tell == "history" else ""
             if tell != "history":  # there is news in it, and it asks what is said here too
                 result.read = result.quiet = False
+                result.wants = tell in ("decide", "blocked") or bool(asks) and result.wants
                 result.ask = " · ".join(asks + (why if tell != "issue" else []))
 
     # A question, in the log or on the page
@@ -430,6 +436,16 @@ class Records:
         if " handoff" in source or any(key.startswith(f"{source} ") for key in self.results):
             return source
         return f"{source} (not in these logs)" if " " in source else f"{source} (no result yet)"
+
+    def still_asks(self, key: str) -> str:
+        """What keeps this result open for the person: the numbers without an answer, or its own words if it has no number."""
+        result = self.results[key]
+        numbers = NUMBER.findall(result.ask) + [number for number, question in self.questions.items()
+                                                if key in (self.first_result(source, question) for source in question.sources)]
+        numbers = dict.fromkeys(self.main_number(number) if number in self.questions else number for number in numbers)
+        if numbers or key in self.listed:
+            return ", ".join(n for n in numbers if n not in self.questions or self.questions[n].state != "closed")
+        return short(result.ask) if result.wants and result.asks() else ""
 
     def open_results(self, linked: dict[str, list[str]]) -> None:
         unwritten: dict[str, list[str]] = {}  # by number: the results that name it, when nothing else does

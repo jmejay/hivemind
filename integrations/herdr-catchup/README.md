@@ -8,7 +8,7 @@ an **I read it** button for each result. It shows what the catch-up command in t
 
 *Drawn from what Herdr's own engine built, on a made-up project. It is not a screenshot of Herdr.*
 
-- **Unread** was posted to you, and you have not said you read it. Only these have a button.
+- **Unread** was posted to you, and you have not read it, answered it or talked it through. Only these have a button.
 - **Pending** is finished, but the root has not posted it to you yet.
 - **No result written** is a job that ended without a result line. Ask the root about it.
 
@@ -137,7 +137,7 @@ file there and not in this repository: it holds the places on your computer.
 | **Ready to try** | Something new to drive, look at or listen to |
 | **Not sorted yet** | Results that nobody has said anything about. They stay until you read them |
 | **In progress** | The jobs at work. One line until you press it |
-| **History** | All the rest: what you read or answered, reviews, checks and older versions. One line until you press it. Its search looks through every result of the project, also the open ones |
+| **History** | All the rest: what you read, answered or talked through, reviews, checks and older versions. One line until you press it. Its search looks through every result of the project, also the open ones |
 
 - **✓ on a card** marks what the card shows as read. It adds the same line as "I read it" for each unread result on it, all of them
   or none, with the same refusals. Nothing else marks a result: not opening it, and none of the buttons.

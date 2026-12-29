@@ -54,7 +54,7 @@ J5 r1 result · stage: branch (j5-music at 5e6f7a8, research only) · what: thre
 >
 > **Still open:** P4 (lamps in rain), D6 (which track), D2 (the name of the second stage, asked on 26 December).
 >
-> **Unread:** J3 r1, the front lamps, 27 December, `docs/runs/worker-log-2026-12-27.md`. Say "read" with the ID and it leaves this list.
+> **Unread:** J3 r1, the front lamps, 27 December, `docs/runs/worker-log-2026-12-27.md`. Say "read" with the ID, or talk it through with me, and it leaves this list.
 
 ## 4. After it is posted
 
@@ -120,3 +120,15 @@ J11 r1 decision · "I like them, keep them" (the person, 29 Dec 10:15)
 ```
 
 P4 is closed by the last line, not by the two before it. Music is still unread, and D6 is still open. J9 and J10 were never mentioned, and are in the Nettle's history for whoever looks.
+
+## 7. They talk about one, and nobody says "read"
+
+A little later the person asks how the pause menu was tried (J8 r1), hears the answer, and says: "good, that is all I need, the build can wait." That is a discussion of a posted result that asks nothing, so the root closes it at once:
+
+```sh
+coordinator discussed J8 r1 "good, that is all I need, the build can wait"
+```
+
+> Closed: J8 r1, discussed
+
+The log now has `J8 r1 tell · history · discussed · "good, that is all I need, the build can wait" (the person, 29 Dec 10:30)`, and no `read` line, because they did not say so. J12 r1 was not talked about, so it stays unread. D6 is still open: only their choice closes that.

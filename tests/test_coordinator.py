@@ -9,8 +9,10 @@ from __future__ import annotations
 import fcntl
 import functools
 import hashlib
+import importlib.util
 import json
 import os
+import random
 import re
 import shlex
 import shutil
@@ -101,7 +103,7 @@ class PagesTest(Base):
 
     def test_every_command_shown_is_one_the_helper_has(self):
         shown = [shlex.split(line)[1:] for page in self.pages for line in fenced("sh", page) if re.match(r"(\S+/)?coordinator ", line)]
-        self.assertEqual({words[0] for words in shown}, {"start", "status", "log", "to-root"})
+        self.assertEqual({words[0] for words in shown}, {"start", "status", "log", "to-root", "discussed"})
         for words in shown:
             usage = subprocess.run([sys.executable, "-B", str(SRC / "bin" / "coordinator"), words[0], "--help"], capture_output=True, text=True).stdout
             self.assertIn(f"usage: coordinator {words[0]}", usage)
@@ -167,6 +169,20 @@ class PagesTest(Base):
             self.assertIn(word, rules.split("**You are not the person.**")[1].split("\n")[0])
         self.assertTrue((self.box.data / "skills" / "coordinate" / ".." / "guided-review" / "outstanding.py").is_file())
 
+    def test_the_guide_and_the_skill_say_when_the_root_closes_what_was_discussed(self):
+        rule, cards, table = self.part("#### Results: what the person is told"), self.part("#### Cards: what the person sees"), self.part("### 7.17 ")
+        for needed in ("coordinator discussed J3 r2 ", "--replaced J3 r1", "at once", "never says that they read", "When in doubt it stays", "a change of subject", "Only you"):
+            self.assertIn(needed, rule)
+        self.assertNotIn("until the person says it is read", (SRC / "agent.md").read_text())
+        self.assertIn("talked it through", cards.split("leaves the list")[1])
+        self.assertIn("`coordinator discussed`", table.split("| The log (7.9) |")[1].split("\n")[0])
+        self.assertIn("coordinator discussed", (SRC / "skills" / "guided-review" / "SKILL.md").read_text())
+        self.assertRegex(self.part("## 9. ", "routing.md"), r"\n\| \*\*Discussed\*\* \| [^|]*`coordinator discussed` \(7\.9\) \| Nothing \|")
+        self.assertIn("coordinator discussed J8 r1 ", (SRC / "examples" / "what-finished.md").read_text())
+        self.installed()
+        rules = (self.box.templates / "coordinator.md").read_text()
+        self.assertIn("discussed", rules.split("**You are not the person.**")[1].split("\n")[0])
+
     def test_somebody_with_an_older_install_finds_the_steps(self):
         part = self.part("## 12. ")
         for needed in ("without the coordinator", "`coordinator = <launcher>`", "`snippet`", "To go back"):
@@ -223,6 +239,66 @@ class LogWordsTest(ResultsCase):
             if not re.match(r"D5 |J3 blocked|J4 waits", line):  # these are about a question
                 self.assertEqual(asked(line), before, line)
         self.assertEqual(asked(*self.extra), [*before, "OPEN D5"])
+
+
+class SameListTest(ResultsCase):
+    """The guide's command, outstanding.py (which `coordinator discussed` goes by) and the panel list the same results for the same log."""
+    WORDS = '"{w}" (the person, 28 Dec 18:20)'
+    OLD = ["{k} result · stage: branch · what: {w}", "{k} result · stage: branch · what: {w} · needs you: nothing · next: join it", "{k} reported · 28 Dec 09:10",
+           "{k} reported · retrospective", "{k} read · " + WORDS, "{k} read · the person has seen it", '{k} read · "yes" (the root, 28 Dec)',
+           "{j} decision · " + WORDS, "{k} decision · " + WORDS, "{j} handoff · commit 1a2b3c4", "{j} closed · t4d removed", "{j} no result · a review"]
+    NEW = ["{k} result · what: {w} · subject: Nettle · tell: history", "{k} result · what: {w} · subject: Nettle · tell: ready", "{k} result · what: {w} · tell: history · a review",
+           "{k} result · what: {w} · needs you: D1 · tell: decide", "{k} tell · history", "{k} tell · history · superseded by J8 r1", "{k} tell · issue · fog",
+           "{k} tell · decide · P2 is still open", "{j} subject · Nettle", "D1 asked · Nettle · which? · from: {k}", "D1 decided · " + WORDS]
+    DISCUSSED = ["{k} tell · history · discussed · " + WORDS]
+
+    @staticmethod
+    def load(path: str):
+        spec = importlib.util.spec_from_file_location(Path(path).stem, SRC / path)
+        module = sys.modules[spec.name] = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def setUp(self):
+        super().setUp()
+        self.addCleanup(setattr, sys, "dont_write_bytecode", sys.dont_write_bytecode)
+        sys.dont_write_bytecode = True
+        self.outstanding = self.load("skills/guided-review/outstanding.py")
+        self.catchup = self.load("integrations/herdr-catchup/mods/hm-catchup/catchup.py")
+
+    def lists(self) -> tuple[list[str], list[str], list[str]]:
+        """What each of the three calls pending or unread."""
+        guide = sorted(key for key in self.keys() if not key.startswith("NO RESULT"))
+        records = self.outstanding.Records(date.today())
+        for path in sorted(self.runs.iterdir()):
+            records.log(path, path.read_text())
+        review = sorted(f"{'UNREAD' if result.posted else 'PENDING'} {key}" for key, result in records.results.items() if result.listed())
+        said = self.catchup.listing(self.project)
+        panel = sorted(f"{name.upper()} {item['job']} {item['rev']}" for name in ("unread", "pending") for item in said[name])
+        return guide, review, panel
+
+    def test_they_agree_after_every_kind_of_line_in_any_order(self):
+        dice, seen = random.Random(141), set()
+        for kinds in (self.OLD, self.OLD + self.NEW, self.OLD[:5] + self.NEW + self.DISCUSSED * 4):
+            for turn in range(150):
+                for path in self.runs.iterdir():
+                    path.unlink()
+                for day in ("2026-12-27", "2026-12-28"):
+                    self.log(day, *(dice.choice(kinds).format(j=(job := f"J{dice.randint(1, 2)}"), k=f"{job} r{dice.randint(1, 2)}", w="fine as it is")
+                                    for _ in range(dice.randint(1, 12))))
+                guide, review, panel = self.lists()
+                self.assertEqual((review, panel), (guide, guide), "\n".join(path.read_text() for path in sorted(self.runs.iterdir())))
+                seen.update(key.split()[0] for key in guide)
+        self.assertEqual(seen, {"PENDING", "UNREAD"})
+
+    def test_a_discussed_result_is_off_every_list_until_there_is_news_about_it(self):
+        self.log("2026-12-28", "J3 r1 result · stage: branch · what: lamps · needs you: nothing", "J3 r1 reported · 28 Dec 09:10", "J3 r2 result · stage: built · what: both")
+        self.assertEqual(self.lists(), (["PENDING J3 r2", "UNREAD J3 r1"],) * 3)
+        self.log("2026-12-28", 'J3 r1 tell · history · discussed · "fine, leave them" (the person, 28 Dec 18:20)')
+        self.assertEqual(self.lists(), (["PENDING J3 r2"],) * 3)
+        self.assertNotIn("J3 r1", self.catchup.listing(self.project)["read"])  # nobody said that it was read
+        self.log("2026-12-29", "J3 r1 tell · issue · the lamps vanish in fog")
+        self.assertEqual(self.lists(), (["PENDING J3 r2", "UNREAD J3 r1"],) * 3)
 
 
 @unittest.skipUnless(shutil.which("hc") and shutil.which("zsh") and shutil.which("git"), "hc, zsh and git are needed")
@@ -775,6 +851,138 @@ class TwoWritersTest(CoordinatorCase):
         coordinator = self.coordinators(project)[0]
         self.assertEqual(self.tool(coordinator, "log", "J1 closed · t4").returncode, 0)
         self.assertEqual((project / self.log_of(project).name).read_text(), "J1 closed · t4\n")
+
+
+class DiscussedTest(CoordinatorCase):
+    """The root closes what the person talked through, with their words, and nothing else comes off the list by it."""
+    RESULT = "{} result · stage: branch · what: a change · see: docs/a.png · needs you: {} · next: join it · subject: {} · tell: {}"
+
+    def told(self, project: Path, key: str, needs: str = "nothing", subject: str = "Nettle", tell: str = "ready", posted: bool = True) -> None:
+        self.add(project, self.RESULT.format(key, needs, subject, tell), *([f"{key} reported · 29 Dec 17:40"] if posted else []))
+
+    def add(self, project: Path, *lines: str) -> None:
+        with self.log_of(project).open("a") as log:
+            log.write("".join(f"{line}\n" for line in lines))
+
+    def added(self, project: Path, root: str, *args: str, code: int = 0) -> tuple[list[str], str]:
+        """The lines that the command wrote, without the time in them, and what it said."""
+        before = self.log_of(project).read_text()
+        done = self.tool(root, "discussed", *args, cwd=project)
+        self.assertEqual(done.returncode, code, done.stdout + done.stderr)
+        after = self.log_of(project).read_text()
+        self.assertTrue(after.startswith(before))
+        return re.sub(r"\(the person, \d+ \w{3} \d\d:\d\d\)", "(the person, NOW)", after[len(before):]).splitlines(), done.stdout + done.stderr
+
+    def unread(self, project: Path) -> list[str]:
+        command = re.search(r"```sh\n(awk .+?)```", (SRC / "agent.md").read_text(), re.S)[1]
+        done = subprocess.run(["sh", "-c", command], cwd=project, capture_output=True, text=True, timeout=30)
+        return re.findall(r"^UNREAD \S+ (J\d+ r\d+)", done.stdout, re.M)
+
+    def test_it_closes_what_was_discussed_and_what_that_replaced_and_says_so(self):
+        project = self.project("talk")
+        root = self.root(project, "talk-root")  # with or without a coordinator
+        for key, subject in (("J2 r1", "Nettle"), ("J3 r1", "Nettle"), ("J3 r2", "Nettle"), ("J8 r1", "Menus"), ("J9 r1", "Sound"), ("J10 r1", "Nettle")):
+            self.told(project, key, subject=subject)
+        lines, said = self.added(project, root, "J3", "r2,", "J8", "the lamps are fine,\n and so is the menu", "--replaced", "J3 r1")
+        self.assertEqual(lines, ['J3 r2 tell · history · discussed · "the lamps are fine, and so is the menu" (the person, NOW)',
+                                 'J8 r1 tell · history · discussed · "the lamps are fine, and so is the menu" (the person, NOW)', "J3 r1 tell · history · superseded by J3 r2"])
+        for needed in ("Closed: J3 r2, discussed", "Closed: J8 r1, discussed", "Closed: J3 r1, superseded by J3 r2", "Left listed: J2 r1", "--replaced J2 r1"):
+            self.assertIn(needed, said)
+        self.assertNotRegex(said, "J9|J10")  # another subject, and a newer one
+        self.assertEqual(self.unread(project), ["J10 r1", "J2 r1", "J9 r1"])
+        self.assertNotIn(" read · ", self.log_of(project).read_text())
+        lines, said = self.added(project, root, "J3 r2", "the lamps are fine", "--replaced", "J2 r1")  # as it said to
+        self.assertEqual(lines, ["J2 r1 tell · history · superseded by J3 r2"])
+        self.assertIn("Off the list already: J3 r2", said)
+        self.assertEqual(self.unread(project), ["J10 r1", "J9 r1"])
+
+    def test_the_worked_example_is_what_it_really_does(self):
+        project = self.project("example")
+        root = self.root(project, "example-root")
+        before, day = (SRC / "examples" / "what-finished.md").read_text().split("## 6. The next day, with cards")
+        steps = re.findall(r"`docs/runs/worker-log-([0-9-]+)\.md`:\n\n```text\n(.+?)```", before, re.S)
+        logged, _printed, answered = re.findall(r"```text\n(.+?)```", day, re.S)
+        self.log_of(project).unlink()  # the days of the example, and then today
+        for when, lines in [*steps, ("2026-12-29", logged), ("2026-12-29", answered)]:
+            with self.log_of(project).with_name(f"worker-log-{when}.md").open("a") as log:
+                log.write(lines)
+        self.log_of(project).touch()
+        talk = day.split("## 7. ")[1]
+        _coordinator, _discussed, *args = shlex.split(re.search(r"```sh\n(.+?)\n```", talk, re.S)[1])
+        lines, said = self.added(project, root, *args)
+        self.assertEqual(said.strip(), re.search(r"^> (.+)$", talk, re.M)[1])
+        self.assertEqual(lines, [re.sub(r"\(the person, [^)]+\)", "(the person, NOW)", re.search(r"`(J8 r1 tell .+?)`", talk)[1])])
+        self.assertEqual(self.unread(project), ["J12 r1"])
+
+    def test_it_leaves_what_is_not_there_was_not_posted_or_still_asks_something(self):
+        project = self.project("stays")
+        root = self.root(project, "stays-root")
+        self.told(project, "J3 r1", needs="D6, which track", tell="decide")
+        self.told(project, "J4 r1", needs="P1, drive it in rain")
+        self.told(project, "J5 r1", needs="which of the two", tell="decide")
+        self.told(project, "J6 r1")
+        self.told(project, "J7 r1", posted=False)
+        self.told(project, "J8 r1")
+        self.add(project, "D6 asked · Music · which track · from: J3 r1", "D7 asked · Nettle · how wide · from: J6 r1", 'D7 deferred · "later" (the person, 29 Dec 10:20) · back: 2099-01-04')
+        for key, why in (("J3 r1", "D6"), ("J4 r1", "P1"), ("J5 r1", "which of the two"), ("J6 r1", "D7"), ("J7 r1", "never posted"), ("J44 r1", "no such result"), ("J3 r9", "no such result"), ("J7", "no such result")):
+            lines, said = self.added(project, root, key, "yes, fine", code=1)
+            self.assertEqual(lines, [], key)
+            self.assertRegex(said, rf"Left listed: {key}\b.*{why}|Not closed: {key}\b.*{why}", key)
+        lines, said = self.added(project, root, "J3 r1", "J8 r1", "yes, fine", "--replaced", "J7 r1", "J4 r1", code=1)  # one that stays does not hold up the others
+        self.assertEqual([line.split(" tell")[0] for line in lines], ["J8 r1"])
+        self.add(project, 'D6 decided · "the second" (the person, 29 Dec 10:15)', 'P1 tried · "it is fine" (the person, 29 Dec 10:16)', 'J5 r1 decision · "the left one" (the person, 29 Dec 10:17)')
+        lines, said = self.added(project, root, "J3 r1", "J4 r1", "J5 r1", "yes, fine")
+        self.assertEqual([line.split(" tell")[0] for line in lines], ["J3 r1", "J4 r1"])
+        self.assertIn("Off the list already: J5 r1", said)
+
+    def test_it_wants_words_and_results(self):
+        project = self.project("words")
+        root = self.root(project, "words-root")
+        self.told(project, "J3 r1")
+        for args in (["J3 r1"], ["J3", "r1"], ["J3 r1", ""], ["J3 r1", ' "" '], ["fine as it is"], ["J3 r1", "fine", "as", "it", "is"], ["D3", "fine"], ["J3 r1", "--replaced", "J2 r1"]):
+            lines, said = self.added(project, root, *args, code=1)
+            self.assertEqual(lines, [], args)
+            self.assertIn("Nothing was written", said, args)
+        self.assertEqual(self.unread(project), ["J3 r1"])
+
+    def test_an_older_result_is_closed_only_by_a_newer_one_that_is_off_the_list(self):
+        project = self.project("older")
+        root = self.root(project, "older-root")
+        for key, needs in (("J3 r1", "nothing"), ("J3 r2", "D6, which one"), ("J3 r3", "nothing")):
+            self.told(project, key, needs=needs)
+        for args in (["J3 r2", "fine", "--replaced", "J3 r1"], ["J3 r1", "fine", "--replaced", "J3 r3"]):
+            lines, said = self.added(project, root, *args, code=1)
+            self.assertNotIn("superseded", "".join(lines), args)
+            self.assertIn(f"Left listed: {args[-1]}", said)
+        self.assertEqual(self.unread(project), ["J3 r2", "J3 r3"])
+
+    def test_nobody_but_the_root_can_say_it(self):
+        project, root, coordinator = self.coordinated("only-root")
+        self.told(project, "J3 r1")
+        worker = self.dispatch(coordinator, "j3-lamps", "vehicle-artist", self.worktree(project, "j3-lamps"))["address"]
+        second = self.root(project, "only-root-2")  # a terminal in the project that is not the root of its coordinator
+        for who in (coordinator, worker, second, None):
+            lines, said = self.added(project, who, "J3 r1", "fine as it is", code=1)
+            self.assertEqual(lines, [], who)
+            self.assertIn("only the root", said)
+        by_hand = 'J3 r1 tell · history · discussed · "fine" (the person, 29 Dec 18:20)'
+        done = self.tool(coordinator, "log", by_hand)
+        self.assertEqual((done.returncode, "the root writes" in done.stderr), (1, True))
+        self.assertEqual(self.tool(coordinator, "log", "J3 r1 tell · history · superseded by J8 r1").returncode, 0)  # its own to say, as before
+        self.add(project, "J3 r1 tell · ready · there is a build of it now")  # news, and no question
+        self.assertEqual(len(self.added(project, root, "J3 r1", "fine as it is")[0]), 1)
+        self.add(project, "J3 r1 tell · decide · keep the band?")
+        self.assertIn("keep the band?", self.added(project, root, "J3 r1", "fine as it is", code=1)[1])
+
+    def test_it_is_quick_and_leaves_nothing_beside_the_skill(self):
+        project = self.project("quick")
+        root = self.root(project, "quick-root")
+        for number in range(1, 400):
+            self.told(project, f"J{number} r1", subject=f"Card {number}")
+        began = time.monotonic()
+        self.added(project, root, "J7 r1", "fine as it is")
+        self.assertLess(time.monotonic() - began, 5)
+        self.assertEqual(sorted(p.name for p in (self.box.data / "skills" / "guided-review").iterdir()), ["SKILL.md", "outstanding.py"])
 
 
 class LostTest(CoordinatorCase):
