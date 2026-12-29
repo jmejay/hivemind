@@ -13,7 +13,8 @@ file it did not write or that has changed since. Stdlib only.
 
 Roles, skills and lessons come from this folder (the ones every project uses)
 and from each folder under packs/ (the ones for one kind of project). They are
-installed side by side, so a name may be used only once.
+installed side by side, so a name may be used only once. Of a skill's folder
+only SKILL.md is installed, and the files its header names.
 """
 from __future__ import annotations
 
@@ -243,6 +244,19 @@ def check_directory(roles: dict[str, list[str]]) -> None:
                       + ". Correct the table (routing.md, section 4) and install again")
 
 
+def skill_files(skill_file: Path) -> dict[str, Path]:
+    """SKILL.md and each file its header names (`files: one.py, two.md`). Nothing else in the folder is installed, so
+    a cache, a stray or a link never is. Naming one that is not a plain file right there stops the install."""
+    out = {skill_file.name: skill_file}
+    for name in names(split_header(skill_file.read_text(), str(skill_file))[0].get("files", "")):
+        path = skill_file.parent / name
+        if name != Path(name).name or name.startswith(".") or not path.is_file() or path.resolve() != path:
+            raise Problem(f"{skill_file.relative_to(SRC)}: its header names the file '{name}', which is not a plain file "
+                          "in that folder. Links, hidden files and subfolders are not installed")
+        out[name] = path
+    return out
+
+
 def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
     """Every file an install writes: path -> (content, mode)."""
     templates, data = targets(env)
@@ -263,7 +277,8 @@ def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
     for kept in [SRC / page for page in PAGES] + sorted((SRC / "examples").glob("*.md")):
         plan[data / kept.relative_to(SRC)] = (kept.read_bytes(), 0o644)
     for skill, path in found("skills").items():  # packs are installed side by side with this folder's own
-        plan[data / "skills" / skill / "SKILL.md"] = (path.read_bytes(), 0o644)
+        for name, source in skill_files(path).items():
+            plan[data / "skills" / skill / name] = (source.read_bytes(), 0o644)
     for lesson, path in found("lessons").items():
         plan[data / "lessons" / f"{lesson}.md"] = (path.read_bytes(), 0o644)
     plan[data / "profile.conf"] = (profile_path.read_bytes(), 0o644)
