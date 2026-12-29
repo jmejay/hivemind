@@ -571,7 +571,7 @@ This system was called gamedev-agent before it held more than games. An install 
 1. Add `coordinator = <launcher>` under `[roles]` in your own profile. It reads a lot, decides a lot and writes little, so give it a capable model. Without that line `install` stops and changes nothing.
 2. Run `install`, then `verify`. Nothing that is running is touched: workers have their role already, and go on reporting to whoever started them.
 3. Print the `snippet` again and put it in place of the old lines in each project's instruction file. The old ones tell the root to dispatch workers itself.
-4. The next time the person says go, the project's root runs `coordinator start`. Until then the project works as before.
+4. The next time the person says go, the project's root runs `coordinator start`. Until then the project works as before. The command is new to the root's own program, which may ask the person about it the first time.
 
 To go back, close the coordinator with `hc kill`, and the root dispatches as before. To go back to the older version as well, run `install` from its checkout: it removes the files it no longer has.
 
