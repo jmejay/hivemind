@@ -378,6 +378,17 @@ class InstallTest(Base):
         self.assertEqual(given, {"astra-high", "opus-high", "sonnet-high"})
         self.assertNotIn("--fallback-model", "".join(l for l in text.splitlines() if not l.startswith("#")))
 
+    def test_every_workers_role_says_where_long_output_goes(self):
+        self.installed()
+        blind = [role for role in ROLES if (self.box.data / "roles" / role).read_text() == "blind\n"]
+        self.assertEqual(blind, ["visual-reviewer"])  # it opens its pictures and runs nothing that prints much
+        for role in ROLES:
+            if role not in blind:
+                text = (self.box.templates / f"{role}.md").read_text()
+                for needed in ("Send output that may be long to a file in your own scratch folder, and read that file in parts",
+                               "leave that copy alone", "stops you at a permission question"):
+                    self.assertIn(needed, text, role)
+
     def test_the_audio_engineer_reads_its_four_skills_and_keeps_two_kinds_of_source_apart(self):
         self.installed()
         text = (self.box.templates / "audio-engineer.md").read_text()
