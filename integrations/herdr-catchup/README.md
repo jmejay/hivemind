@@ -30,7 +30,7 @@ It adds one line to the end of the newest dated log, and nothing else:
 
 When anything is uncertain, nothing is marked and the panel says why. That is the case when:
 
-- the result's line has changed since it was drawn, or is in the log twice with different words
+- what the log says about the result has changed since it was drawn, or its line is there twice with different words
 - it is not clear which log comes last: one has no date in its name, or a date after today
 - the project keeps logs in two places
 - the newest log is a link, is not plain text, may not be changed, or stays locked for 3 seconds
@@ -105,12 +105,14 @@ Logs are looked for in the project's folder and in its `docs/runs`. The panel on
 
 ## A dashboard for one project
 
-![The dashboard as it opens, and with a result open](tests/pictures/pass-3-dashboard.jpg)
+![The dashboard as it opens, and with a result, a history and the work folded out](tests/pictures/pass-5-cards.jpg)
 
 *Drawn from what Herdr's own engine built, on a made-up project. It is not a screenshot of Herdr.*
 
-For a project whose results are things to look at, the block in your layout can name a dashboard file. That file says which
-pages, reports and folders belong to a job. Only that block changes: without a file, the panel is as described above.
+You follow a car, the sound or a release, and not twenty jobs. A dashboard shows **one card for each subject**, with everything
+about it that is still open for you, the newest first. The block in your layout names a dashboard file for that. The file says
+which jobs belong to a subject, and which pages, reports and folders to a job. Only that block changes: without a file, the panel
+is as described above.
 
 ```json
 "content": { "mod": "hm-catchup", "props": { "project": "~/games/nettle", "dashboard": "catchup/nettle.json" } }
@@ -119,18 +121,31 @@ pages, reports and folders belong to a job. Only that block changes: without a f
 The path counts from Herdr's folder, `~/.config/herdr-app`. A whole path, or one that starts with `~`, works too. Keep the
 file there and not in this repository: it holds the places on your computer.
 
-- **Needs you** comes first: results that ask you something you have not answered yet. An answer is a `J3 decision · …` line
-  after the result in the log, or `decided` in the file. **To read** is the rest.
-- **Press a result** to open it, and again to close it. That shows all of it, with the buttons below.
-- **✓** at its right edge marks it read. It adds the same line as "I read it", with the same refusals, and approves nothing.
-  Nothing else marks a result: not opening it, and none of the buttons.
+| Part of the list | What is in it |
+|---|---|
+| **Needs you** | A question you have not answered, something only you can unblock, or a significant problem |
+| **Ready to try** | Something new to drive, look at or listen to |
+| **Not sorted yet** | Results that nobody has said anything about. They stay until you read them |
+| **In progress** | The jobs at work. One line until you press it |
+| **History** | All the rest: what you read or answered, reviews, checks and older versions. One line until you press it. Its search looks through every result of the project, also the open ones |
+
+- **✓ on a card** marks what the card shows as read. It adds the same line as "I read it" for each unread result on it, all of them
+  or none, with the same refusals. Nothing else marks a result: not opening it, and none of the buttons.
+- **It approves nothing.** A question stays on its card, as "read, still open", until your answer is in the log.
+- **What is new comes back.** It puts its card on top of that part of the list, unread. While you are at the list nothing on it
+  moves: the header says "2 new, press ↻", and they are there when you leave. ✓ counts only for what you were shown.
+- **Press a result** for all of it, and again to close it. **History** on a card has its older results and your answers.
+- **Several projects** in one file have a tab each. The first one is shown at every start.
+
+[SUBJECTS.md](SUBJECTS.md) says which line in the log or the file puts a result where.
 
 | Button | What it does |
 |---|---|
-| The solid one, and those with a frame | Open what the file declares, the most important one first: a page, picture, film or folder in its usual app, a report in a new Herdr tab |
+| The solid one | Opens the most important thing the file declares for the result: a page, picture, film or folder in its usual app, a report in a new Herdr tab |
+| Those with a frame | The same for a page of the whole subject, like **Gallery**, and for the other things of a result once you pressed it |
 | **Launch: …** | Starts a launcher that somebody reviewed, in a new Herdr tab. It is only there while everything is as it was reviewed |
-| **Discuss** | Goes to the controller's terminal and leaves `About J3 r1: ` in its prompt. You finish it and send it |
-| **Reveal in Finder** | Shows the job's folder |
+| **Discuss** | Goes to the controller's terminal and leaves `About Nettle (J3 r2, J14 r1): ` in its prompt. You finish it and send it |
+| **Reveal in Finder** | Shows the job's folder. It is there once you pressed the result |
 
 Discuss goes by way of the clipboard, so it replaces what you had copied. If the controller is gone, is at work on another
 project, waits for an answer of its own or does not come to the front, the words are only copied and the panel says why. Herdr
@@ -144,8 +159,14 @@ can't tell whether a message is half written there. If one is, the words are add
   "controller": "t7p",
   "places": { "gallery": "~/games/gallery", "jobs": "~/games/worktrees" },
   "worktrees": "jobs",
+  "views": [{ "name": "Nettle Rally" }, { "name": "Tools" }],
+  "subjects": {
+    "Nettle": { "about": "small rally car", "open": [{ "label": "Gallery", "path": "gallery/nettle/index.html" }] },
+    "Stage editor": { "view": "Tools" }
+  },
   "jobs": {
     "J3": {
+      "subject": "Nettle",
       "kind": "Car model",
       "open": [
         { "label": "Compare 2 with 1", "path": "gallery/lamps/2--vs-1.html" },
@@ -159,7 +180,9 @@ can't tell whether a message is half written there. If one is, the words are add
 
 `places` gives folders a name, and every path starts with one. `controller` is the terminal for Discuss. `worktrees` names the
 place with a folder per job, like `j3-lamps`: a job with just one gets "Reveal in Finder" without an entry. An entry for `J3`
-counts for all its revisions. One for `J3 r2` counts for that revision only, and then nothing of `J3` does.
+counts for all its revisions. One for `J3 r2` counts for that revision only, and then nothing of `J3` does but its `subject` and
+`tell`. [SUBJECTS.md](SUBJECTS.md) describes `views`, `subjects`, and `subject` and `tell` in a job. The file works without them:
+the log alone then says what belongs together, and a job without a subject has a card by itself.
 
 | In an entry | |
 |---|---|
@@ -169,15 +192,17 @@ counts for all its revisions. One for `J3 r2` counts for that revision only, and
 | `decided` | What you answered, by revision, where the log has no decision line. It does not count for later revisions |
 | `launch` | See below |
 
-**For the root, with every new result:** add the job to this file before you post the result, with what the person should look at
-first. Then check it. This opens nothing:
+**For the root, with every new result:** say in the log which subject it is about and what it is for, and add the job to this file
+before you post the result, with what the person should look at first. Then check both. Neither command opens or writes anything:
 
 ```sh
+python3 integrations/herdr-catchup/mods/hm-catchup/subjects.py words --file ~/.config/herdr-app/catchup/nettle.json --project ~/games/nettle
 python3 integrations/herdr-catchup/mods/hm-catchup/dashboard.py show --file ~/.config/herdr-app/catchup/nettle.json
 ```
 
-`problems` has to be empty. `gone` says what is not offered and why. The panel reads the file again when the log changes, when a
-result is opened and on ↻. If the file can't be read, the results are still there and can be marked.
+The first prints the cards as the person sees them, and at the end what nobody has sorted and what is wrong with the file. In the
+second, `gone` says what is not offered and why. The panel reads the file again when the log changes, when something is folded out
+and on ↻. If the file can't be read, every result is still there and can be marked.
 
 ### Launch
 
@@ -196,7 +221,8 @@ writes down the new commit and hash.
 
 A click never takes the keyboard from your terminal. To use the keys instead, choose "Catch Up: use the
 keyboard" in the palette, or give `hm-catchup.focus` a key in `keys.json`. The arrows and Tab move, Enter
-presses, and Escape goes back to the terminal. In a dashboard the arrows go from result to result, and Tab to every button.
+presses, and Escape goes back to the terminal. In a dashboard the arrows go from result to result, and Tab to every button and the
+search.
 
 ## What it runs, reads and writes
 
@@ -205,10 +231,13 @@ presses, and Escape goes back to the terminal. In a dashboard the arrows go from
 - **Reads** the `worker-log-*.md` files. Their text is drawn as plain text. A character that would not show, or
   would turn the text around, is replaced by a visible mark, and a very long part is cut short and says so.
 - **Writes** the one line above, and the folder you chose, in Herdr's own storage. It uses no network.
-- **With a dashboard file** it also runs [`dashboard.py`](mods/hm-catchup/dashboard.py), which reads that file and looks whether
-  things are there. For a launcher it asks `git` whether anything changed, and git writes nothing for that. A press runs `open`, or
-  `glow` or `less` in a new tab for a report, or the launcher. From a log only the job and the revision are used, never a
-  path or a link: what the log says under "See" is text to read.
+- **With a dashboard file** it also runs [`subjects.py`](mods/hm-catchup/subjects.py), which puts the log and that file together, and
+  [`dashboard.py`](mods/hm-catchup/dashboard.py), which reads the file and looks whether things are there. For a launcher it asks
+  `git` whether anything changed, and git writes nothing for that. A press runs `open`, or `glow` or `less` in a new tab for a
+  report, or the launcher. What is opened never comes from a log, which only gives the job and the revision: what it says under
+  "See" is text to read. Discuss also uses the subject's name, if it has nothing in it but letters, digits and simple signs.
+- **It draws only so much.** Herdr stops a drawing that takes about 50 ms, and buttons cost the most. A dashboard therefore stops at
+  about 80 buttons and at 40 more in the history, and says how much is left. The search finds what is not drawn.
 
 It keeps up by watching the log's folder. Where Herdr can't watch it, the panel looks every 30 seconds.
 
@@ -224,11 +253,14 @@ None of them opens a window or touches an installed Herdr. Every log they write 
 ```sh
 python3 integrations/herdr-catchup/tests/test_catchup.py         # the lines, against the guide's own command
 python3 integrations/herdr-catchup/tests/test_dashboard.py       # what may be opened and started, and what not
+python3 integrations/herdr-catchup/tests/test_subjects.py        # which card a result is on, and that none is lost
 node --test integrations/herdr-catchup/tests/panel.test.mjs      # pressing the buttons, in a stand-in for Herdr's engine
 node --test integrations/herdr-catchup/tests/dashboard.test.mjs  # the same for the dashboard
 node --test integrations/herdr-catchup/tests/herdr.test.mjs      # the same drawing in Herdr's own engine (needs herdr-app)
-node integrations/herdr-catchup/tests/picture.mjs /tmp/catchup   # pictures like the one above (needs a Mac and herdr-app)
+node integrations/herdr-catchup/tests/picture.mjs /tmp/catchup   # pictures like those above (needs a Mac and herdr-app)
 ```
+
+`HM_GUIDE=<another agent.md>` before the first and the third runs them against that copy of the guide.
 
 Compare a real project by hand: copy its logs somewhere, then run the guide's command and
 `python3 integrations/herdr-catchup/mods/hm-catchup/catchup.py list --project <the copy>`. `list` only reads.
