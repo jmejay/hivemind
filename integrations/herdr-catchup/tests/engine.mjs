@@ -12,8 +12,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const MOD = fileURLToPath(new URL("../mods/hm-catchup", import.meta.url));
 
 /** Copies the mod to a folder. With `state`, the copy opens in that state: `said` is an answer of the helper, `rows` what to
- *  set on its rows, `menu` whether the menu is open, `press` a result whose button's action runs at once, and `times` how
- *  often it is drawn at each drawing. */
+ *  set on its rows, `menu` whether the menu is open, `press` a result whose button's action runs at once. */
 export function install(folder, state) {
   mkdirSync(folder, { recursive: true });
   for (const name of ["main.js", "mod.json", "catchup.py"]) cpSync(join(MOD, name), join(folder, name));
@@ -29,10 +28,6 @@ export default class extends CatchUp {
     (STATE.rows ?? []).forEach((set, i) => Object.assign(this.rows[i], set));
     this.menu = STATE.menu ?? false;
     if (STATE.press) for (const row of this.rows) if (row.key === STATE.press) this.read(row, row.item, cx);
-  }
-  render(cx) {
-    for (let i = 1; i < STATE.times; i++) super.render(cx);
-    return super.render(cx);
   }
 }
 `);

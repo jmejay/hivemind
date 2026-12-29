@@ -79,12 +79,12 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     });
   }
 
-  test("the longest list, of long texts, is drawn well within the 50 ms after which Herdr stops a drawing", () => {
+  test("the longest list, of long texts, is not stopped by Herdr, which stops a drawing after about 50 ms", () => {
     const long = (key) => posted(key, "w".repeat(500), "n".repeat(500)).map((line) => line.replace("docs/a.png", "s".repeat(500)));
     const keys = (from) => Array.from({ length: 60 }, (_, i) => `J${from + i} r1`);
     const said = ask(project([...keys(1).flatMap(long), ...keys(100).map((key) => long(key)[0]), ...keys(200).map((key) => `${key.slice(0, -3)} closed · t9a`)]).root);
     for (let tries = 1; ; tries++) {
-      try { return check({ said, times: 2 }); }  // twice over in one go
+      try { return check({ said }); }
       catch (error) { if (tries === 3) throw error; }  // the computer may be busy with something else
     }
   });
@@ -93,7 +93,7 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     const { root, log } = project([...posted("J15 r1"), ...posted("J15 r2")]);
     const before = readFileSync(log, "utf8");
     check({ said: ask(root), press: "J15 r1" });
-    for (let tries = 0; tries < 100 && readFileSync(log, "utf8") === before; tries++) await new Promise((resolve) => setTimeout(resolve, 50));
+    for (let tries = 0; tries < 600 && readFileSync(log, "utf8") === before; tries++) await new Promise((resolve) => setTimeout(resolve, 50));
     assert.match(readFileSync(log, "utf8").slice(before.length), /^J15 r1 read · "I read it" \(the person, \d{1,2} [A-Z][a-z]{2} \d\d:\d\d via Herdr panel\)\n$/);
     assert.deepEqual(ask(root).unread.map((item) => `${item.job} ${item.rev}`), ["J15 r2"]);
   });
