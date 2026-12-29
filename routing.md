@@ -4,7 +4,7 @@ The root goes through this page when a message arrives from the person, before i
 
 Section numbers such as 7.5 mean the guide, `agent.md`, beside this file. This page uses only the run log, `hc` and `git`. There is no inbox.
 
-**Contents:** 1 discussion or action · 2 the record first · 3 an existing worker first · 4 the directory · 5 model and effort for this task · 6 downstream work, and work that waits · 7 adopting it in a project · 8 a worked scenario
+**Contents:** 1 discussion or action · 2 the record first · 3 an existing worker first · 4 the directory · 5 model and effort for this task · 6 downstream work, work that waits, vehicle concepts and screens · 7 adopting it in a project · 8 a worked scenario
 
 ## 1. Discussion or action
 
@@ -71,7 +71,7 @@ Which role takes which subject, and the skills that role reads. `install` checks
 
 | The subject, in the person's words | Role | Skills it reads |
 |---|---|---|
-| A car or other vehicle: its model, textures, paint, and how it looks in the engine | `vehicle-artist` | reference-match, rendered-review, mesh-checks, blind-review, handoff |
+| A car or other vehicle: its model, textures, paint, and how it looks in the engine | `vehicle-artist` | identification-check, reference-match, rendered-review, mesh-checks, blind-review, handoff |
 | A place: stages, scenery, terrain, light, weather | `environment-artist` | rendered-review, reference-match, mesh-checks, blind-review, measure-first, handoff |
 | "Does this look right?": an outside look at a picture | `visual-reviewer` | none |
 | What the player does and what the game does back: input, rules, game flow, menus, saves | `gameplay-engineer` | measure-first, rendered-review, handoff |
@@ -237,6 +237,41 @@ J8 released v2 · docs/engines/kestrel.md v2 at 3e2d1c0 · changed: limiter 6800
 ```text
 J4 waits for J3 · decision: D2, how results are paged (the person) · source: api/schema.yaml · needs: D2 answered, J3 built it, its contract tests pass, real replies saved · released by: root, here and by hc send · now: page template, list of questions · held: endpoint pages, sample replies
 ```
+
+### A vehicle, from concept to model
+
+A vehicle concept is shown to two strangers before the modelling part of any `vehicle-artist` job is released, blockout included. They say what they recognise in it, if anything. The `identification-check` skill has the picture, the question and how to sort the answers. It is mandatory for every new vehicle, remodel or changed concept, and the root runs it:
+
+1. **Hold the modelling** in the dispatch line and the brief, unless the log already has a result for that exact concept:
+
+    ```text
+    J9 waits for its identification check · decision: none, unless the result is ambiguous (then the person) · source: docs/pictures/kestrel/concept-1.png · needs: two blind answers logged, result none named or the person's yes · released by: root, here and by hc send · now: the neutral picture, budgets, camera set-up · held: blockout, model, textures
+    ```
+
+2. **Look at the picture yourself:** the concept alone, no titles or notes, a neutral file name. Copy it into two empty folders outside the project.
+3. **Start two fresh reviewers** with the same words. Add nothing: no name, no reference, no reason. Labels and folder names count too.
+
+    ```sh
+    hc run --bg --name j9-look-1 --label job=J9 --cwd /path/to/blind/j9-look-1 visual-reviewer "Image: /path/to/blind/j9-look-1/picture-1.png. What, if anything, do you recognise the vehicle in this picture as? If you recognise a specific one, name it, say how confident you are (low, medium or high), and list the visible features that make you say so. If more than one comes to mind, list each, most likely first. If nothing, say so. Report with hc send $HC_TERMINAL_ID."
+    hc run --bg --name j9-look-2 --label job=J9 --cwd /path/to/blind/j9-look-2 visual-reviewer "Image: /path/to/blind/j9-look-2/picture-1.png. What, if anything, do you recognise the vehicle in this picture as? If you recognise a specific one, name it, say how confident you are (low, medium or high), and list the visible features that make you say so. If more than one comes to mind, list each, most likely first. If nothing, say so. Report with hc send $HC_TERMINAL_ID."
+    ```
+
+4. **Sort and log** when both have answered. Keep both answers word for word with the project's review pictures, and close both terminals.
+
+| Result | What the root does |
+|---|---|
+| Neither names a specific vehicle: `none named` | Releases the modelling, naming the concept and its commit |
+| Both name the same one, at any confidence: `converging` | Keeps the hold. Sends both answers to the artist, who changes the features they cite. The new concept goes to two new reviewers |
+| Anything else: `ambiguous` | Keeps the hold. Shows the person the picture and both answers, with a recommendation, as a numbered decision (7.8). Then the person decides |
+
+```text
+J9 identification · concept-1.png at 1a2b3c4 · j9-look-1: <maker model>, high (lamps, roofline) · j9-look-2: <maker model>, low (lamps) · converging · modelling held · back to J9: lamps, then roofline
+J9 identification · concept-2.png at 5d4c3b2 · j9-look-3: none · j9-look-4: <another model>, low (grille) · ambiguous · modelling held · D6 to the person
+J9 identification · concept-3.png at 7c6b5a4 · j9-look-5: none · j9-look-6: none ("a small 1970s hatchback") · none named · modelling released to J9
+```
+
+- **It is not the shape check.** Whether the finished model matches its concept is judged later, with `reference-match` and a blind look at the pair (7.14). Passing one says nothing about the other.
+- **It is not a legal opinion.** Report it as what two reviewers recognised, in those words, and never as proof that a design is original or free to use.
 
 ### A screen, from design to check
 

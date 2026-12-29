@@ -153,6 +153,8 @@ A blind review is dispatched differently, on purpose. Copy the picture into an e
 hc run --bg --name j3-blind-1 --label job=J3 --cwd /path/to/blind/j3-1 visual-reviewer "Image: /path/to/blind/j3-1/pair-1.png. List every visible difference in shape, proportion, colour and detail between the left and right of each pair, most noticeable first. Report with hc send $HC_TERMINAL_ID."
 ```
 
+**A vehicle concept is checked before it is modelled.** Two fresh reviewers, each in an empty folder of its own, say what they recognise in it, if anything. Hold the modelling until that result is logged. `routing.md`, section 6, has the question, the commands and what each result leads to.
+
 For a job that must survive the root (overnight, section 7.11), add `--outlive-parent`.
 
 ### 7.6 Reports come straight to the root. No inbox
@@ -382,7 +384,7 @@ Example: a documentation site that needs a new landing page and a faster build.
     hc run --bg --name j1-landing --label job=J1 --cwd /path/to/worktrees/j1-landing web-engineer "J1. Goal: a new landing page from the approved mock-up. Scope: src/pages/index and its styles. Done when: screenshots at phone and desktop width match the mock-up. Send back: the screenshots and a handoff. The root is $HC_TERMINAL_ID: report with hc send $HC_TERMINAL_ID when done or stuck."
     ```
 
-What carries over unchanged: `handoff`, `rendered-review` (screenshots of the page), `reference-match` (the mock-up is the reference), `blind-review` with `visual-reviewer`, `test-review` with `test-reviewer`, `ui-ux-designer` and its four design skills (the site's own design system is the authority), `measure-first` (build time, page weight), `release-check` and `release-manager` (deploying is an outward action). What does not: `vehicle-artist`, `environment-artist`, `audio-engineer`, `mesh-checks` and the art and audio lessons. Unused roles do no harm, or delete their files and their directory lines before installing.
+What carries over unchanged: `handoff`, `rendered-review` (screenshots of the page), `reference-match` (the mock-up is the reference), `blind-review` with `visual-reviewer`, `test-review` with `test-reviewer`, `ui-ux-designer` and its four design skills (the site's own design system is the authority), `measure-first` (build time, page weight), `release-check` and `release-manager` (deploying is an outward action). What does not: `vehicle-artist`, `environment-artist`, `audio-engineer`, `identification-check`, `mesh-checks` and the art and audio lessons. Unused roles do no harm, or delete their files and their directory lines before installing.
 
 ## 10. Lessons: the feedback loop
 

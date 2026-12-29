@@ -475,7 +475,7 @@ class PackTest(Base):
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "roles").glob("*.md")),
                          sorted(set(ROLES) - set(CORE_ROLES)))
         self.assertEqual(sorted(p.parent.name for p in (GAMEDEV / "skills").glob("*/SKILL.md")),
-                         sorted(AUDIO_SKILLS + ["mesh-checks", "playtest-run"]))
+                         sorted(AUDIO_SKILLS + ["identification-check", "mesh-checks", "playtest-run"]))
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "vehicle-art"])
 
     def test_a_pack_installs_side_by_side_with_the_core(self):
@@ -624,6 +624,98 @@ class DependentWorkTest(Base):
         self.assertTrue(any("stale" in l and "changed:" in l for l in released))
         self.assertIn("what it waits for", (self.box.data / "agent.md").read_text())
         self.assertIn("open decision", self.box.install("snippet").stdout)
+
+
+class IdentificationTest(Base):
+    """No vehicle is modelled from a concept until two reviewers who know nothing have said what they recognise.
+    Read from the installed copies, because that is all the artist and the root see."""
+
+    def setUp(self):
+        super().setUp()
+        self.installed()
+        self.artist = (self.box.templates / "vehicle-artist.md").read_text()
+        self.skill = (self.box.data / "skills" / "identification-check" / "SKILL.md").read_text()
+        self.routing = (self.box.data / "routing.md").read_text()
+        self.section = self.routing.split("### A vehicle, from concept to model")[1].split("\n### ")[0]
+        self.question = re.search(r"^> (.+)$", self.skill, re.M).group(1)
+
+    def test_the_vehicle_artist_holds_modelling_until_the_check_is_released(self):
+        self.assertIn("skills/identification-check/SKILL.md", self.artist)
+        for needed in ("No modelling before the identification check", "blockout included", "You do not start the reviewers"):
+            self.assertIn(needed, self.artist)
+        for needed in ("before any modelling", "blockout included", "The root starts the reviewers"):
+            self.assertIn(needed, self.skill)
+        for role in ROLES:  # the reviewer above all must not learn what the check is for
+            if role != "vehicle-artist":
+                self.assertNotIn("identification", (self.box.templates / f"{role}.md").read_text().lower(), role)
+
+    def test_the_question_is_neutral_and_asks_for_a_name_if_any_confidence_and_evidence(self):
+        for needed in ("if anything", "how confident", "low, medium or high", "visible features", "If nothing, say so"):
+            self.assertIn(needed, self.question)
+        for leading in ("concept", "similar", "copy", "copied", "original", "resembl", "avoid", "brand", "should",
+                        "game", "design", "legal", "fictional"):
+            self.assertNotIn(leading, self.question.lower())
+
+    def test_two_fresh_reviewers_get_the_same_question_each_in_a_folder_of_its_own(self):
+        runs = [shlex.split(l) for l in fenced("sh", "routing.md") if l.startswith("hc run") and self.question in l]
+        self.assertEqual(len(runs), 2)
+        self.assertEqual({r[-2] for r in runs}, {"visual-reviewer"})
+        folders = [r[r.index("--cwd") + 1] for r in runs]
+        names = [r[r.index("--name") + 1] for r in runs]
+        self.assertEqual((len(set(folders)), len(set(names))), (2, 2))
+        briefs = set()
+        for run, folder, name in zip(runs, folders, names):
+            image = re.match(r"Image: (/\S+\.png)\. ", run[-1]).group(1)
+            self.assertEqual(str(Path(image).parent), folder)  # the picture is in the reviewer's own folder
+            self.assertRegex(Path(image).name, r"^picture-\d+\.png$")
+            for told in (image, name, folder):  # a terminal can read its own name and folder
+                self.assertNotRegex(told, "nettle|gorse|ident|concept|car|vehicle")
+            briefs.add(run[-1].replace(folder, ""))
+        self.assertEqual(len(briefs), 1)
+        for needed in ("**Two fresh `visual-reviewer` terminals for each concept.**", "Neither sees the other's answer",
+                       "no references, no names, no brief", "a neutral file name", "Crop away titles",
+                       "hidden text", "does not count"):
+            self.assertIn(needed, self.skill)
+
+    def test_each_result_has_one_way_on_and_only_the_person_settles_an_ambiguous_one(self):
+        rows = dict(re.findall(r"^\| `([a-z ]+)` \| .+? \| (.+?) \|$", self.skill, re.M))
+        self.assertEqual(sorted(rows), ["ambiguous", "converging", "none named"])
+        self.assertIn("may start", rows["none named"])
+        for needed in ("held", "features both reviewers cited", "two new reviewers"):
+            self.assertIn(needed, rows["converging"])
+        for needed in ("held", "the person decides"):
+            self.assertIn(needed, rows["ambiguous"])
+        for needed in ("whatever the confidence", "belongs to that exact picture", "Never ask again until"):
+            self.assertIn(needed, self.skill)
+
+    def test_routing_holds_the_model_job_and_logs_every_check(self):
+        for needed in ("before the modelling part of any `vehicle-artist` job is released", "blockout included",
+                       "`identification-check`", "the person decides", "two new reviewers"):
+            self.assertIn(needed, self.section)
+        waits = [l for l in fenced("text", "routing.md") if " waits for " in l and "identification" in l]
+        self.assertEqual(len(waits), 1)
+        self.assertIn("held: blockout", waits[0])
+        logged = [l for l in fenced("text", "routing.md") if re.match(r"J\d+ identification · ", l)]
+        seen = set()
+        for line in logged:
+            self.assertRegex(line, r"^J\d+ identification · \S+\.png at [0-9a-f]{7} · j\d+-look-\d: .+ · j\d+-look-\d: .+"
+                                   r" · (none named|converging|ambiguous) · modelling (released|held)")
+            result = re.search(r" · (none named|converging|ambiguous) · modelling (released|held)", line).groups()
+            seen.add(result)
+        self.assertEqual(seen, {("none named", "released"), ("converging", "held"), ("ambiguous", "held")})
+        reviewers = [n for l in logged for n in re.findall(r"j\d+-look-\d", l)]
+        self.assertEqual(len(reviewers), len(set(reviewers)))  # a second round never goes back to a first-round reviewer
+        guide = (self.box.data / "agent.md").read_text()
+        self.assertIn("**A vehicle concept is checked before it is modelled.**", guide)
+
+    def test_it_stays_apart_from_matching_the_shape_and_promises_nothing_in_law(self):
+        for text in (self.skill, self.section):
+            self.assertIn("reference-match", text)
+            self.assertIn("not a legal opinion", text)
+        self.assertIn("Neither result stands in for the other", self.skill)
+        for word in ("safe to use", "infring", "cleared", "copyright"):
+            for text in (self.section, self.skill.split("Never write")[0]):
+                self.assertNotIn(word, text.lower())
 
 
 class OtherUserTest(Base):
