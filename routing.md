@@ -342,13 +342,13 @@ J2 dispatched · j2-engine-audio (t4d) · audio-engineer · /path/to/worktrees/j
 
 ## 9. With a coordinator
 
-The root and the project's coordinator share this page (7.17). What the person says comes to the root, and what a worker says comes to the coordinator.
+The root and the project's coordinator share this page (7.17). What the person says comes to the root, and what a worker says comes to the coordinator. So does what a replaced root, or a worker it still has, has left to say: never to the new root. The root answers the person at once, and leaves the waiting and the long checks to the coordinator.
 
 | The message | The root | The coordinator |
 |---|---|---|
 | **Discussion** | Answers from the record (section 2). Sends nothing | Hears nothing of it |
-| **Action** | Settles the scope with the person if it is open. Then sends their words with the scope and the limits: `coordinator start "…"` the first time, `hc send coord-1a2b3c "…"` after that | Logs it as `J3 authorised · "…"`, and goes through sections 3 to 6 |
-| **Status** | Reads the log itself and catches the person up (7.9). Asks only for what the log does not say | Answers what it was asked, and no more |
+| **Action** | Settles the scope with the person if it is open. Then sends their words with the scope and the limits: `coordinator start "…"` the first time, `hc send coord-1a2b3c "…"` after that | Logs it as `J3 authorised · "…"`, and goes through sections 3 to 6. Starts each worker from its own terminal, so that the person sees it there in Herdr (7.17) |
+| **Status** | Answers at once from the log, and catches the person up (7.9). Asks only for what the log does not say, and does not wait for it | Writes the answer in the log, and sends up two lines at most |
 | **Read** | Writes the `read` lines (7.9) | Nothing |
 | **Review** | Goes through it with the person as the `guided-review` skill says, and writes each answer in the log. Sends the number at once if work waits for it | Hears nothing of the rest. What the person put off stays down, and what waits for it stays held |
 | **An answer** | Writes it in the log in the person's words, then sends the number | Passes it on word for word, and releases what waited for it |

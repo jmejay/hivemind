@@ -134,6 +134,22 @@ class PagesTest(Base):
         for message in ("Discussion", "Action", "Status", "Read", "Review", "An answer"):
             self.assertRegex(part, rf"\n\| \*\*{message}\*\* \|")
 
+    def test_every_page_says_how_little_reaches_the_root(self):
+        self.installed()
+        role = (self.box.templates / "coordinator.md").read_text()
+        skill, example = ((SRC / page).read_text() for page in ("skills/coordinate/SKILL.md", "examples/coordinator.md"))
+        guide, routing = self.part("### 7.17 "), self.part("## 9. ", "routing.md")
+        for page, text in (("guide", guide), ("routing", routing), ("role", role), ("skill", skill), ("example", example)):
+            for rule, needed in (("a summary", "two lines at most"), ("a new root", "never to the new root"), ("the tree", "Herdr"), ("a quick root", "at once")):
+                self.assertIn(needed, text, f"{page}: {rule}")
+        for page, text in (("guide", guide), ("skill", skill), ("example", example)):
+            self.assertIn("Summary · ", text, page)
+        self.assertRegex(routing, r"\n\| \*\*Status\*\* \|.*at once.*\|.*in the log.*two lines at most")
+        self.assertIn("Answer me at once", self.part("## 6. "))
+        self.assertIn("herdr-app do terminal.keep --terminal t2", guide)
+        for page in self.pages:  # Herdr finds a worker by who started it: no label for it, and least of all on a blind reviewer
+            self.assertEqual([line for line in fenced("sh", page) if "hc run " in line and "herdr." in line], [], page)
+
     def test_a_guided_review_is_the_roots_and_its_answers_reach_the_work(self):
         self.installed()
         for title, page, needed in (("### 7.8 ", "agent.md", ("`guided-review`", "D7 deferred · ", "P4 tried · ", "D6 decided · ")),
@@ -166,7 +182,8 @@ class LogWordsTest(ResultsCase):
              "J3 sent to root · t1 · 29 Dec 17:20", "J3 resumed · the person said no", "D5 asked · Nettle · how wide? · from: J3", "D5 sent to root · t1 · 29 Dec 17:31",
              "J4 waits for J3 · decision: D5, how wide (the person) · source: art/ · needs: J3 built it · released by: root · now: before · held: after",
              "J3 released v1 · art/nettle/ at 9f8e7d6 · told J4", "J3 r1 sent to root · t1 · 29 Dec 17:50",
-             'lesson shared · vehicle-art "Match the lens" · J3 · deferred: for the root']
+             'lesson shared · vehicle-art "Match the lens" · J3 · deferred: for the root',
+             "Summary · how far are the lamps? · J3 has handed in, and J4 waits for D5", "Summary · how far are the lamps? · next: the blind review"]
     review = ['D5 deferred · "after the weekend" (the person, 29 Dec 10:20) · back: 2027-01-04', 'P1 skipped · "not now" (the person, 29 Dec 10:21)',
               "D5 open · J4 has handed off", 'D5 decided · "12" (the person, 29 Dec 10:22) · covers: the band · not: the release',
               'D5 reopened · "go back to D5" (the person, 29 Dec 10:23)', "D5 also · from: J4", "D9 same as D5", "P1 waits · J4", 'P1 tried · "it is fine" (the person, 29 Dec 10:24)',
@@ -636,6 +653,31 @@ class UpTest(CoordinatorCase):
         self.assertEqual(self.up(coordinator, "--asked", " ", "All is well.").returncode, 1)
         self.never(lambda: len(self.inbox(root)) > 1, "a summary nobody asked for")
 
+    def test_a_summary_is_two_lines_at_most_and_the_rest_goes_in_the_log(self):
+        project, root, coordinator = self.coordinated("short")
+        before, asked, room = self.log_of(project).read_text(), "how far?", 240 - len('You asked: "how far?" ')
+        report = "\n".join(f"Summary · how far? · point {n}" for n in range(28))
+        for what, question, answer in (("a report", asked, report), ("three short lines", asked, "a\nb\nc"), ("one very long line", asked, "x" * (room + 1)),
+                                       ("a second line that wraps", asked, "a\n" + "x" * 121), ("other line breaks", asked, "a\vb\u2028c"),
+                                       ("empty lines between", asked, "a\n\nb"), ("a long question", "why? " * 60, "Because.")):
+            done = self.up(coordinator, "--asked", question, answer)
+            self.assertEqual(done.returncode, 1, what)
+            for needed in ("two lines", "Nothing was sent", "in the log", "Summary · "):
+                self.assertIn(needed, done.stderr, what)
+        self.assertEqual(self.log_of(project).read_text(), before)
+        self.never(lambda: self.inbox(root), "a long summary in the root's conversation")
+        self.assertEqual(self.tool(coordinator, "log", report).returncode, 0)  # what the refusal says to do
+        self.assertEqual(self.log_of(project).read_text(), f"{before}{report}\n")
+        for n, answer in enumerate(("J3 has handed in.\nThe rest is in the log.", "x" * room), 1):
+            done = self.up(coordinator, "--asked", asked, answer)
+            self.assertEqual(done.returncode, 0, done.stderr)
+            self.until(lambda: len(self.inbox(root)) == n, "a short answer")
+            self.assertIn(answer, self.inbox(root)[-1])
+        long = f"D5 asked · Nettle · how wide is the band? {'It covers the housing. ' * 30}· from: J3"  # a decision goes up as it is
+        self.write(project, long)
+        self.assertEqual(self.up(coordinator, "D5").returncode, 0)
+        self.until(lambda: any(long in m for m in self.inbox(root)), "the whole question")
+
 
 class TwoWritersTest(CoordinatorCase):
     """The log has two writers. What the person was shown and what they said is written by the root alone."""
@@ -856,6 +898,40 @@ class NewRootTest(CoordinatorCase):
         self.assertEqual(self.got(coordinator)["labels"]["root"], second)
         self.hc("keys", coordinator, "b")  # hc goes on telling the one that started it, which is no longer its root
         self.until(lambda: any(f"{coordinator} {self.got(coordinator)['name']} is blocked" in m for m in self.inbox(second)), "its root hears of it")
+
+    def test_the_old_root_and_its_workers_write_to_the_coordinator_and_never_to_the_new_root(self):
+        project = self.project("quiet")
+        first, second = self.root(project, "quiet-root"), self.root(project, "quiet-2")
+        self.addCleanup(self.close_all, project)
+        old = self.dispatch(first, "j3-quiet", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        self.assertEqual(self.tool(first, "start", "Go.", cwd=project).returncode, 0)
+        coordinator = self.coordinators(project)[0]
+        name = self.got(coordinator)["name"]
+        self.until(lambda: self.inbox(coordinator), "its first message")
+        self.assertRegex(self.tool(coordinator, "status").stdout, rf"{old} j3-quiet .* {first} hears from it")  # it is the root still
+        done = self.tool(second, "start", "--take-over", cwd=project)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.until(lambda: any(f"The root is now {second}, in place of {first}" in m for m in self.inbox(coordinator)), "the coordinator is told")
+        told = next(m for m in self.inbox(coordinator) if "The root is now" in m)
+        for needed in (f"{first}, if it is still live, and any workers it still has write to you, never to {second}", "Tell them so"):
+            self.assertIn(needed, told)
+        self.assertIn(f"{first} and any workers it still has write to {name}, not to you", done.stdout)
+        self.assertNotIn("go on reporting to whoever started them", done.stdout)
+        for shown in (done.stdout, self.tool(second, "status", cwd=project).stdout):
+            self.assertRegex(shown, rf"{old} j3-quiet .* its reports go to the coordinator, and hc's notes to {first}, which started it")
+        self.never(lambda: self.inbox(second) or self.inbox(first), "a message to a root that only the coordinator should get")
+
+    def test_a_coordinator_that_could_not_be_told_of_its_new_root_is_told_later_in_the_same_words(self):
+        project, first, coordinator = self.coordinated("untold")
+        second = self.root(project, "untold-2")
+        self.hc("keys", coordinator, "b")
+        self.until(lambda: self.status(coordinator) == "blocked", "it has a question on its screen")
+        done = self.tool(second, "start", "--take-over", cwd=project)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("It could not be told", done.stdout)
+        later = next(line for line in done.stdout.splitlines() if "hc send" in line)
+        for needed in (f"The root is now {second}, in place of {first}", f"write to you, never to {second}"):
+            self.assertIn(needed, later)
 
 
 class PutOffTest(CoordinatorCase):

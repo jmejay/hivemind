@@ -6,7 +6,7 @@ For the root:
                                        start the project's coordinator, or find the live one again
 For the coordinator:
     coordinator to-root J3 r1 J7 D5    send up, once, what these lines of the run log ask
-    coordinator to-root --asked "the root's question" "the answer"
+    coordinator to-root --asked "the root's question" "the answer, in two lines at most"
 For both:
     coordinator status                 this project's live workers, and who hears from each
     coordinator log "a line" ...       add lines to today's run log
@@ -43,6 +43,7 @@ CARRY_ON = ("Nothing new is authorised with this message. Read the run log and l
 # What the person was shown, and what they said: to a decision (D), and about something they were to try (P)
 ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision)|[DP]\d+ (decided|tried|skipped|deferred|reopened))\b")
 ITEM = r"(?:J\d+ r\d+|[JDP]\d+)"
+LINES, WIDTH = 2, 120  # how much of the root's conversation a summary may take. A longer line counts as the lines it fills
 
 
 class Refused(Exception):
@@ -260,7 +261,7 @@ def start(args: argparse.Namespace) -> int:
     look_after(project, everything)
     if others := [w for w in workers_of(project, everything) if (everything.get(w["parent"] or "") or {}).get("state") == "live"
                   and protocol(everything[w["parent"]]) != "coordinator"]:
-        print("Started before, so they go on reporting to whoever started them. hc cannot move them:")
+        print("Started before, and hc cannot move them:")
         print("\n".join(line_for(w, everything) for w in others))
     return code
 
@@ -299,8 +300,13 @@ def found(chief: dict, args: argparse.Namespace, project: str, text: str, alive:
             print(f"{named(chief)}, the coordinator of {project}, has its role and your text now.")
             return 0
     print(f"already live: {called(chief)}, the coordinator of {project}. Nothing was started.")
-    if root != ME and (why := send(chief["address"], f"The root is now {ME}, in place of {root}.")):
-        print(f"It could not be told that you are its root now ({why}). What it sends up reaches you all the same.")
+    if root != ME:
+        change = (f"The root is now {ME}, in place of {root}. {root}, if it is still live, and any workers it still has write to you, "
+                  f"never to {ME}. Tell them so.")
+        if why := send(chief["address"], change):
+            print(f"It could not be told that you are its root now ({why}). What it sends up reaches you all the same. Tell it later:\n"
+                  f"hc send {chief['name']} \"{change}\"")
+        print(f"{root} and any workers it still has write to {chief['name']}, not to you.")
     if args.brief:
         print(f"Your text was not sent, because it may have it already. If it is news: hc send {chief['name']} \"…\"")
     return 0
@@ -326,7 +332,10 @@ def line_for(worker: dict, everything: dict[str, dict]) -> str:
     if protocol(parent) == "coordinator":
         hears = "the coordinator hears from it"
     elif parent:
-        hears = f"{parent['address']} hears from it"
+        chief = coordinator_of(served(worker, everything) or "", alive)
+        replaced = chief and not protocol(parent) and parent["address"] != label(chief, "root")
+        hears = (f"its reports go to the coordinator, and hc's notes to {parent['address']}, which started it" if replaced
+                 else f"{parent['address']} hears from it")
     elif not worker["parent"]:
         hears = "started without a parent: nobody hears from it"
     elif any(t["name"] == f"{name_for(served(worker, everything) or '')}-watch" for t in alive.values()):
@@ -525,6 +534,9 @@ def to_root(args: argparse.Namespace) -> int:
         if not args.asked.strip() or not said:
             raise Refused("a summary goes up only when the root asked for one: --asked \"its question\" \"the answer\"")
         text = f"You asked: \"{args.asked.strip()}\" {said}"
+        if (long := sum(max(1, -(-len(line) // WIDTH)) for line in text.splitlines())) > LINES:
+            raise Refused(f"the root gets two lines at most, of {WIDTH} characters each and with its question in them, and this is {long}. "
+                          f"Nothing was sent. Write the summary in the log, {SCRIPT} log \"Summary · its question · …\", and send up what it comes to")
     else:
         if not re.fullmatch(rf"{ITEM}(?: {ITEM})*", said):
             raise Refused("say which lines of the log: J3 r1 (a result), J3 (its blocker), D5 (a decision) or P7 (something to try)")
@@ -555,7 +567,7 @@ def main(argv: list[str]) -> int:
     one.add_argument("--take-over", action="store_true", help="become its root although the one before is still live")
     one.add_argument("brief", nargs="?", help="what the person authorised, in their words, with its scope and limits")
     one = verb("to-root", to_root, "for the coordinator: send up, once, what these lines of the run log ask")
-    one.add_argument("--asked", metavar="QUESTION", help="the root's own question, for a summary that it asked for")
+    one.add_argument("--asked", metavar="QUESTION", help="the root's own question, for a summary that it asked for: two lines at most")
     one.add_argument("what", nargs="+", help="J3 r1, J3, D5 or P7, one or more; with --asked, the answer")
     verb("status", status, "this project's live workers, and who hears from each")
     verb("log", write_log, "add lines to today's run log").add_argument("line", nargs="+")

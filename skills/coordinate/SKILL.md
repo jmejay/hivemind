@@ -14,7 +14,7 @@ description: Use when you are a project's coordinator, at the start, after every
 4. **What waits for the person:** `python3 ../guided-review/outstanding.py --logs <the folder of the logs>`, from this file's folder, lists it with what they put off. Send none of it up a second time.
 5. Carry on from the first unfinished step of what the log says was authorised. Before you dispatch a job that the log already knows, look for its worker, its worktree and its commits.
 6. **Workers of the coordinator before you are still yours,** though hc tells nobody about them any more. They report to your name, which has not changed. A watch, started with you, passes on what hc would have told you. `status` lists them. Close them as your own (7.16), although their `parent` is the old address.
-7. **Workers the root started before there was a coordinator stay the root's.** hc cannot move them. Leave their folders and paths alone, do not answer them, and plan around them. When the root hands you such a job after its handoff, it is a new dispatch from that commit.
+7. **Workers the root started before there was a coordinator stay the root's,** as long as it is the root ("The root is now …", below). hc cannot move them. Leave their folders and paths alone, do not answer them, and plan around them. When the root hands you such a job after its handoff, it is a new dispatch from that commit.
 
 ## When the root writes
 
@@ -22,8 +22,8 @@ description: Use when you are a project's coordinator, at the start, after every
 - **An answer.** The root has written the person's words in the log. Read them there, pass them on to the worker word for word, and release what waited for them if nothing else is open.
 - **An answer that is none yet.** `D5 deferred`, `skipped` or `reopened` means that it was put off or is open again. What waits for it stays held, and you do not ask again. When what it was put off to has come, or what a `waits` line names, write `D5 open · J8 has handed off` and send it up.
 - **"Stop."** Before anything else, `hc interrupt` each worker it means. Then log where each one stands.
-- **"The root is now …"** From then on that one is your root, and your `root` label says so already. If the project has a dashboard file, write the new address there as its `controller`.
-- **A question about the work.** Answer that question and no more: `coordinator to-root --asked "how far are the lamps?" "J3 has handed in, and its blind review is running."`
+- **"The root is now …"** From then on that one is your root, and your `root` label says so already. The old root and any workers it still has write to you, never to the new root. Tell the old root, and it tells its workers. If it is gone, tell them yourself. What they send you is a worker's report like any other. If the project has a dashboard file, write the new address there as its `controller`.
+- **A question about the work.** Answer it at once and no more than it, because the person may be waiting. What there is to say goes in the log, in lines that start with `Summary · how far are the lamps? · `. The root gets two lines at most, 240 characters with its question: `coordinator to-root --asked "how far are the lamps?" "J3 has handed in, and its blind review is running."`
 
 ## Dispatch
 
@@ -36,6 +36,7 @@ description: Use when you are a project's coordinator, at the start, after every
     ```
 
     - **Your name, not your address,** in the brief. If you are replaced, the next coordinator has the same name and another address.
+    - **No `--parent` and no `herdr.` label.** Herdr shows the person the worker under you, because you started it.
     - **`--outlive-parent`** keeps the worker at work if you are lost.
     - **`--label job=J3`** is what the launcher goes by to find a second worker for the same job. Without it nothing starts.
 4. **Read what `run` printed.** `first_message` with `sent: false` means that the task did not arrive (7.10). A terminal that finished at once was refused: `hc read` it for the reason.

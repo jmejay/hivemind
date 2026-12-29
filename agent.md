@@ -100,6 +100,8 @@ I follow subjects, not jobs: one card for each subject, which changes as the wor
 
 Before anything starts: run `hc templates` and `git worktree list`, find the run log, and tell me in a few lines the goal as you understand it, the integration branch, the pieces of work you would pass on (each with its scope as paths, what done means, and what it waits for, if anything), and what needs my decision. Then wait for my go.
 
+Answer me at once, always. Never make me wait for a worker or a long check: the coordinator does those.
+
 Goal: <one concrete goal, and what must be left alone>
 ```
 
@@ -437,6 +439,7 @@ The same command finds the one that is live, so it is safe to repeat. It prints 
 | Jobs and workers (7.2 to 7.6, 7.11, 7.13, 7.16) | Starts, steers and closes none | All of it: numbers, roles, launchers, worktrees, answers, waiting, closing |
 | Permission questions (7.10) | Asks the person at once | Sends them up at once, touches nothing, checks afterwards that the worker carried on, and logs `J3 resumed` |
 | What waits for the person (7.8, the `guided-review` skill) | Goes through it with them, one question at a time | Hears the answers that work waits for |
+| Waiting for workers, and every long check | Never. It answers the person at once | All of it |
 | Reviews, lessons, downstream, holds (7.14, section 10, `routing.md` section 6) | Opens the proof of whatever it shows the person | All of it |
 | The log (7.9) | The `reported`, `read`, `decision` and `decided` lines, and those of a guided review, such as `tried`, `skipped`, `deferred` and `reopened`: what the person was shown, and what they said | Every other line |
 | The decision list (7.8), and a dashboard file if there is one | The person's answers | The rest |
@@ -445,11 +448,11 @@ The same command finds the one that is live, so it is safe to repeat. It prints 
 
 1. **a decision that only the person can make:** a `D5 asked` line, or a result with `tell: decide`;
 2. **a blocker that needs** the person's or the root's authority or input: a `J3 blocked` line, or a result with `tell: blocked`;
-3. **a summary that the root asked for.**
+3. **a summary that the root asked for,** in two lines at most, its question included. The summary itself goes in the log, in lines that start with `Summary · `.
 
-The coordinator sends the line that is in the log, and sends it once. hc adds a note of its own when the coordinator itself is blocked or has ended, because the root is its parent. Starts, progress, handoffs, reviews, closed workers and every other result stay in the log and on their card.
+For the first two the coordinator sends the line that is in the log, and sends it once. The helper refuses a summary of more than two lines of 120 characters. hc adds a note of its own when the coordinator itself is blocked or has ended, because the root is its parent. Starts, progress, handoffs, reviews, closed workers and every other result stay in the log and on their card.
 
-**So the root looks in the log itself:** when a subject is finished with the person, when they ask how things are, and when it catches them up (7.9). It posts what is new there, and then writes the `reported` lines. What the log does not say, it asks: `hc send coord-1a2b3c "How far are the lamps?"`. Lessons that hold beyond the project wait for it there too, as `lesson shared · … · deferred: for the root` (section 10).
+**So the root looks in the log itself:** when a subject is finished with the person, when they ask how things are, and when it catches them up (7.9). It posts what is new there, and then writes the `reported` lines. What the log does not say, it asks, and goes on with the person meanwhile: `hc send coord-1a2b3c "How far are the lamps?"`. Lessons that hold beyond the project wait for it there too, as `lesson shared · … · deferred: for the root` (section 10).
 
 **The log has more than one writer now:** the root, the coordinator, and a panel if there is one. So nobody rewrites the file with an editor, because that drops what another one has just added. `coordinator log "…"` adds a line, and waits its turn.
 
@@ -464,15 +467,17 @@ The coordinator passes the words on and releases what waited for them. Such a li
 
 **What they put off stays put off.** A `deferred` line keeps the question on the list (7.8) and the work that waits for it held, whoever is the root or the coordinator by then, and nobody asks again before its time. If `back:` is a day, a guided review lists the question as open from that day on. When it is something else, or when what a `waits` line names has come, the coordinator writes `D5 open · J8 has handed off` and sends it up.
 
+**The person sees the workers in Herdr,** under the coordinator. Herdr shows what an agent started with `hc run` under that agent, without a label for it, so the coordinator starts each worker from its own terminal and adds no `herdr.` label. This works when the coordinator has a tab of its own. If `hc get coord-1a2b3c` shows no `herdr.tab` label, the root gives it one, by its address: `herdr-app do terminal.keep --terminal t2`. Leave that tab its name: Herdr writes it in a label of each worker, where a blind reviewer could read it.
+
 **What the launcher refuses.** While a coordinator is live, nobody else starts a worker in its project, the root included. Nor does the launcher start a second worker for the same job and role or in the same folder, a worker without a job number, anything that a worker started, or a second coordinator. **A blind reviewer** starts only in a folder outside every project that holds nothing but pictures, with no label but `job` and `launcher`. A refused terminal ends at once and says why.
 
 **When the coordinator is blocked,** the question is on its own screen, and the root asks the person at once (7.10). Until it is answered, hc refuses what the workers send there and does not keep it. The coordinator looks at every worker afterwards.
 
 **When the coordinator is lost,** hc tells the root: `<hc>t2 coord-1a2b3c exited (exit 1). Read: hc read t2</hc>`. Run `coordinator start` again, without a text. The workers have carried on, and the next coordinator has the same name, so their reports reach it. It reads the log, looks what is live and goes on from there. hc tells nobody about a worker whose parent is gone. A small program, `coord-1a2b3c-watch`, therefore starts with it and passes on what hc would have said.
 
-**When the root is another one,** after a restart or in another terminal, it runs `coordinator start` too. That finds the live coordinator and makes this terminal its root. If the root before it is still live, the command says so and changes nothing. `--take-over` says that you do take its place.
+**When the root is another one,** after a restart or in another terminal, it runs `coordinator start` too. That finds the live coordinator and makes this terminal its root. If the root before it is still live, the command says so and changes nothing. `--take-over` says that you do take its place. From then on the old root and any workers it still has write to the coordinator, never to the new root. The coordinator tells them so.
 
-**A project that is running already.** Workers that the root started report to the root until they end: hc sets a terminal's parent once, and hc cannot move them. `coordinator status` lists every live worker and who hears from it. Let those finish, and give all new work to the coordinator.
+**A project that is running already.** Workers that the root started report to it until they end, or to the coordinator once another root has taken over. hc sets a terminal's parent once, and hc cannot move them: its own notes go to whoever started them. `coordinator status` lists every live worker and who hears from it. Let those finish, and give all new work to the coordinator.
 
 **Two projects have two coordinators,** each with its own project's log. For the project whose folder the root is not in, add `--project /path/to/it` to every `coordinator` command. Tell each coordinator where the other log is, because job numbers have to be free in both (7.9).
 
@@ -480,7 +485,7 @@ The coordinator passes the words on and releases what waited for them. Such a li
 
 **Without a coordinator,** everything in 7.2 to 7.16 is the root's, as it stands there. A project works that way until its root starts one.
 
-**Limits.** Some of this is checked by the launcher and the helper: who starts workers, one worker for each job, blind folders, who writes down the person's words, a hold on an open decision, one message for each question. The rest is a rule and not prevented: a worker could still `hc send` to the root, and any program could write in the log file. Workers on another machine (`hc run --on …`) are not covered, because hc there knows nothing of a coordinator here.
+**Limits.** Some of this is checked by the launcher and the helper: who starts workers, one worker for each job, blind folders, who writes down the person's words, a hold on an open decision, one message for each question, two lines for a summary. The rest is a rule and not prevented: a worker could still `hc send` to the root, and any program could write in the log file. Workers on another machine (`hc run --on …`) are not covered, because hc there knows nothing of a coordinator here.
 
 ## 8. A worked example
 

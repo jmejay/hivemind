@@ -14,7 +14,7 @@ coordinator start "The person, 29 Dec 17:00: \"Fix the rear lamps, and see wheth
 started: t2 coord-1a2b3c, the coordinator of /path/to/project. It has your text and reports to t1. Run log: /path/to/project/docs/runs
 ```
 
-The root goes back to the conversation. The coordinator reads the project's rules and its logs, makes two jobs of the message, starts both workers from its own terminal, and writes in today's log:
+The root goes back to the conversation. The coordinator reads the project's rules and its logs, makes two jobs of the message, starts both workers from its own terminal, so that the person sees them under it in Herdr, and writes in today's log:
 
 ```text
 J3 authorised · "Fix the rear lamps" (the person, 29 Dec 17:00) · scope: art/nettle/, docs/pictures/nettle/ · not: any other car, no merge
@@ -111,7 +111,14 @@ It opens the picture, tells the person in two sentences, and then writes:
 J3 r1 reported · 29 Dec 18:31
 ```
 
-"And the forest stage?" the person asks. The log does not say how far that is, so the root asks: `hc send coord-1a2b3c "How far are the forest times?"`. This is the one case in which the coordinator sends a summary:
+"And the forest stage?" the person asks. The log does not say how far that is. The root says so at once, asks `hc send coord-1a2b3c "How far are the forest times?"`, and goes on with the person. This is the one case in which the coordinator sends a summary. All of it goes in the log:
+
+```text
+Summary · How far are the forest times? · J4 has 5 runs before the change, 16.4 ms in the median, and 2 of 5 after it
+Summary · How far are the forest times? · left: 3 runs, the spread, the handoff · nothing is in its way
+```
+
+The root gets two lines at most:
 
 ```sh
 coordinator to-root --asked "How far are the forest times?" "J4 has the times before the change and is measuring after it now. It should hand in within the hour."
@@ -149,6 +156,8 @@ t5 coord-1a2b3c (working) is the coordinator of /path/to/project, for the root t
 ```
 
 The new coordinator reads the log and finds one job open, J4, with its worker live and the second half released. So it starts nothing and waits. J4 sends its handoff to `coord-1a2b3c`, as its brief said. That name is the new one's now, so the handoff arrives.
+
+If the root is replaced, the coordinator stays. The old root and any workers it still has then write to `coord-1a2b3c` as well, never to the new root.
 
 ## 6. What the root heard that evening
 
