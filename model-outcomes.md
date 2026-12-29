@@ -21,6 +21,25 @@ Launcher names are the profile's. Write the model and effort out as well (`opus-
 
 A root writes an outcome line in its run log at each reviewed handoff. One that holds beyond its project is proposed as a shared entry and added here by a worker sent for that, reviewed and installed again: the same steps as a shared lesson (section 10 of `agent.md`), and with a go. An entry is removed the same way when the model it names is gone or a later outcome contradicts it.
 
+## Vehicle paint and UV detail
+
+**The person's view.** The Gorse is the example to aim for. The person thinks GPT can do interesting UV detail such as rust and Claude cannot. See Banger Rally, `worker-log-2026-12-29.md`, D52 and the art decision widening D37.
+
+**What could be traced, 29 December 2026.** Count one finish per design, however many passes or views. Five baked body finishes below, two linked to Codex with ImageGen and three with the agent unknown, plus one unfinished Claude job. A tool that made a flat picture and the agent that fitted it to a model are separate credits.
+
+| Finish | Who made it | What shows and where to check |
+|---|---|---|
+| Gorse | Codex ImageGen made four views. No session record found for the UV code or exact GPT model. | Fine broken arch rust, low splash and a green line on ivory. The first painted shape was rejected as boxy. The rounded revision was approved. `2f0f6ae`, `docs/car-design.md`, `art/gorse/views/side.png`, `art/gorse/gorse_paint.py` |
+| Kestrel, later Piranha | Codex session and built-in ImageGen recorded. Exact GPT model unknown. | Gold with chips along the sill. Early seal and bumper faults. Pass 21 approved. `e3f8757`, `docs/kestrel-tier2.md`, `art/kestrel/views/prompts.md`, `docs/pictures/kestrel/road/side.jpg` |
+| Nettle | Image model, Vercel credit. The guide assigns Opus or Fable but no run confirms which agent. | Broad red panels, a fine line on black trim, little visible rust. A stray plate needed painting out. `e4910bc`, `art/nettle/views/sources.json` and `side.png`, `9f05583`, `docs/car-remodel-workflow.md` |
+| Kicker study | Image tool named in the source record. Agent unknown. | Black, a thin red lower line, little visible wear. `26820a9`, `art/teasel/views/sources.json` and `side.png` |
+| Thistle | Agent unknown. Local procedural paint. The failed image request returned nothing. | Pale blue-green with small scattered sill spots. `c5f4714`, `art/thistle/views/sources.json`, `docs/pictures/thistle/side-thistle-19.png` |
+| Mantis, unfinished | J152 dispatched to Claude, `opus-high`. Exact running version unverified. | Teal. First rust reported too solid and orange. A brown patch behind the front wheel gets paler in later trials. `worker-log-2026-12-29.md`, J152, working `art/mantis/paint.py` and `art/mantis/.godot/p3/side.png` through `p6/side.png`. Base `c0f9d1b` holds the unpainted shape only. |
+
+The Burdock badge (`5738f34`, `art/burdock/badge_material.py`) is lettering. J106 (Astra high, 29 December log) reused the Kestrel views and corrected a doubled arch edge (`bc75bfc`, `docs/review/j106/handoff.md`). Neither adds a body paint job.
+
+**No comparable pair.** No finished Claude job with confirmed attribution here, and no proof that a particular GPT model painted the Gorse's rust itself. Different briefs, tools and review stages give no launcher verdict under `routing.md` section 5.
+
 ## How to read an example
 
 The lines below show the format. **They are made up, and they are not evidence.** They describe one imagined task: they would move the choice for comparable tasks in that project and for nothing else.

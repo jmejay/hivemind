@@ -76,8 +76,8 @@ Which role takes which subject, and the skills that role reads. `install` checks
 
 | The subject, in the person's words | Role | Skills it reads |
 |---|---|---|
-| A car or other vehicle: its model, textures, paint, and how it looks in the engine | `vehicle-artist` | identification-check, reference-match, rendered-review, mesh-checks, blind-review, handoff |
-| How a place looks: scenery, terrain, textures, light, weather | `environment-artist` | rendered-review, reference-match, mesh-checks, blind-review, measure-first, handoff |
+| A car or other vehicle: its model, textures, paint, and how it looks in the engine | `vehicle-artist` | identification-check, reference-match, model-building, uv-and-paint, rendered-review, mesh-checks, blind-review, handoff |
+| How a place looks: scenery, props, terrain, textures, light, weather | `environment-artist` | rendered-review, reference-match, model-building, uv-and-paint, mesh-checks, blind-review, measure-first, handoff |
 | How a road drives: a rally stage, a track or a circuit, its line, climbs, lean, bumps, width, warnings and ends, where its props stand, and what a driver will feel | `track-builder` | track-building, mesh-checks, measure-first, rendered-review, handoff |
 | "Does this look right?": an outside look at a picture | `visual-reviewer` | none |
 | What the player does and what the game does back: input, rules, game flow, menus, saves | `gameplay-engineer` | measure-first, rendered-review, handoff |
@@ -141,6 +141,8 @@ hc read j6-gorse-table
 Write both in the dispatch line of the log: `launcher opus-max (opus-high insufficient: the lift-off still rises) · running claude --model opus --effort max --permission-mode auto, session shows Opus 5.6, auto mode on`.
 
 ### Outcomes
+
+For an example of separating the person’s judgement from the evidence, see “Vehicle paint and UV detail” in `model-outcomes.md`.
 
 When you have reviewed a handoff (7.14), add one line to the run log. Keep it short and scoped: it is evidence about one kind of task, not about a model in general.
 

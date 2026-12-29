@@ -70,7 +70,7 @@ It is built on Herdr and its `hc` command, which gives each worker its terminal.
 | [`agent.md`](agent.md) | the guide: quickstart, starting a root, how the root works, a worked example |
 | [`routing.md`](routing.md) | discussion or action, the record first, reuse a worker, which role, which model, downstream work |
 | `roles/`, `skills/`, `lessons/` | what every project uses: the coordinator, the release manager, the blind visual reviewer, the test reviewer and the UI/UX designer, handoff, review, design, measuring and release skills, and lessons from real jobs |
-| `packs/gamedev/` | what a game uses: vehicle and environment artists, a track builder, gameplay, simulation and audio engineers, a game designer, a playtester, and their skills and lessons |
+| `packs/gamedev/` | what a game uses: vehicle and environment artists who use `model-building` and `uv-and-paint` for vehicles and props, a track builder, gameplay, simulation and audio engineers, a game designer, a playtester, and their skills and lessons |
 | `protocol/` | the rules every worker gets with its role, and the coordinator's |
 | `profiles/` | which account, model and options each role starts with |
 | `install.py`, `bin/launch`, `bin/coordinator` | the installer, and the launcher and the coordinator's helper that it installs |

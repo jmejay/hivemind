@@ -28,6 +28,7 @@ ROLES = ["audio-engineer", "environment-artist", "game-designer", "gameplay-engi
 CORE_ROLES = ["release-manager", "test-reviewer", "ui-ux-designer", "visual-reviewer"]
 COORDINATOR = "coordinator"  # no worker: it runs them for the root. Its own tests are in test_coordinator.py
 DESIGN_SKILLS = ["visual-consistency", "interaction-design", "design-system", "visual-regression"]
+MODEL_SKILLS = ["model-building", "uv-and-paint"]
 AUDIO_SKILLS = ["sampled-engine-sound", "loudness-listening-qa", "music-sourcing", "audio-sources"]
 ASTRA = "codexjj --approve-for-me --no-daemon --model gpt-6.3-astra -c model_reasoning_effort=high"
 FABLE_MAX = "claudejj --model fable --effort max --permission-mode auto"
@@ -504,8 +505,17 @@ class PackTest(Base):
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "roles").glob("*.md")),
                          sorted(set(ROLES) - set(CORE_ROLES)))
         self.assertEqual(sorted(p.parent.name for p in (GAMEDEV / "skills").glob("*/SKILL.md")),
-                         sorted(AUDIO_SKILLS + ["identification-check", "mesh-checks", "playtest-run", "track-building"]))
+                         sorted(AUDIO_SKILLS + MODEL_SKILLS + ["identification-check", "mesh-checks", "playtest-run", "track-building"]))
         self.assertEqual(sorted(p.stem for p in (GAMEDEV / "lessons").glob("*.md")), ["art", "audio", "game-design", "track", "vehicle-art"])
+
+    def test_both_artists_read_both_modelling_skills(self):
+        self.installed()
+        for name in MODEL_SKILLS:
+            skill = self.box.data / "skills" / name / "SKILL.md"
+            self.assertEqual(skill.read_text(), (GAMEDEV / "skills" / name / "SKILL.md").read_text())
+            for role in ROLES:
+                template = (self.box.templates / f"{role}.md").read_text()
+                self.assertEqual(f"`{skill}`" in template, role in ("vehicle-artist", "environment-artist"), role)
 
     def test_a_pack_installs_side_by_side_with_the_core(self):
         self.installed()
