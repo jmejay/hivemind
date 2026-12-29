@@ -56,7 +56,7 @@ class Refused(Exception):
 class Result:
     """One result of a job, and what became of it."""
     where: str
-    written: bool = False
+    written: int = 0  # when its line came, as the number of lines read by then
     ask: str = ""  # empty if it asks nothing
     see: str = ""
     quiet: bool = False  # its own line says `tell: history`
@@ -207,7 +207,7 @@ class Records:
             needs = said["needs you"]
             if NOTHING.match(needs) and not NUMBER.search(needs):
                 needs = said["what"] if said["tell"] in ("decide", "blocked") else ""
-            result.written, result.where, result.gone, result.ask = True, where, "", needs
+            result.written, result.where, result.gone, result.ask = self.now, where, "", needs
             result.see, result.quiet = said["see"], said["tell"] == "history"
             self.subject[job] = said["subject"] or self.subject.get(job, "")
             self.ended[job] = ""
@@ -392,9 +392,10 @@ class Records:
             groups.setdefault(self.main_number(number), []).append(number)
         for number, numbers in groups.items():
             question = self.questions[number]
-            sources = list(dict.fromkeys(source for n in numbers for source in self.questions[n].sources))
-            asking = {key: result for key, result in self.results.items()
-                      if key in sources or set(numbers) & set(NUMBER.findall(result.ask))}
+            own = [source for n in numbers for source in self.questions[n].sources]
+            own += [key for key, result in self.results.items() if set(numbers) & set(NUMBER.findall(result.ask))]
+            sources = list(dict.fromkeys(self.first_result(source, question) for source in own))
+            asking = {key: result for key, result in self.results.items() if key in sources}
             for key in asking:
                 linked.setdefault(key, []).append(number)
             if question.state == "closed":
@@ -406,15 +407,24 @@ class Records:
                                             f"beside {number} too, or write that {number} is open: "
                                             f"{short(asking[answered[-1]].answer)}"))
                 continue
-            came = [f"{key} ({result.state()})" for key, result in asking.items()]
-            came += [self.without_result(source) for source in sources
-                     if source not in self.results and not any(key.startswith(f"{source} ") for key in asking)]
+            came = [f"{key} ({result.state()}{'' if key in own else f', it asks: {short(result.ask)}'})"
+                    for key, result in asking.items()]
+            came += [self.without_result(source) for source in sources if source not in self.results]
             also = [other for other in numbers if other != number]
             see = question.see or next((r.see for r in reversed(list(asking.values())) if r.see), "")
             self.row(question.state.upper(), number, question.subject, (number[0], int(number[1:])),
                      short(question.text or "no words yet"), question.before and f"first asked as: {question.before}",
                      came and f"from {', '.join(came)}", also and f"also {', '.join(also)}", short(question.words, 300),
                      see and f"see: {see}")
+
+    def first_result(self, source: str, question: Question) -> str:
+        """A job that had no result yet when its question was written stands for the first one that asks something. Not
+        if that came after the answer, or, for a question on a page, which has no times, if it is answered already."""
+        for key, result in self.results.items():
+            if key.startswith(f"{source} ") and result.ask:
+                if result.written < question.when if question.state == "closed" else question.when or not result.answer:
+                    return key
+        return source
 
     def without_result(self, source: str) -> str:
         if " handoff" in source or any(key.startswith(f"{source} ") for key in self.results):

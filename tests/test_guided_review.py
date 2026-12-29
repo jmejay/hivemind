@@ -345,10 +345,32 @@ class GapTest(OutstandingCase):
 
     def test_a_job_named_alone_covers_what_it_had_asked_by_then_and_nothing_later(self):
         self.result("J14 r1", "judge the sound at idle")
-        self.log("2026-12-29", "P7 asked · Kestrel · judge the sound at idle · from: J14")
+        self.result("J14 r2", "judge it at speed")
+        self.log("2026-12-29", "P7 asked · Kestrel · judge the sound at idle and at speed · from: J14")
         self.assertEqual(self.keys(), ["OPEN P7"])
-        self.result("J14 r2", "pick one of two loops", date="2026-12-29")
-        self.assertEqual(self.keys(), ["OPEN P7", "NOT LISTED J14 r2"])
+        self.result("J14 r3", "pick one of two loops", date="2026-12-29")
+        self.assertEqual(self.keys(), ["OPEN P7", "NOT LISTED J14 r3"])
+
+    def test_a_question_written_before_its_job_was_done_is_joined_by_the_first_result_that_asks(self):
+        self.log("2026-12-28", "P1 asked · Thistle · judge its size · from: J104")
+        self.result("J104 r1", "nothing", date="2026-12-29")
+        self.assertIn("OPEN P1 [Thistle] judge its size · from J104", self.lines()[0])
+        self.result("J104 r2", "drive both and compare", date="2026-12-29")
+        self.assertEqual(self.keys(), ["OPEN P1"])
+        self.assertIn("· from J104 r2 (posted, not read, it asks: drive both and compare) · see: j104.png", self.lines()[0])
+        self.result("J104 r3", "pick a name", date="2026-12-29")  # what comes later is another question
+        self.assertEqual(self.keys(), ["OPEN P1", "NOT LISTED J104 r3"])
+        self.log("2026-12-29", "P1 tried · " + said("the small one"))
+        self.assertEqual(self.keys(), ["NOT LISTED J104 r3", "CHECK J104 r2"])  # if it asked for more, it is not lost here
+        self.log("2026-12-28", "P2 asked · Marlin · judge its colour · from: J105")
+        self.result("J105 r1", "look at it in rain", date="2026-12-29")
+        self.log("2026-12-29", "J104 r2 decision · " + said("the small one"), "J105 r1 decision · " + said("fine in rain"))
+        self.assertEqual(self.keys(), ["NOT LISTED J104 r3", "CHECK P2"])  # answered there, so it is not asked again
+
+    def test_a_result_that_comes_after_the_answer_is_a_new_question(self):
+        self.log("2026-12-28", "D26 asked · Tools · shall we build it · from: J101", "D26 decided · " + said("yes"))
+        self.result("J101 r1", "approve the rollout", date="2026-12-29")
+        self.assertEqual(self.keys(), ["NOT LISTED J101 r1"])
 
     def test_a_question_logged_as_history_is_still_a_question(self):
         self.result("J60 r1", "approve the shape", " · subject: Kestrel · tell: history", posted=False)
