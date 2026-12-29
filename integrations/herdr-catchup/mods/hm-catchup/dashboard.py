@@ -1,0 +1,277 @@
+#!/usr/bin/env python3
+"""Opens what a project has declared for its results, for the Catch Up panel's dashboard.
+
+    dashboard.py show   --file FILE                              what is declared for each job, as far as it is there, as JSON
+    dashboard.py open   --file FILE --job J3 --rev r1 --id ID    opens one declared link, or names the tab to read it in
+    dashboard.py reveal --file FILE --job J3 --rev r1            shows the job's folder, or a file of it, in Finder
+    dashboard.py launch --file FILE --job J3 --rev r1 --id ID    names the tab that starts a reviewed launcher
+    dashboard.py run    --file FILE --job J3 --rev r1 --id ID    what that tab runs: checks it all again, then becomes it
+
+FILE is written by hand and kept with the person's Herdr. README.md says what may be in it, and nothing else says what can
+be opened or started: from a run log only a job and a revision ever come here. Everything is checked when it is drawn and
+again when it is pressed. No run log is read or written here. Stdlib only, Python 3.9 or newer.
+"""
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+from pathlib import Path
+
+LARGEST = 1 << 20
+TOP = {"project", "controller", "places", "worktrees", "jobs"}
+PARTS = {"kind", "open", "reveal", "decided", "launch"}
+# What `open` shows. Anything else might be run by it, or end up in an app that uploads it: .md belongs to Notion on some Macs.
+VIEWED = {".html", ".htm", ".pdf", ".png", ".jpg", ".jpeg", ".gif", ".webp", ".svg", ".mp4", ".mov", ".wav", ".mp3"}
+READ = {".md", ".txt"}  # read in a terminal tab
+
+
+class Refused(Exception):
+    """Why nothing was opened or started, in words for the person."""
+
+
+def ident(item: dict) -> str:
+    """Names a button. It changes with anything about it, so a press only counts for what was on screen."""
+    return hashlib.sha256(json.dumps(item, sort_keys=True).encode()).hexdigest()[:12]
+
+
+def shaped(item, needed: tuple, lists: tuple = ()) -> bool:
+    """Whether it has all of `needed`, as words, and beside them nothing but lists of words named in `lists`."""
+    return (isinstance(item, dict) and set(needed) <= set(item) <= {*needed, *lists}
+            and all(isinstance(item[name], str) and item[name].strip() for name in needed)
+            and all(isinstance(item[name], list) and all(isinstance(word, str) for word in item[name]) for name in lists if name in item))
+
+
+def wrong(key: str, entry) -> str | None:
+    """What is the matter with one job's entry."""
+    if not re.fullmatch(r"J[0-9]+( r[0-9]+)?", key):
+        return "this is no job, like J3, and no revision of one, like J3 r2."
+    if not isinstance(entry, dict):
+        return "its entry has to be in braces."
+    if unknown := set(entry) - PARTS:
+        return f"“{sorted(unknown)[0]}” is not known here."
+    for name in ("kind", "reveal", "decided"):
+        if name in entry and not (isinstance(entry[name], str) and entry[name].strip()):
+            return f"“{name}” has to be words."
+    for name, needed, lists in (("open", ("label", "path"), ()), ("launch", ("label", "run", "commit", "sha256"), ("with", "uses"))):
+        items = entry.get(name, [])
+        if not isinstance(items, list) or not all(shaped(item, needed, lists) for item in items):
+            return f"“{name}” has to be a list, and everything in it needs {', '.join(needed)}."
+    return None
+
+
+def git(folder: Path, *args: str) -> str:
+    """Asks git, without taking a lock or writing anything: somebody may be at work in there."""
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    try:
+        done = subprocess.run(["git", "--no-optional-locks", "--literal-pathspecs", "-c", "core.fsmonitor=false", "-C", str(folder), *args],
+                              env=env, stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refused(f"git could not say whether it is as it was reviewed: {error}")
+    if done.returncode:
+        raise Refused(f"no commit is known for {folder}, so it is not certain that it is as it was reviewed.")
+    return done.stdout.decode(errors="replace").strip()
+
+
+def finder(*args: str) -> None:
+    try:
+        done = subprocess.run(["open", *args], stdin=subprocess.DEVNULL, capture_output=True, timeout=20)
+    except (OSError, subprocess.TimeoutExpired) as error:
+        raise Refused(f"It could not be opened: {error}")
+    if done.returncode:
+        raise Refused(f"It could not be opened: {done.stderr.decode(errors='replace').strip()}")
+
+
+def runs(path: Path) -> bool:
+    """Whether opening it could start something. macOS runs a folder with Contents in it as a program."""
+    return (path / "Contents").exists() if path.is_dir() else path.suffix.lower() not in VIEWED | READ
+
+
+class Dashboard:
+    def __init__(self, file: Path):
+        self.file, name = file, file.name
+        try:
+            if file.stat().st_size > LARGEST:
+                raise Refused(f"{name} is too long to be a dashboard file.")
+            said = json.loads(file.read_text(encoding="utf-8"))
+        except FileNotFoundError:
+            raise Refused(f"{name} is not there: {file}")
+        except OSError as error:
+            raise Refused(f"{name} could not be read: {error.strerror}.")
+        except ValueError as error:
+            raise Refused(f"{name} is not JSON: {error}")
+        if not isinstance(said, dict) or not isinstance(said.get("project"), str) or not all(isinstance(said.get(part), dict) for part in ("places", "jobs")):
+            raise Refused(f"{name} is not a dashboard file: it needs a project, places and jobs.")
+        if unknown := set(said) - TOP:
+            raise Refused(f"{name}: “{sorted(unknown)[0]}” is not known here.")
+        folders = {"project": said["project"], **said["places"]}
+        for what, folder in folders.items():
+            if not isinstance(folder, str) or not os.path.isabs(os.path.expanduser(folder)):
+                raise Refused(f"{name}: {what} needs a whole path, or one that starts with ~.")
+        self.places = {what: Path(os.path.expanduser(folder)) for what, folder in said["places"].items()}
+        self.project = os.path.abspath(os.path.expanduser(said["project"]))
+        self.controller = said.get("controller")
+        if self.controller is not None and not isinstance(self.controller, str):
+            raise Refused(f"{name}: controller has to be a terminal, like t7p.")
+        if "worktrees" in said and said["worktrees"] not in self.places:
+            raise Refused(f"{name}: worktrees says {said['worktrees']}, which is not one of the places.")
+        self.trees = self.worktrees(self.places.get(said.get("worktrees")))
+        self.problems, self.jobs = [], {}
+        for key, entry in said["jobs"].items():
+            if why := wrong(key, entry):
+                self.problems.append(f"{key}: {why}")
+            else:
+                self.jobs[key] = entry
+
+    @staticmethod
+    def worktrees(place: Path | None) -> dict[str, Path]:
+        """Each job's own folder, like j3-lamps, where there is just one."""
+        found: dict[str, list[Path]] = {}
+        for path in sorted(place.iterdir()) if place and place.is_dir() else []:
+            if (name := re.match(r"[jJ]([0-9]+)-", path.name)) and path.is_dir():
+                found.setdefault(f"J{name[1]}", []).append(path)
+        return {job: paths[0] for job, paths in found.items() if len(paths) == 1}
+
+    def entry(self, job: str, rev: str) -> dict:
+        key = f"{job} {rev}"
+        return self.jobs[key] if key in self.jobs else self.jobs.get(job, {})
+
+    def located(self, at: str) -> Path:
+        name, _, rest = at.partition("/")
+        if name not in self.places:
+            raise Refused(f"{at} is in {name}, which is not one of the places in {self.file.name}.")
+        place = self.places[name].resolve()
+        path = (place / rest).resolve()
+        if path != place and place not in path.parents:
+            raise Refused(f"{at} leads outside its place.")
+        if not path.exists():
+            raise Refused(f"{at} is not there.")
+        return path
+
+    def shown_by_opening(self, item: dict) -> Path:
+        path = self.located(item["path"])
+        if runs(path):
+            raise Refused(f"{item['path']} is no page, picture, film, sound or text, so it is only shown in Finder.")
+        return path
+
+    def ready(self, item: dict) -> tuple[Path, Path]:
+        """The launcher and the top of its repository, if everything is as it was when somebody reviewed it."""
+        script = self.located(item["run"])
+        if not script.is_file() or not os.access(script, os.X_OK):
+            raise Refused(f"{item['run']} may not be started: it is not a program.")
+        if hashlib.sha256(script.read_bytes()).hexdigest() != item["sha256"]:
+            raise Refused(f"{script.name} changed since it was reviewed, so it is not started from here.")
+        top = Path(git(script.parent, "rev-parse", "--show-toplevel"))
+        if (now := git(top, "rev-parse", "HEAD")) != item["commit"]:
+            raise Refused(f"its folder is at another commit than the reviewed one: {now[:7]}, not {item['commit'][:7]}.")
+        if changed := git(top, "status", "--porcelain", "--untracked-files=all", "--", *item.get("uses", [])):
+            raise Refused(f"what it uses changed since it was reviewed: {changed.splitlines()[0].strip()}")
+        return script, top
+
+    def to_reveal(self, job: str, rev: str) -> Path:
+        entry = self.entry(job, rev)
+        for find in ([lambda: self.located(entry["reveal"])] if "reveal" in entry else []) \
+                + ([lambda: self.trees[job]] if job in self.trees else []) \
+                + [lambda item=item: self.located(item["path"]) for item in entry.get("open", [])]:
+            try:
+                return find()
+            except Refused:
+                continue
+        raise Refused(f"Nothing is declared for {job} that could be shown in Finder.")
+
+    def chosen(self, part: str, job: str, rev: str, id: str) -> dict:
+        for item in self.entry(job, rev).get(part, []):
+            if ident(item) == id:
+                return item
+        raise Refused(f"What is declared for {job} changed since it was shown. Press ↻ and look again.")
+
+    # --- the verbs
+
+    def show(self) -> dict:
+        jobs = {}
+        for key in [*self.jobs, *(job for job in self.trees if job not in self.jobs)]:
+            job, _, rev = key.partition(" ")
+            entry, gone = self.entry(job, rev), []
+
+            def good(part, check) -> list[dict]:
+                kept = []
+                for item in entry.get(part, []):
+                    try:
+                        check(item)
+                        kept.append({"id": ident(item), "label": item["label"]})
+                    except Refused as why:
+                        gone.append(f"{item['label']}: {why}")
+                return kept
+
+            links, launchers = good("open", self.shown_by_opening), good("launch", self.ready)
+            if "reveal" in entry:
+                try:
+                    self.located(entry["reveal"])
+                except Refused as why:
+                    gone.append(f"Folder: {why}")
+            try:
+                reveal = self.to_reveal(job, rev).name
+            except Refused:
+                reveal = None
+            jobs[key] = {"kind": entry.get("kind"), "decided": entry.get("decided"), "open": links, "launch": launchers, "reveal": reveal, "gone": gone}
+        return {"ok": True, "project": self.project, "controller": self.controller, "jobs": jobs, "problems": self.problems}
+
+    def open(self, job: str, rev: str, id: str) -> dict:
+        item = self.chosen("open", job, rev, id)
+        path = self.shown_by_opening(item)
+        if path.is_file() and path.suffix.lower() in READ:
+            reader = ["glow", "-p"] if path.suffix.lower() == ".md" and shutil.which("glow") else ["less"]
+            return {"ok": True, "tab": {"name": f"{job} {item['label']}", "folder": str(path.parent), "argv": [*reader, str(path)]}}
+        finder(str(path))
+        return {"ok": True}
+
+    def reveal(self, job: str, rev: str) -> dict:
+        path = self.to_reveal(job, rev)
+        finder(*(["-R"] if runs(path) or path.is_file() else []), str(path))
+        return {"ok": True}
+
+    def launch(self, job: str, rev: str, id: str) -> dict:
+        item = self.chosen("launch", job, rev, id)
+        _, top = self.ready(item)
+        return {"ok": True, "tab": {"name": f"{job} {item['label']}", "folder": str(top), "argv": [
+            "python3", "-I", "-X", "utf8", str(Path(__file__).resolve()), "run", "--file", str(self.file), "--job", job, "--rev", rev, "--id", id]}}
+
+    def run(self, job: str, rev: str, id: str) -> None:
+        item = self.chosen("launch", job, rev, id)
+        script, top = self.ready(item)
+        words = [str(script), *item.get("with", [])]
+        print(f"{job} {rev} · {item['label']}\n{' '.join(words)}\n", flush=True)
+        os.chdir(top)
+        os.execv(script, words)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description="Opens what a project has declared for its results.", allow_abbrev=False)
+    verbs = parser.add_subparsers(dest="verb", required=True)
+    for verb, needed in {"show": (), "open": ("job", "rev", "id"), "reveal": ("job", "rev"), "launch": ("job", "rev", "id"), "run": ("job", "rev", "id")}.items():
+        sub = verbs.add_parser(verb, allow_abbrev=False)
+        for name in ("file", *needed):
+            sub.add_argument(f"--{name}", required=True)
+    args = vars(parser.parse_args(argv))
+    verb, file = args.pop("verb"), Path(os.path.abspath(os.path.expanduser(args.pop("file"))))
+    try:
+        for name, shape in (("job", r"J[0-9]+"), ("rev", r"r[0-9]+"), ("id", r"[0-9a-f]{12}")):
+            if name in args and not re.fullmatch(shape, args[name]):
+                raise Refused(f"“{args[name]}” is no {name}.")
+        said = getattr(Dashboard(file), verb)(**args)
+    except Refused as why:
+        if verb == "run":
+            print(f"Not started: {why}", file=sys.stderr)
+            return 1
+        said = {"ok": False, "why": str(why)}
+    print(json.dumps(said))
+    return 0 if said["ok"] else 1
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
