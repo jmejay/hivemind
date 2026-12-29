@@ -76,6 +76,10 @@ Work on the tools around a project has a run log of its own, in the folder of th
 the rest, give its view the dashboard file of that project: `{ "name": "Hivemind", "file": "hivemind.json" }`. That is a file like any
 other, with its own `project`, `places` and `jobs`. Its path counts from the folder of the file that names it.
 
+![One card with a result from each log, the menu with both log folders, and what is said when one of them can't be used](tests/pictures/pass-6-logs.jpg)
+
+*Drawn from what Herdr's own engine built, on a made-up project. It is not a screenshot of Herdr.*
+
 The view then shows both logs: the cards this log already has there, and everything in the other one. Nothing is moved or copied, so
 older jobs stay in the log they were written in.
 

@@ -187,14 +187,29 @@ try {
       J12: { kind: "Car model", open: [{ label: "Compare 2 with 1", path: "gallery/bramble/2--vs-1.html" }, { label: "Turn it round", path: "jobs/viewer/bramble-2.html" }] },
       J14: { kind: "Playable trial", open: [{ label: "Report", path: "jobs/j14-turbo/docs/turbo.md" }], launch: [{ label: "drive all four builds", run: "jobs/j14-trial/turbo.sh", with: ["stock"] }] } };
     const drawn = declare(rally, jobs, more), board = () => structuredClone(drawn), [nettle, bramble, sound] = ["Nettle", "Bramble", "Sound"].map(cardId);
-    const wide = { width: 340 }, newer = board();
+    const wide = { width: 340 }, hide = { size: { weight: 1 } }, folded = { size: { px: 32 } }, newer = board();
     newer.cards[0].items.push({ ...newer.cards[0].items[0], job: "J20" });
     newer.cards.find((card) => card.name === "Sound").items[0].state = "read";
     picture("cards", "The dashboard on a made-up project.", [
-      { ...wide, title: "As it opens, the pointer on the tick of Nettle", state: { said: board(), dash: {} }, height: 800, hovered: `read-${nettle}` },
-      { ...wide, title: "A result, a history and the work folded out", state: { said: board(), dash: { opened: ["J14-r1", `past-${nettle}`, "work"] } }, height: 800 }], 1.25);
+      { ...wide, title: "As it opens, the pointer on the tick of Nettle", state: { said: board(), ...hide, dash: {} }, height: 800, hovered: `read-${nettle}` },
+      { ...wide, title: "A result, a history and the work folded out", state: { said: board(), ...hide, dash: { opened: ["J14-r1", `past-${nettle}`, "work"] } }, height: 800 }], 1.25);
+    // The second project with a log of its own, in which the numbers go on.
+    const tools = log("tools", ...post("J19 r1", "the panel shows the log of the tools beside this one", "nothing", { on: "Panel", tell: "ready" }), "J19 r1 tell · ready · See both logs in one place",
+      ...post("J20 r1", "the guide has a page about reviews", "D12, one page or two", { on: "Guide", tell: "decide" }), "J21 dispatched · j21-map (t6b) · x", "J21 subject · Guide"), own = join(dirname(tools), "tools.json");
+    writeFileSync(own, JSON.stringify({ project: tools, places: {}, jobs: {}, subjects: { Guide: { about: "how we work" } } }));
+    const beside = (file = own) => declare(rally, {}, { ...more, views: [{ name: "Nettle Rally" }, { name: "Tools", file }] });
+    const spoiled = structuredClone(beside());
+    Object.assign(spoiled.others[0], { hold: "worker-log-old.md has no date in its name, so it is not certain which log comes last." });
+    const shown = beside();
+    shown.project.logs = "/games/nettle/docs/runs";
+    shown.others[0].project.logs = "/games/tools";
+    picture("logs", "A project with a log of its own.", [
+      { ...wide, title: "One card for the panel, with a result from each log", state: { said: beside(), ...hide, dash: { tab: 1, opened: ["1-J19-r1", "work"] } }, height: 520 },
+      { ...wide, title: "The menu says where both are", state: { said: shown, ...hide, menu: true, dash: { tab: 1 } }, height: 520 },
+      { ...wide, title: "One of them can't be written to", state: { said: spoiled, ...hide, dash: { tab: 1 } }, height: 520 },
+      { ...wide, title: "Its file is not there", state: { said: beside("/games/tools.json"), ...hide, dash: { tab: 1 } }, height: 520 }], 1.2);
     const states = Object.fromEntries(drawn.cards.find((card) => card.name === "Nettle").items.map((item) => [`${item.job} ${item.rev}`, item.asks ? "read" : "settled"]));
-    const stay = Object.keys(states).filter((key) => states[key] === "read"), hide = { size: { weight: 1 } }, folded = { size: { px: 32 } };
+    const stay = Object.keys(states).filter((key) => states[key] === "read");
     const later = board(), card = later.cards.find((card) => card.name === "Nettle"), news = card.items.filter((item) => !item.asks);  // what the next look at the log says
     Object.assign(card, { items: card.items.filter((item) => item.asks), past: [...news.map((item) => ({ ...item, state: "past" })), ...card.past] });
     picture("folded", "Hide and Show, and what a tick says.", [

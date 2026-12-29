@@ -115,7 +115,7 @@ Logs are looked for in the project's folder and in its `docs/runs`. The panel on
 
 ## A dashboard for one project
 
-![The dashboard as it opens, and with a result, a history and the work folded out](tests/pictures/pass-5-cards.jpg)
+![The dashboard as it opens, and with a result, a history and the work folded out](tests/pictures/pass-6-cards.jpg)
 
 *Drawn from what Herdr's own engine built, on a made-up project. It is not a screenshot of Herdr.*
 
