@@ -214,7 +214,8 @@ def fields(line: str) -> dict:
     return said
 
 
-def listing(root: Path) -> dict:
+def listing(root: Path, most: int | None = None) -> dict:
+    """What is unread, pending and missing: the first `most` of each, and how many there are."""
     folder = log_folder(root)
     logs = Logs(folder)
     unread, pending, missing = [], [], []
@@ -230,8 +231,10 @@ def listing(root: Path) -> dict:
         job, _, rev = key.partition(" ")
         missing.append({"job": job, "rev": rev or None, "log": name, "line": raw.decode(errors="replace")})
     named = root.parent.parent if root.parts[-2:] == ("docs", "runs") else root
+    lists = {"unread": unread, "pending": pending, "missing": missing}
     return {"ok": True, "project": {"name": named.name, "root": str(root), "logs": str(folder)}, "hold": logs.hold(),
-            "unread": unread, "pending": pending, "missing": missing, "read": [k for k in logs.read if k in logs.results]}
+            "counts": {name: len(items) for name, items in lists.items()}, **{name: items[:most] for name, items in lists.items()},
+            "read": [k for k in logs.read if k in logs.results]}
 
 
 def read_line(job: str, rev: str, now: time.struct_time) -> str:
@@ -281,6 +284,7 @@ def main(argv: list[str]) -> int:
     which = show.add_mutually_exclusive_group(required=True)
     which.add_argument("--project", metavar="DIR")
     which.add_argument("--from", metavar="DIR", dest="starts", action="append")
+    show.add_argument("--most", metavar="N", type=int)
     add = verbs.add_parser("mark", allow_abbrev=False)
     for name in ("project", "job", "rev", "seal"):
         add.add_argument(f"--{name}", required=True)
@@ -290,7 +294,7 @@ def main(argv: list[str]) -> int:
         if args.verb == "mark":
             said = mark(folder(args.project), args.job, args.rev, args.seal)
         else:
-            said = listing(folder(args.project) if args.project else project_of([folder(start) for start in args.starts]))
+            said = listing(folder(args.project) if args.project else project_of([folder(start) for start in args.starts]), args.most)
     except Refused as why:
         said = {"ok": False, "why": str(why)}
     print(json.dumps(said))

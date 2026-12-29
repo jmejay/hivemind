@@ -118,11 +118,21 @@ describe("looking", () => {
 
   test("a very long list draws the first 50 and says how many more there are", async () => {
     const all = Array.from({ length: 53 }, (_, i) => `J${i + 1} r1`);
-    const engine = await panel(new Project("nettle", all.flatMap((key) => posted(key))));
+    const engine = await panel(new Project("nettle", [...all.flatMap((key) => posted(key)), ...Array.from({ length: 51 }, (_, i) => result(`J${i + 60} r1`))]));
     assert.deepEqual(keys(engine), all.slice(0, 50));
-    assert.match(engine.text, /^3 more, not drawn here$/m);
-    assert.match(words(engine.find("count")), /^53 unread$/);
-    await engine.click("read-J1-r1");
+    assert.deepEqual(engine.text.match(/^\d+ more.*$/gm), ["3 more, shown as you mark these read", "1 more, not shown here"]);
+    assert.match(words(engine.find("count")), /^53 unread · 51 pending$/);
+    assert.match(words(engine.find("pending")), /51/);
+    assert.ok(engine.execs.every((call) => call.args.join(" ").includes("list --most 50 ")));  // a log of any length costs the same
+    let let_go;
+    engine.gate = (call) => (call.args.includes("list") ? new Promise((resolve) => { let_go = resolve; }) : null);
+    engine.press(engine.button("read-J1-r1"));
+    while (!let_go) await engine.settle({ held: true });
+    assert.match(words(engine.find("count")), /^52 unread/);  // before the log has been read again, and after
+    let_go();
+    await engine.settle();
+    assert.match(words(engine.find("count")), /^52 unread/);
+    assert.equal(order(engine).length, 100);  // the one just read stays, and the next one waits
     await engine.hover(false);
     assert.deepEqual(keys(engine), all.slice(1, 51));
   });
@@ -487,6 +497,23 @@ describe("keeping up", () => {
     assert.deepEqual(keys(engine), ["J3 r1", "J4 r1"]);
   });
 
+  test("a line written while an answer is on its way is shown too", async () => {
+    const project = new Project("nettle", posted("J3 r1"));
+    const engine = await panel(project);
+    let let_go;
+    engine.late = () => new Promise((resolve) => { let_go = resolve; });
+    for (const key of ["J4 r1", "J5 r1"]) {
+      project.add(...posted(key));
+      engine.watches.find((watch) => watch.open).end([project.log]);
+      while (!let_go) await engine.settle({ held: true });
+      engine.late = null;
+      await engine.settle({ held: true });
+    }
+    let_go();
+    await engine.settle();
+    assert.deepEqual(keys(engine), ["J3 r1", "J4 r1", "J5 r1"]);
+  });
+
   test("a result that arrives while the pointer is on the list goes below the others", async () => {
     const project = new Project("nettle", [result("J2 r1"), ...posted("J3 r1")]);
     const engine = await panel(project);
@@ -598,12 +625,13 @@ describe("text nobody vouches for", () => {
     const trap = join(tmpdir(), `hm-trap-${process.pid}`);
     const project = new Project("nettle", [
       ...posted("J3 r1", { what: `\u202egnp.exe\u202c \u001b[31mred\u0007 \u200b**bold** <img src=x> [a](http://x.invalid) $(touch ${trap}) \`touch ${trap}\`; touch ${trap}`,
-        see: "x".repeat(60000), needs: `"; touch ${trap} #` }),
+        see: "x".repeat(60000), needs: `"; touch ${trap} #`, next: `${"n".repeat(399)}\u{1f469}${"n".repeat(50)}` }),
       `J5 closed · \u2066${"y".repeat(60000)}`]);
     const engine = await panel(project);
     for (const text of walk(engine.tree).flatMap((el) => el.kids.filter((kid) => typeof kid === "string"))) {
       assert.doesNotMatch(text, /[\p{Cc}\p{Bidi_Control}\u200b\u2028\u2029]/u);
       assert.ok([...text].length < 450, `${[...text].length} characters in one piece`);
+      assert.ok(text.isWellFormed(), "a character was cut in half");
     }
     assert.match(row(engine, "J3 r1"), /x{400}… \(cut short here, not in the log\)/);
     assert.match(row(engine, "J3 r1"), /\*\*bold\*\* <img src=x>/);

@@ -79,6 +79,16 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     });
   }
 
+  test("the longest list, of long texts, is drawn well within the 50 ms after which Herdr stops a drawing", () => {
+    const long = (key) => posted(key, "w".repeat(500), "n".repeat(500)).map((line) => line.replace("docs/a.png", "s".repeat(500)));
+    const keys = (from) => Array.from({ length: 60 }, (_, i) => `J${from + i} r1`);
+    const said = ask(project([...keys(1).flatMap(long), ...keys(100).map((key) => long(key)[0]), ...keys(200).map((key) => `${key.slice(0, -3)} closed · t9a`)]).root);
+    for (let tries = 1; ; tries++) {
+      try { return check({ said, times: 2 }); }  // twice over in one go
+      catch (error) { if (tries === 3) throw error; }  // the computer may be busy with something else
+    }
+  });
+
   test("the button's action, run there, writes the one line to the log", async () => {
     const { root, log } = project([...posted("J15 r1"), ...posted("J15 r2")]);
     const before = readFileSync(log, "utf8");

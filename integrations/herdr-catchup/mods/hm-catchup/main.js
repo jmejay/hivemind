@@ -10,17 +10,22 @@ import { v_flex, h_flex, Button, Scrollbar, ScrollHandle } from "gpui-base";
 import { exec, watchFolder, focused, terminals, spaces, props, appHome, theme, nextCommand, pickFolder, run, checking, closeOverlay } from "herdr";
 
 const LOG = /^worker-log-.*\.md$/;
-const MOST = 50;              // rows drawn in one section; the header counts them all
+const MOST = 50;              // rows in one section; the header counts them all. Herdr stops a drawing that takes over 50 ms
 const LOOK_EVERY = 30000;     // only where the folder cannot be watched
+const SAFE = /^[ -~]*$/;       // most texts, and quicker to see than to clean
+const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
 const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
 
 const keyOf = (item) => `${item.job} ${item.rev}`;
 const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
 
 // Log text is data. It is only ever drawn as plain text, with a mark where a character would not show, and not endlessly.
+// This runs for every text at every drawing, and Herdr draws whenever any terminal changes, so it has to be quick.
 function plain(text, most = 400) {
-  const letters = [...text.slice(0, 2 * most + 2).replace(/\t/g, " ").replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu, (c) => (c === "\u200d" ? c : "\ufffd"))];
-  return letters.length > most ? `${letters.slice(0, most).join("")}… (cut short here, not in the log)` : letters.join("");
+  const cut = text.length > most;
+  const kept = cut ? text.slice(0, most).replace(/[\ud800-\udbff]$/, "") : text;  // not through the middle of a character
+  const clean = SAFE.test(kept) ? kept : kept.replaceAll("\t", " ").replace(HIDDEN, (c) => (c === "\u200d" ? c : "\ufffd"));
+  return cut ? `${clean}… (cut short here, not in the log)` : clean;
 }
 
 function day(log) {
@@ -53,6 +58,7 @@ export default class CatchUp extends View {
     this.board = null;    // catchup.py's last answer
     this.why = null;      // or why there is none
     this.rows = [];       // the unread results as they stand on screen: { key, root, item, state, note, handle }
+    this.rest = 0;        // how many more are unread
     this.stops = [];      // what the keyboard can go to, in the order drawn
     this.cursor = null;   // the row last marked by keyboard
     this.hovered = this.menu = this.asking = this.again = this.fresh = false;
@@ -131,7 +137,7 @@ export default class CatchUp extends View {
       while (this.again) {
         this.again = false;
         where = this.where();
-        said = await (where.args ? helper(["list", ...where.args]) : { ok: false, why: where.why });
+        said = await (where.args ? helper(["list", "--most", `${MOST}`, ...where.args]) : { ok: false, why: where.why });
       }
       this.asking = false;
       if (this.show(said, cx)) cx.notify();
@@ -168,9 +174,12 @@ export default class CatchUp extends View {
     }
     for (const [key, item] of [...unread]) take(key, item);
     for (const row of this.rows) if (!rows.includes(row)) row.handle.release();
-    Object.assign(this, { board: said.ok ? said : null, why: said.ok ? null : said.why, rows, fresh: false });
+    Object.assign(this, { board: said.ok ? said : null, why: said.ok ? null : said.why, rows, fresh: false,
+      rest: said.ok ? said.counts.unread - said.unread.length : 0 });
     return fresh || this.look() !== before;
   }
+
+  unreadCount() { return this.rows.filter((row) => row.state !== "read").length + this.rest; }
 
   within() { return this.hovered || [this.handle, ...Object.values(this.handles), ...this.rows.map((row) => row.handle)].some((h) => h.is_focused()); }
 
@@ -282,7 +291,7 @@ export default class CatchUp extends View {
   }
 
   header(t) {
-    const unread = this.rows.filter((row) => row.state !== "read").length, pending = this.board?.pending.length;
+    const unread = this.unreadCount(), pending = this.board?.counts.pending;
     const name = this.board ? plain(this.board.project.name, 60) : "";
     return h_flex().flex_none().h(32).px(8).gap(6).items_center()
       .child(this.button(t, "project", `Catch Up${name && `: ${name}`}. Which project to show`, this.handles.project,
@@ -292,7 +301,7 @@ export default class CatchUp extends View {
         .child(div().flex_none().text_size(12).font_semibold().text_color(t.muted).child("Catch Up"))
         .when(!!name, (el) => el.child(div().min_w(0).truncate().text_size(12).child(name)))
         .child(div().flex_none().text_size(10).text_color(t.muted).child(this.menu ? "▴" : "▾")))
-      .when(!!this.board, (el) => el.child(div().id("count").role("status").flex_none().text_size(11).text_color(unread ? t.foreground : t.muted)
+      .when(!!this.board, (el) => el.child(div().id("count").role("status").flex_none().text_color(unread ? t.foreground : t.muted)
         .child(`${unread} unread${pending ? ` · ${pending} pending` : ""}`)))
       .child(this.button(t, "refresh", "Refresh", this.handles.refresh, { quiet: true, click: (_e, cx) => this.load(cx, true) })
         .w(24).text_size(13).tooltip("Read the log again").child("↻"));
@@ -304,7 +313,7 @@ export default class CatchUp extends View {
 
   chooser(t) {
     const fixed = props()?.project, chosen = localStorage.getItem("project");
-    const say = (text) => div().text_size(11).text_color(t.muted).child(text);
+    const say = (text) => div().text_color(t.muted).child(text);
     return v_flex().flex_none().px(12).pt(4).pb(10).gap(8).border_b(1).border_color(t.border)
       .child(say(fixed ? "The layout names this project." : chosen ? "You chose this project." : "This follows the terminal you are in."))
       .when(!!this.board, (el) => el.child(say(`Log folder: ${plain(this.board.project.logs)}`)))
@@ -316,36 +325,36 @@ export default class CatchUp extends View {
   heading(t, id, label, count, hint) {
     return v_flex().flex_none().px(12).pt(10).pb(6).gap(2)
       .child(h_flex().id(id).role("heading").gap(6).items_center()
-        .child(div().text_size(11).font_semibold().text_color(t.foreground).child(label))
-        .child(div().text_size(11).text_color(t.muted).child(String(count))))
-      .child(div().text_size(11).text_color(t.muted).child(hint));
+        .child(div().font_semibold().text_color(t.foreground).child(label))
+        .child(div().text_color(t.muted).child(String(count))))
+      .child(div().text_color(t.muted).child(hint));
   }
 
-  notice(t, text) { return div().flex_none().px(12).py(8).text_size(11).text_color(t.blocked).child(plain(text)); }
+  notice(t, text) { return div().flex_none().px(12).py(8).text_color(t.blocked).child(plain(text)); }
 
   /** One result. `end` is what stands on the right of its first line, `below` what is said under it. */
   result(t, item, when, end, below) {
     const part = (label, text, loud = false) => h_flex().items_start().gap(8)
-      .child(div().flex_none().w(60).text_size(11).text_color(loud ? t.blocked : t.muted).when(loud, (el) => el.font_semibold()).child(label))
-      .child(div().flex_1().min_w(0).text_size(11).text_color(text ? t.foreground : t.muted).when(loud, (el) => el.font_semibold()).child(plain(text || "not written down")));
+      .child(div().flex_none().w(60).text_color(loud ? t.blocked : t.muted).when(loud, (el) => el.font_semibold()).child(label))
+      .child(div().flex_1().min_w(0).text_color(text ? t.foreground : t.muted).when(loud, (el) => el.font_semibold()).child(plain(text || "not written down")));
     return v_flex().id(`row-${item.job}-${item.rev}`).role("list_item").flex_none().px(12).pt(6).pb(10).gap(4).border_t(1).border_color(t.border)
       .child(h_flex().h(24).gap(8).items_center()
         .child(div().flex_none().text_size(12).font_semibold().child(`${item.job} ${item.rev}`))
-        .child(div().flex_1().min_w(0).truncate().text_size(11).text_color(t.muted).child(when))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(when))
         .when(!!end, (el) => el.child(end)))
       .child(div().pb(2).text_size(12).line_height("17px").child(summary(item)))
       .when(!!item.stage, (el) => el.child(part("Stage", item.stage)))
       .when(!!item.see, (el) => el.child(part("See", item.see)))
       .child(part("Needs you", item.needs, !!item.needs && !needsNothing(item.needs)))
       .when(!!item.next, (el) => el.child(part("Next", item.next)))
-      .when(!!below, (el) => el.child(div().pt(2).text_size(11).text_color(t.blocked).child(plain(below ?? ""))));
+      .when(!!below, (el) => el.child(div().pt(2).text_color(t.blocked).child(plain(below ?? ""))));
   }
 
   unread(t, row, place) {
     const { item, key, state } = row;
     if (state === "read") {
       this.stops.push({ key, on: false });
-      return this.result(t, item, `posted ${day(item.posted)}`, div().flex_none().px(10).text_size(11).text_color(t.done).child("✓ Read")).opacity(0.7);
+      return this.result(t, item, `posted ${day(item.posted)}`, div().flex_none().px(10).text_color(t.done).child("✓ Read")).opacity(0.7);
     }
     const on = state === "unread" && !this.holdOn(row);
     const button = this.button(t, `read-${item.job}-${item.rev}`, `I read it: ${key}, ${summary(item, 160)}`, row.handle,
@@ -363,26 +372,25 @@ export default class CatchUp extends View {
     const { board, rows } = this;
     const header = this.header(t), menu = this.menu ? this.chooser(t) : null;
     const list = [];
-    const more = (all) => { if (all.length > MOST) list.push(div().flex_none().px(12).py(8).text_size(11).text_color(t.muted).child(`${all.length - MOST} more, not drawn here`)); };
+    const more = (n, say) => { if (n > 0) list.push(div().flex_none().px(12).py(8).text_color(t.muted).child(`${n} more, ${say}`)); };
+    const section = (id, label, hint, draw) => {
+      const all = board.counts[id], drawn = board[id].slice(0, MOST);
+      if (!all) return;
+      list.push(this.heading(t, id, label, all, hint), ...drawn.map(draw));
+      more(all - drawn.length, "not shown here");
+    };
     if (!board) {
       list.push(div().flex_none().px(12).py(10).text_size(12).line_height("17px").text_color(t.muted).child(plain(this.why ?? "Reading the run log…")));
       if (this.why && !menu && !props()?.project) list.push(h_flex().flex_none().px(12).child(this.chooseButton(t)));
     } else {
       if (board.hold) list.push(this.notice(t, `Nothing can be marked read just now. ${board.hold}`));
-      list.push(this.heading(t, "unread", "Unread", rows.filter((row) => row.state !== "read").length,
+      list.push(this.heading(t, "unread", "Unread", this.unreadCount(),
         rows.length ? "“I read it” adds a line to the run log. It approves nothing." : "Nothing unread: every result posted to you is marked read."));
       for (const row of rows.slice(0, MOST)) list.push(this.unread(t, row, list.length));
-      more(rows);
-      if (board.pending.length) {
-        list.push(this.heading(t, "pending", "Pending", board.pending.length, "Finished, but the root has not posted these to you yet."));
-        for (const item of board.pending.slice(0, MOST)) list.push(this.result(t, item, `finished ${day(item.log)}`));
-        more(board.pending);
-      }
-      if (board.missing.length) {
-        list.push(this.heading(t, "missing", "No result written", board.missing.length, "Finished, and nobody wrote down what came of it. Ask the root."));
-        for (const item of board.missing.slice(0, MOST)) list.push(div().flex_none().px(12).py(6).text_size(11).border_t(1).border_color(t.border).child(plain(item.line)));
-        more(board.missing);
-      }
+      more(Math.max(0, rows.length - MOST) + this.rest, "shown as you mark these read");
+      section("pending", "Pending", "Finished, but the root has not posted these to you yet.", (item) => this.result(t, item, `finished ${day(item.log)}`));
+      section("missing", "No result written", "Finished, and nobody wrote down what came of it. Ask the root.",
+        (item) => div().flex_none().px(12).py(6).border_t(1).border_color(t.border).child(plain(item.line)));
     }
     return v_flex().id("hm-catchup").role("region").accessibility_label("Catch Up").size_full().min_h(0).overflow_hidden()
       .bg(t.chrome).text_color(t.foreground).text_size(11).line_height("15px").border_t(1).border_color(t.border)

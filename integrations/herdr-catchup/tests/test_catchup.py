@@ -180,6 +180,17 @@ class ListTest(Base):
         self.log(DAY, result("J12 r1"), "J12 r1 reported · x", "J3 r1 reported · x", "J20 r1 reported · x")
         self.assertEqual([i["job"] for i in self.board()["unread"]], ["J20", "J3", "J12"])
 
+    def test_a_long_list_is_cut_short_when_asked_and_still_counted_in_full(self):
+        for n in range(1, 8):
+            self.log(DAY, result(f"J{n} r1"), f"J{n} r1 reported · x")
+        self.log(DAY, *(result(f"J{n} r1") for n in (8, 9, 10)), *(f"J{n} closed · t9a" for n in (11, 12, 13, 14)))
+        said = self.board("--project", str(self.project), "--most", "2")
+        self.assertEqual({name: [i["job"] for i in said[name]] for name in ("unread", "pending", "missing")},
+                         {"unread": ["J1", "J2"], "pending": ["J8", "J9"], "missing": ["J11", "J12"]})
+        self.assertEqual(said["counts"], {"unread": 7, "pending": 3, "missing": 4})
+        self.assertEqual(self.board()["counts"], said["counts"])
+        self.assertEqual(len(self.panel()), 14)  # and in full when not asked
+
     def test_what_has_been_read_is_named_so_that_a_row_on_screen_can_say_so(self):
         self.log(DAY, result("J3 r1"), "J3 r1 reported · x", 'J3 r1 read · "read J3" (the person, 28 Dec)', result("J4 r1"))
         self.assertEqual(self.board()["read"], ["J3 r1"])

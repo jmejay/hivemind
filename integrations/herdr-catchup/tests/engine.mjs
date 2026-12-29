@@ -12,7 +12,8 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 export const MOD = fileURLToPath(new URL("../mods/hm-catchup", import.meta.url));
 
 /** Copies the mod to a folder. With `state`, the copy opens in that state: `said` is an answer of the helper, `rows` what to
- *  set on its rows, `menu` whether the menu is open, `press` a result whose button's action runs at once. */
+ *  set on its rows, `menu` whether the menu is open, `press` a result whose button's action runs at once, and `times` how
+ *  often it is drawn at each drawing. */
 export function install(folder, state) {
   mkdirSync(folder, { recursive: true });
   for (const name of ["main.js", "mod.json", "catchup.py"]) cpSync(join(MOD, name), join(folder, name));
@@ -28,6 +29,10 @@ export default class extends CatchUp {
     (STATE.rows ?? []).forEach((set, i) => Object.assign(this.rows[i], set));
     this.menu = STATE.menu ?? false;
     if (STATE.press) for (const row of this.rows) if (row.key === STATE.press) this.read(row, row.item, cx);
+  }
+  render(cx) {
+    for (let i = 1; i < STATE.times; i++) super.render(cx);
+    return super.render(cx);
   }
 }
 `);
@@ -79,7 +84,7 @@ export class Engine {
     this.dir = realpathSync(mkdtempSync(join(tmpdir(), "hm-panel-")));
     Object.assign(this, { focus, props, storage: new Map(Object.entries(storage)), spaces, terminals, execs: [], running: new Set(), ran: [], watches: [],
       asked: [], waiting: [], picked: null, keyboard: null, drawing: false, dirty: false, draws: 0, failed: [], timers: [], checking,
-      gate: null, canWatch: true, handles: [] });
+      gate: null, late: null, canWatch: true, handles: [] });  // `gate` holds a program back, `late` holds its answer
     const app = join(this.dir, "app");
     install(join(app, "mods", "hm-catchup"), state);
     mkdirSync(join(this.dir, "home"));
@@ -109,7 +114,7 @@ export class Engine {
     const done = Promise.resolve(this.gate?.(call)).then(() => new Promise((resolve, reject) => {
       execFile(command, args, { env: { PATH: process.env.PATH, HOME: join(this.dir, "home"), TMPDIR: this.dir }, timeout: options.timeout ?? 30000,
         maxBuffer: 8 << 20 }, (error, stdout, stderr) => (error && typeof error.code !== "number" ? reject(error) : resolve({ code: error?.code ?? 0, stdout, stderr })));
-    }));
+    })).then(async (answer) => { await this.late?.(call); return answer; });
     this.running.add(done);
     const over = () => this.running.delete(done);
     done.then(over, over);
