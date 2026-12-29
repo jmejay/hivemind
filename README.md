@@ -34,6 +34,10 @@ the set of roles, rules and checks that keeps that team honest, and the loop tha
   something only you can unblock, in plain words, with the proof or how to try it. It stays on the list, across
   restarts and days, until you say "read J3" or "read Nettle", or answer it. Reading is not approving: open decisions come back
   until you answer. Routine work is not announced, but every job is reviewed and is in the dated run log.
+- **Your open questions, one at a time.** Say "what do I still have to decide?" and the root collects every open
+  decision and playtest from the logs and the handoffs, including those that nobody passed on, and shows the list. Then
+  it asks them one by one, with the proof, the choices and a recommendation, and writes down your words with the date
+  and what they cover. Stop when you like and carry on in another session. [An example](examples/guided-review.md).
 - **Parallel work without collisions.** One worktree for each worker, scope stated as paths, and work that
   builds on another job waits until that job's result is released.
 - **Nothing goes out without your say.** Publishing, deploying, tagging and pushing stop at an approval
@@ -87,6 +91,21 @@ Coming from a version without one? The guide's section 12 has the steps.
 
 `profiles/jme.conf` names one person's account wrappers and models. Copy it, put in your own, and install
 with that: the guide's section 4 has the steps. There is no default profile and no fallback.
+
+To go through your open questions, say so to the root in your own words. If you also want it as a command, link the
+skill into the folders of the agents you use. You do this once, by hand, because the installer never touches an
+agent's folder. In Claude Code it is then `/guided-review`, and in Codex `$guided-review`. `/review` stays what it is.
+
+    skill="${XDG_DATA_HOME:-$HOME/.local/share}/hivemind/skills/guided-review"
+    for agent in ~/.claude ~/.codex; do
+      link="$agent/skills/guided-review"
+      if [ -d "$agent" ] && [ ! -e "$link" ] && [ ! -L "$link" ]; then
+        mkdir -p "$agent/skills" && ln -s "$skill" "$link"
+      fi
+    done
+
+It leaves a skill of that name alone if you have one. If a wrapper gives an agent another folder, put that folder
+after `in`. After an uninstall, remove the links yourself.
 
 ## Tests
 
