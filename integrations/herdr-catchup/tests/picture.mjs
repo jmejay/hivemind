@@ -17,6 +17,7 @@ const colors = chosen && { ...chosen.colors, background: chosen.background, fore
 const scratch = realpathSync(mkdtempSync(join(tmpdir(), "hm-picture-")));
 const now = new Date();
 const LOG = `worker-log-${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, "0")}-${String(now.getDate()).padStart(2, "0")}.md`;
+const only = process.env.ONLY?.split(",");  // the names of the pictures to make, for a second look at one of them
 let made = 0;
 
 /** What a helper answers: catchup.py, or with a dashboard file subjects.py. */
@@ -110,6 +111,7 @@ function html(printed, { focused, hovered, from = 0 }) {
 
 /** A square page: panels side by side, `width` and `height` in Herdr's own pixels. `share` of it is kept, from the top. */
 function picture(name, caption, panels, scale = 1, share = 1) {
+  if (only && !only.includes(name)) return;
   const page = join(scratch, `${name}.html`);
   writeFileSync(page, `<!doctype html><meta charset="utf-8"><style>*{box-sizing:border-box;border:0 solid}body{margin:0;background:#000;font-family:Geist,-apple-system,sans-serif}
 .gpui{line-height:1.618;overflow-wrap:anywhere;position:relative}</style>
@@ -191,6 +193,20 @@ try {
     picture("cards", "The dashboard on a made-up project.", [
       { ...wide, title: "As it opens, the pointer on the tick of Nettle", state: { said: board(), dash: {} }, height: 800, hovered: `read-${nettle}` },
       { ...wide, title: "A result, a history and the work folded out", state: { said: board(), dash: { opened: ["J14-r1", `past-${nettle}`, "work"] } }, height: 800 }], 1.25);
+    const states = Object.fromEntries(drawn.cards.find((card) => card.name === "Nettle").items.map((item) => [`${item.job} ${item.rev}`, item.asks ? "read" : "settled"]));
+    const stay = Object.keys(states).filter((key) => states[key] === "read"), hide = { size: { weight: 1 } }, folded = { size: { px: 32 } };
+    const later = board(), card = later.cards.find((card) => card.name === "Nettle"), news = card.items.filter((item) => !item.asks);  // what the next look at the log says
+    Object.assign(card, { items: card.items.filter((item) => item.asks), past: [...news.map((item) => ({ ...item, state: "past" })), ...card.past] });
+    picture("folded", "Hide and Show, and what a tick says.", [
+      { ...wide, title: "Hide in the header, the pointer on it. Nettle was just ticked", hovered: "fold", height: 520,
+        state: { said: board(), ...hide, dash: { states, notes: { [nettle]: { text: `Marked as read. ${stay.join(" and ")} ${stay.length > 1 ? "stay here until you answer them" : "stays here until you answer it"}.`, bad: false, brief: true } } } } },
+      { ...wide, title: "The same card later, also after a restart", height: 520, state: { said: later, ...hide, dash: { states } } },
+      { ...wide, title: "Folded", height: 32, state: { said: board(), ...folded, dash: {} } },
+      { ...wide, title: "Folded, the pointer on it", height: 32, hovered: "fold", state: { said: board(), ...folded, dash: {} } },
+      { ...wide, title: "Folded, with the keyboard on it", height: 32, focused: "fold", state: { said: board(), ...folded, dash: {} } },
+      { ...wide, title: "Folded, without a dashboard file", height: 32, state: { said, ...folded } },
+      { width: 240, title: "The hard case: long names", height: 32, state: { said: ask(long), ...folded } },
+      { width: 240, title: "No run log", height: 32, state: { said: { ok: false, why: "No run log for bramble: there is no worker-log-….md in /projects/bramble or in its docs/runs folder." }, ...folded } }], 1.25);
     picture("cards-end", "The end of the list, and what a press does.", [
       { ...wide, title: "A search, with one result open", state: { said: board(), dash: { opened: ["past", "found-J6-r1"], query: "nose" } }, height: 800, from: 420 },
       { ...wide, title: "Nettle being marked, Bramble refused, Sound read, one new", height: 800, focused: "show-J5-r1",

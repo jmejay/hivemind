@@ -80,15 +80,24 @@ Add this block to a column of your own layout in `~/.config/herdr-app/layouts/`.
 layouts at every start, so make a copy first if you use one of those ("Duplicate layout" in the palette).
 
 ```json
-{ "id": "hm-catchup", "type": "block", "size": { "weight": 1 }, "content": { "mod": "hm-catchup" } }
+{ "id": "hm-catchup", "type": "block", "size": { "weight": 1 }, "min": 32, "content": { "mod": "hm-catchup" } }
 ```
 
-- **Sharing a column with another panel:** it needs nothing from the others and never changes their size or
-  the layout. With `weight` 1 it takes the height they leave, so a panel above that folds to a 32 px bar gives
-  it the rest. Its own header is 32 px high.
+- **Hide** in the header folds the panel to one line of 32 px, and the other panels in the column get the height. The
+  line says how much is in it. Press it anywhere and the panel is back at the size it had, also after a restart.
+  "Catch Up: hide or show" in the palette does the same. Hiding marks nothing and writes nothing to a log.
+- **Where there is no Hide:** in a dialog, in a row or a stack, and where two blocks show the same project, because
+  a panel then can't tell which block is its own.
+- **Sharing a column with another panel:** it changes only its own size and needs nothing from the others. With
+  `weight` 1 it takes the height they leave, so a panel above that folds to a 32 px bar gives it the rest. When both
+  are folded, both lines stay, one under the other.
 - **Width:** made for about 400 px. It still works at 280, where a long project name is cut short (point at it
   to see the whole folder).
 - **Order:** copy the mod before you add the block. To take it out, remove the block before the folder.
+
+![Hide in the header and the line it leaves, and what a card says after a tick](tests/pictures/pass-6-folded.jpg)
+
+*Drawn from what Herdr's own engine built, on a made-up project. It is not a screenshot of Herdr.*
 
 ## Which project it shows
 
@@ -131,7 +140,8 @@ file there and not in this repository: it holds the places on your computer.
 
 - **✓ on a card** marks what the card shows as read. It adds the same line as "I read it" for each unread result on it, all of them
   or none, with the same refusals. Nothing else marks a result: not opening it, and none of the buttons.
-- **It approves nothing.** A question stays on its card, as "read, still open", until your answer is in the log.
+- **You see that it worked.** Where the ✓ was the card says "✓ Read", and below it which questions still wait for you.
+- **It approves nothing.** A question stays on its card, as "✓ read, still open", until your answer is in the log.
 - **What is new comes back.** It puts its card on top of that part of the list, unread. While you are at the list nothing on it
   moves: the header says "2 new, press ↻", and they are there when you leave. ✓ counts only for what you were shown.
 - **Press a result** for all of it, and again to close it. **History** on a card has its older results and your answers.

@@ -22,12 +22,13 @@ const NOTHING = { kind: null, open: [], launch: [], reveal: null, gone: [] };
 const TICK = "✓ marks what a card shows as read. It approves nothing: a question stays until you answer it.";
 const PARTS = [["needs", "Needs you", ""], ["ready", "Ready to try", ""], ["unsorted", "Not sorted yet", "Nobody has said what these are for, so they stay until you read them."]];
 const WORDS = { decide: "Decide", blocked: "Blocked", issue: "Problem", ready: "Ready to try" };
-const STATES = { pending: "not posted yet", read: "read, still open", settled: "now in its history" };
+const STATES = { pending: "not posted yet", read: "✓ read, still open", settled: "now in its history" };
 const SAYABLE = /^[\p{L}\p{N} .,'+-]{1,60}$/u;  // names that can do no harm in somebody's prompt
 
 const idOf = (item) => (item.kind === "answer" ? `answer-${item.at}` : `${item.job}-${item.rev}`);
 const results = (items) => items.filter((item) => item.kind === "result").length;
 const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+const listed = (names) => (names.length > 1 ? `${names.slice(0, -1).join(", ")} and ${names.at(-1)}` : names[0]);
 /** The start of a text, up to the end of a word. */
 const start = (text, most) => plain(text.length > most ? `${text.slice(0, most).replace(/\s+\S*$/, "")}…` : text);
 
@@ -40,7 +41,7 @@ export class Dashboard {
     this.news = 0;             // how many results that one has which are not drawn yet, or say something else by now
     this.tab = 0;              // the project shown, of those in the file: at every start the first
     this.opened = new Set();   // what is folded out, by the id of the result, the card's history or the part of the list
-    this.notes = new Map();    // what came of the last press, by the id of the result or the card: { text, bad }
+    this.notes = new Map();    // what came of the last press, by the id of the result or the card: { text, bad, brief }
     this.busy = new Set();     // the buttons at work, by id
     this.saving = new Set();   // the cards whose results are being marked, by id
     this.handles = new Map();  // what the keyboard can hold on to, by id
@@ -76,9 +77,11 @@ export class Dashboard {
     this.arrange(cx);
   }
 
-  /** Shows what waited, once nobody is at the list any more. Says whether there was anything. */
+  /** Shows what waited, once nobody is at the list any more, and stops saying what a tick just did. Says whether that changed anything. */
   tidy(cx) {
-    if (!this.next) return false;
+    let changed = false;
+    for (const [id, note] of this.notes) if (note.brief) changed = this.notes.delete(id);
+    if (!this.next) return changed;
     this.take(this.next, false, false, cx);
     return true;
   }
@@ -263,8 +266,11 @@ export class Dashboard {
     cx.spawn(async (cx) => {
       const said = await helper("catchup.py", ["mark", "--project", view.board.project.root, ...seals]);
       this.saving.delete(card.id);
-      if (said.ok) for (const item of unread) item.state = item.asks ? "read" : "settled";
-      else this.notes.set(card.id, { text: said.why, bad: true });
+      if (said.ok) {
+        for (const item of unread) item.state = item.asks ? "read" : "settled";
+        const stay = card.items.filter((item) => item.state === "read").map(keyOf);
+        if (stay.length) this.notes.set(card.id, { text: `Marked as read. ${listed(stay)} ${stay.length > 1 ? "stay here until you answer them" : "stays here until you answer it"}.`, bad: false, brief: true });
+      } else this.notes.set(card.id, { text: said.why, bad: true });
       cx.notify();
       view.load(cx);  // the log has the last word, also when there was no answer
     });
@@ -356,14 +362,21 @@ export class Dashboard {
 
   draw(t, list) { for (const draw of this.list) list.push(draw(t, list.length)); }
 
-  /** One button for each project in the file, with how many of its cards are open. */
+  /** Each project in the file, with how many of its cards are open. */
+  counts() {
+    return this.now.views.map((view) => {
+      const open = this.now.cards.filter((card) => card.view === view && card.place !== "past").length;
+      return { name: plain(view, 60), open, count: String(open), any: open > 0 };
+    });
+  }
+
+  /** One button for each project in the file. */
   tabs(t) {
-    const { views, cards } = this.now;
-    return h_flex().id("tabs").flex_none().px(8).pb(6).gap(4).children(views.map((name, i) => {
-      const id = `tab-${i}`, on = i === this.tab, open = cards.filter((card) => card.view === name && card.place !== "past").length;
-      return this.control(t, id, `${plain(name, 60)}, ${open} open. ${on ? "Shown now" : "Show this project"}`, { act: (cx) => this.go(i, cx) })
+    return h_flex().id("tabs").flex_none().px(8).pb(6).gap(4).children(this.counts().map(({ name, open }, i) => {
+      const id = `tab-${i}`, on = i === this.tab;
+      return this.control(t, id, `${name}, ${open} open. ${on ? "Shown now" : "Show this project"}`, { act: (cx) => this.go(i, cx) })
         .h(24).min_w(0).px(8).gap(5).items_center().bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
-        .child(div().min_w(0).truncate().when(on, (el) => el.font_semibold()).child(plain(name, 60)))
+        .child(div().min_w(0).truncate().when(on, (el) => el.font_semibold()).child(name))
         .child(div().flex_none().text_color(open ? t.foreground : t.dim).child(String(open)));
     }));
   }
@@ -396,13 +409,16 @@ export class Dashboard {
 
   /** The first line of a card: its name, and one tick for all it shows that can be marked. */
   top(t, place, card, items) {
-    const over = items.every((item) => item.state === "settled"), unread = items.filter((item) => item.state === "unread");
+    const over = items.every((item) => item.state === "settled"), unread = items.filter((item) => item.state === "unread"), name = plain(card.name, 60);
+    const read = !over && card.items.every((item) => item.state === "read" || item.state === "settled");
     return h_flex().id(`card-${card.id}`).flex_none().h(38).pl(12).pr(4).pt(4).gap(6).items_center().border_t(1).border_color(t.border)
       .when(over, (el) => el.opacity(0.7))
-      .child(div().id(`name-${card.id}`).role("heading").min_w(0).truncate().text_size(13).font_semibold().child(plain(card.name, 60)))
+      .child(div().id(`name-${card.id}`).role("heading").min_w(0).truncate().text_size(13).font_semibold().child(name))
       .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(plain(card.about ?? "", 60)))
       .when(unread.length > 0, (el) => el.child(this.tick(t, place, card, unread)))
-      .when(over, (el) => el.child(div().id(`done-${card.id}`).role("status").accessibility_label(`${plain(card.name, 60)}: nothing is open any more`)
+      .when(read, (el) => el.child(div().id(`seen-${card.id}`).role("status").accessibility_label(`${name}: ✓ Read. It stays here until you answer it`)
+        .flex_none().px(8).text_color(t.done).child("✓ Read")))
+      .when(over, (el) => el.child(div().id(`done-${card.id}`).role("status").accessibility_label(`${name}: nothing is open any more`)
         .flex_none().w(32).h(32).flex().items_center().justify_center().text_size(15).text_color(t.done).child("✓")));
   }
 
@@ -457,7 +473,7 @@ export class Dashboard {
           .when(from === "found" && !card.alone, (el) => el.child(div().min_w(0).truncate().font_semibold().child(plain(card.name, 60))))
           .child(div().flex_none().text_color(here ? t.muted : t.foreground).child(key))
           .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(plain(why, 160)))
-          .child(div().flex_none().text_size(10).text_color(t.dim).child(STATES[here ? item.state : ""] ?? day(item.posted ?? item.log))))
+          .child(div().flex_none().text_size(10).text_color(here && item.state === "read" ? t.done : t.dim).child(STATES[here ? item.state : ""] ?? day(item.posted ?? item.log))))
         .child(div().w_full().pl(14).when(here, (el) => el.text_size(12).line_height("17px")).when(!here && !open, (el) => el.truncate()).child(title || "No summary written down"))
         .when(!!asks, (el) => el.child(div().w_full().pl(14).text_color(t.blocked).child(open ? plain(item.ask ?? "") : start(item.ask ?? "", 160)))));
   }

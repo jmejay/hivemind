@@ -534,6 +534,60 @@ describe("the tick", () => {
     assert.deepEqual([board(engine), open(engine, "Nettle"), ids(engine, "read-").length], [{ ready: ["Nettle"], past: [] }, ["J3 r2"], 1]);
   });
 
+  const seen = (engine, name) => engine.find(`seen-${cardId(name)}`);
+  test("a press is answered where it was made, and says which questions still wait for an answer", async () => {
+    const project = lamps(...posted("J5 r1", { subject: "Nettle", tell: "ready" }), ...posted("J8 r1", { subject: "Nettle", tell: "decide", needs: "D5, the horn" }), ...posted("J9 r1", { subject: "Gorse", tell: "decide", needs: "D6" }));
+    const engine = await dashboard(project);
+    assert.deepEqual([seen(engine, "Nettle"), seen(engine, "Gorse")], [null, null]);
+    await engine.click(`read-${cardId("Nettle")}`);
+    const { props } = seen(engine, "Nettle");
+    assert.deepEqual([words(seen(engine, "Nettle")), props.text_color, props.role], ["✓ Read", "#done", "status"]);
+    assert.match(props.accessibility_label, /^Nettle: ✓ Read\. .*answer/);
+    for (const key of ["J8 r1", "J3 r1"]) {
+      const said = walk(engine.find(`row-${key.replace(" ", "-")}`)).find((el) => words(el) === "✓ read, still open" && el.props.text_color);
+      assert.equal(said?.props.text_color, "#done", key);
+    }
+    assert.match(say(engine, "Nettle"), /\nMarked as read\. J8 r1 and J3 r1 stay here until you answer them\.$/);
+    assert.equal(seen(engine, "Gorse"), null);
+    assert.deepEqual([project.marked, project.text.match(/ (decision|tell) · /g)], [["J8 r1", "J5 r1", "J3 r1"], null]);
+  });
+
+  test("what it says about the press goes with the pointer, and that it was read stays, also after a restart", async () => {
+    const project = lamps();
+    const engine = await dashboard(project);
+    await engine.click(`read-${cardId("Nettle")}`);
+    assert.match(say(engine, "Nettle"), /Marked as read\. J3 r1 stays here until you answer it\./);
+    await engine.hover(false);
+    assert.doesNotMatch(say(engine, "Nettle"), /Marked as read/);
+    for (const one of [engine, await dashboard(project)]) {
+      assert.deepEqual([board(one), words(seen(one, "Nettle"))], [{ needs: ["Nettle"] }, "✓ Read"]);
+      assert.match(row(one, "J3 r1"), /D4, shape 1 or 2/);  // the question is as it was
+    }
+  });
+
+  test("a card says it was read only when all of it was", async () => {
+    const project = lamps();
+    const engine = await dashboard(project);
+    await engine.click(`read-${cardId("Nettle")}`);
+    await engine.hover(false);
+    project.add(result("J5 r1", { subject: "Nettle", tell: "ready" }));
+    await engine.changed(project.log);
+    assert.deepEqual([open(engine, "Nettle"), seen(engine, "Nettle"), ids(engine, "read-")], [["J5 r1", "J3 r1"], null, []]);  // one of them is not posted yet
+    project.add("J5 r1 reported · 28 Dec");
+    await engine.changed(project.log);
+    assert.deepEqual([seen(engine, "Nettle"), tick(engine, "Nettle").props.accessibility_label], [null, "Mark as read: Nettle, J5 r1"]);
+  });
+
+  test("a press that marked nothing never looks as if it did", async () => {
+    const project = lamps();
+    const engine = await dashboard(project);
+    engine.gate = (call) => { if (call.args.includes("mark")) project.add("J3 r1 tell · decide · other words"); };
+    await engine.click(`read-${cardId("Nettle")}`);
+    assert.deepEqual([seen(engine, "Nettle"), project.marked], [null, []]);
+    assert.doesNotMatch(say(engine, "Nettle"), /Marked as read|✓ read/);
+    assert.match(say(engine, "Nettle"), /changed after you were shown it/);
+  });
+
   test("while somebody is at the list nothing on it moves: what is new waits, is announced, and is there when they leave", async () => {
     const project = lamps(...posted("J4 r1", { subject: "Gorse", tell: "ready" }));
     const engine = await dashboard(project);
@@ -977,6 +1031,69 @@ describe("the dashboard file", () => {
     await engine.click("refresh");
     assert.match(row(engine, "J3 r1"), /report\.md is not there/);
     assert.doesNotMatch(row(engine, "J3 r1"), /No page is declared/);
+  });
+});
+
+describe("folded away", () => {
+  const block = (project, size) => ({ id: "root", type: "column", children: [{ id: "catch-up", type: "block", size, min: 32, content: { mod: "hm-catchup", props: { project: project.root, dashboard: project.file } } }] });
+  const two = () => {
+    const project = lamps(...posted("J5 r1", { subject: "Panel", tell: "ready" }), ...posted("J7 r1", { subject: "Gorse", tell: "ready" }));
+    project.declare({ J3: { subject: "Nettle", open: [PAGE] } }, { subjects: { ...NETTLE.subjects, Panel: { view: "Tools" } }, views: [{ name: "Rally" }, { name: "Tools" }] });
+    return project;
+  };
+
+  test("the line it leaves has each project with its open cards, as the tabs do", async () => {
+    const project = two(), engine = await dashboard(project, { layout: block(project, { weight: 1 }) });
+    const tabs = [0, 1].map((i) => words(engine.button(`tab-${i}`)));
+    await engine.click("fold");
+    assert.equal(engine.text, `▸\nCatch Up\n${tabs.join("\n")}\nShow`);
+    assert.deepEqual(tabs, ["Rally\n2", "Tools\n1"]);
+    assert.equal(engine.button("fold").props.accessibility_label, "Catch Up is folded. Rally: 2 open, Tools: 1 open. Show it");
+    await engine.click("fold");
+    assert.deepEqual(board(engine), { needs: ["Nettle"], ready: ["Gorse"] });
+  });
+
+  test("a project that has just one is counted without its name in a tab", async () => {
+    const project = lamps(), engine = await dashboard(project, { layout: block(project, { px: 32 }) });
+    assert.equal(engine.text, "▸\nCatch Up\nnettle\n1\nShow");
+  });
+
+  test("what waited while somebody was at the list is counted once it is folded, and is there when it opens", async () => {
+    const project = two(), engine = await dashboard(project, { layout: block(project, { weight: 1 }) });
+    await engine.hover(true);
+    project.add(...posted("J8 r1", { subject: "Sloe", tell: "ready" }));
+    await engine.changed(project.log);
+    assert.match(words(engine.find("count")), /1 new/);
+    await engine.click("fold");
+    assert.match(engine.text, /Rally\n3\n/);
+    await engine.click("fold");
+    assert.deepEqual([board(engine), engine.find("count")], [{ needs: ["Nettle"], ready: ["Sloe", "Gorse"] }, null]);
+  });
+
+  test("the line counts what is new at once, also under the pointer and with the keyboard on it", async () => {
+    const project = two(), engine = await dashboard(project, { layout: block(project, { px: 32 }) });
+    await engine.hover(true);
+    project.add(...posted("J8 r1", { subject: "Sloe", tell: "ready" }));
+    await engine.changed(project.log);
+    assert.match(engine.text, /Rally\n3\n/);
+    await engine.hover(false);
+    await engine.command("focus");
+    assert.equal(on(engine), "fold");
+    project.add(...posted("J9 r1", { subject: "Thorn", tell: "ready" }));
+    await engine.changed(project.log);
+    assert.match(engine.text, /Rally\n4\n/);
+  });
+
+  test("it does not leave the keyboard in a field that is not drawn, and opens with what was folded out before", async () => {
+    const project = lamps(...posted("J6 r1", { subject: "Nettle", tell: "history" })), engine = await dashboard(project, { layout: block(project, { weight: 1 }) });
+    await engine.click("show-J3-r1");
+    await engine.click("past");
+    await engine.type("j6");
+    await engine.click("fold");
+    assert.equal(on(engine), "fold");
+    await engine.click("fold");
+    assert.match(row(engine, "J3 r1"), /Next\npaint it/);
+    assert.ok(engine.find("row-found-J6-r1"));
   });
 });
 

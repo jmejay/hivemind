@@ -19,7 +19,7 @@ export const cardId = (name) => createHash("sha256").update(name.trim().toLowerC
  *  set on its rows, `menu` whether the menu is open, `press` a result whose button's action runs at once. With `dash`, `said` is
  *  an answer of subjects.py and is drawn as a dashboard: `opened` and `saving` have ids, `notes` what is said under a row or a
  *  card, `states` how a result stands by now, `query` what is searched for, `tab` which project is shown, and `next` a newer
- *  answer that waits. */
+ *  answer that waits. `size` is that of a block of its own in a column, which a check does not have. */
 export function install(folder, state) {
   mkdirSync(folder, { recursive: true });
   for (const name of readdirSync(MOD)) if ([".js", ".json", ".py"].includes(extname(name))) cpSync(join(MOD, name), join(folder, name));
@@ -44,6 +44,7 @@ export default class extends CatchUp {
     }
     (STATE.rows ?? []).forEach((set, i) => Object.assign(this.rows[i], set));
     this.menu = STATE.menu ?? false;
+    if (STATE.size) this.block = () => ({ id: "hm-catchup", size: STATE.size });
     if (STATE.press) for (const row of this.rows) if (row.key === STATE.press) this.read(row, row.item, cx);
   }
 }
@@ -86,15 +87,18 @@ function element(kind, id) {
   return self;
 }
 
+/** Every node of a layout, parents first. */
+export const nodes = (node) => (node ? [node, ...(node.children ?? []).flatMap(nodes)] : []);
+
 /** Every element of a tree, parents first. */
 export const walk = (el) => (isElement(el) ? [el, ...el.kids.flatMap(walk)] : []);
 /** The words of a tree, in reading order, one element's text per line. */
 export const words = (el) => (isElement(el) ? el.kids.map(words).filter(Boolean).join("\n") : el);
 
 export class Engine {
-  constructor({ focus = null, spaces = [], terminals = [], agents = [], props = {}, storage = {}, state = null, checking = false } = {}) {
+  constructor({ focus = null, spaces = [], terminals = [], agents = [], props = {}, storage = {}, state = null, checking = false, layout = null, shared = {} } = {}) {
     this.dir = realpathSync(mkdtempSync(join(tmpdir(), "hm-panel-")));
-    Object.assign(this, { focus, props, storage: new Map(Object.entries(storage)), spaces, terminals, agents, execs: [], running: new Set(), ran: [], watches: [],
+    Object.assign(this, { focus, props, layout, shared: new Map(Object.entries(shared)), storage: new Map(Object.entries(storage)), spaces, terminals, agents, execs: [], running: new Set(), ran: [], watches: [],
       clipboard: null, pasted: [], refuses: null, comesUp: true, askedWhileDrawing: [],  // `comesUp`: whether a terminal that is asked for gets the focus
       asked: [], waiting: [], picked: null, keyboard: null, drawing: false, dirty: false, draws: 0, failed: [], timers: [], checking,
       gate: null, late: null, canWatch: true, handles: [] });  // `gate` holds a program back, `late` holds its answer
@@ -120,7 +124,8 @@ export class Engine {
       "export const InputState = { new: (options) => e.input(options) };",
       "export const Input = { new: (state) => e.field(state) };",
       "export const ScrollHandle = { new: () => ({ to: null, scroll_to_item(i) { this.to = i; } }) };"].join("\n"));
-    stub("herdr", ["exec", "watchFolder", "focused", "spaces", "terminals", "agents", "props", "appHome", "home", "theme", "nextCommand", "pickFolder", "run", "checking", "closeOverlay"]
+    stub("herdr", ["exec", "watchFolder", "focused", "spaces", "terminals", "agents", "props", "appHome", "home", "theme", "nextCommand", "pickFolder", "run", "checking", "closeOverlay",
+      "layout", "shared", "setShared"]
       .map((name) => `export const ${name} = (...args) => e.${name}_(...args);`).join("\n"));
   }
 
@@ -159,6 +164,9 @@ export class Engine {
   nextCommand_() { return this.asked.length ? Promise.resolve(this.asked.shift()) : new Promise((resolve) => this.waiting.push(resolve)); }
   pickFolder_() { return Promise.resolve(this.picked); }
   checking_() { return this.checking; }
+  layout_() { return structuredClone(this.layout); }
+  shared_(key) { return structuredClone(this.shared.get(key)); }
+  setShared_(key, value) { this.shared.set(key, structuredClone(value)); this.dirty = true; return null; }
   closeOverlay_(id) { this.ran.push(["overlay.close", { id }]); return null; }
   run_(name, args = {}) {
     if (this.refuses === name) throw new Error(`${name} is not possible just now`);
@@ -167,6 +175,12 @@ export class Engine {
       this.keyboard?.blur?.();
       this.keyboard = null;
       if (this.comesUp) this.focus = { ...this.focus, terminal: args.terminal, cwd: this.terminals.find((t) => t.address === args.terminal)?.cwd ?? this.focus?.cwd };
+      this.dirty = true;
+    }
+    if (name === "layout.resize") {
+      const node = nodes(this.layout).find((node) => node.id === args.id);
+      if (!node) throw new Error(`no block ${args.id} in the layout`);
+      node.size = args.px === undefined ? { weight: args.weight } : { px: Math.max(args.px, node.min ?? 0) };
       this.dirty = true;
     }
     if (name === "terminal.paste") this.pasted.push({ into: this.focused_()?.shown ?? this.focused_()?.terminal, text: this.clipboard });
