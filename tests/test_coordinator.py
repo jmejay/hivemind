@@ -131,8 +131,25 @@ class PagesTest(Base):
         self.assertIn("With a coordinator", opening)
         self.assertIn("9 with a coordinator", opening)
         part = self.part("## 9. ", "routing.md")
-        for message in ("Discussion", "Action", "Status", "Read", "An answer"):
+        for message in ("Discussion", "Action", "Status", "Read", "Review", "An answer"):
             self.assertRegex(part, rf"\n\| \*\*{message}\*\* \|")
+
+    def test_a_guided_review_is_the_roots_and_its_answers_reach_the_work(self):
+        self.installed()
+        for title, page, needed in (("### 7.8 ", "agent.md", ("`guided-review`", "D7 deferred · ", "P4 tried · ", "D6 decided · ")),
+                                    ("### 7.17 ", "agent.md", ("`guided-review`", "`decided`", "`tried`", "`skipped`", "`deferred`", "`reopened`", "`D5 open · ")),
+                                    ("## 9. ", "routing.md", ("guided-review", "put off")),
+                                    ("## 11. ", "agent.md", ("`files: check.py`", "tests/test_guided_review.py")),
+                                    ("## 12. ", "agent.md", ("the skills with the files their headers name",)),
+                                    ("## When you start", "skills/coordinate/SKILL.md", ("../guided-review/outstanding.py", "put off")),
+                                    ("## When the root writes", "skills/coordinate/SKILL.md", ("put off", "`D5 open · ")),
+                                    ("## Tests", "README.md", ("tests/test_guided_review.py",))):
+            for words in needed:
+                self.assertIn(words, self.part(title, page), f"{page}, {title}")
+        rules = (self.box.templates / "coordinator.md").read_text()
+        for word in ("decided", "tried", "skipped", "put off"):
+            self.assertIn(word, rules.split("**You are not the person.**")[1].split("\n")[0])
+        self.assertTrue((self.box.data / "skills" / "coordinate" / ".." / "guided-review" / "outstanding.py").is_file())
 
     def test_somebody_with_an_older_install_finds_the_steps(self):
         part = self.part("## 12. ")

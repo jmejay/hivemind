@@ -350,6 +350,7 @@ The root and the project's coordinator share this page (7.17). What the person s
 | **Action** | Settles the scope with the person if it is open. Then sends their words with the scope and the limits: `coordinator start "…"` the first time, `hc send coord-1a2b3c "…"` after that | Logs it as `J3 authorised · "…"`, and goes through sections 3 to 6 |
 | **Status** | Reads the log itself and catches the person up (7.9). Asks only for what the log does not say | Answers what it was asked, and no more |
 | **Read** | Writes the `read` lines (7.9) | Nothing |
+| **Review** | Goes through it with the person as the `guided-review` skill says, and writes each answer in the log. Sends the number at once if work waits for it | Hears nothing of the rest. What the person put off stays down, and what waits for it stays held |
 | **An answer** | Writes it in the log in the person's words, then sends the number | Passes it on word for word, and releases what waited for it |
 | **"Stop"** | Sends it at once, before anything else | Interrupts the worker, and logs where the work stands |
 | **A question, a blocker or a result from below** | Gets only what the person or the root has to settle. Finishes the subject it is on with the person, and then brings it. A permission question does not wait | Settles what it can. Sends the rest up, once (7.17) |

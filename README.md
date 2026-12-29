@@ -111,5 +111,6 @@ after `in`. After an uninstall, remove the links yourself.
 
     python3 tests/test_hivemind.py
     python3 tests/test_coordinator.py
+    python3 tests/test_guided_review.py
 
 They run in a throwaway home and a private hc session, and never start a real agent.

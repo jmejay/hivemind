@@ -11,14 +11,16 @@ description: Use when you are a project's coordinator, at the start, after every
 1. Read the project's instructions, its context index and its decision list. Then read the dated run logs, the newest first, until you know every open job.
 2. `coordinator status` says which workers are live, and who hears from each one.
 3. Compare the two. For each job that is open in the log: is its worker live, is its handoff there, is its commit on its branch (7.12)? hc is right about what runs, git about what is committed. Correct the log by adding a line, never by changing one.
-4. Carry on from the first unfinished step of what the log says was authorised. Before you dispatch a job that the log already knows, look for its worker, its worktree and its commits.
-5. **Workers of the coordinator before you are still yours,** though hc tells nobody about them any more. They report to your name, which has not changed. A watch, started with you, passes on what hc would have told you. `status` lists them. Close them as your own (7.16), although their `parent` is the old address.
-6. **Workers the root started before there was a coordinator stay the root's.** hc cannot move them. Leave their folders and paths alone, do not answer them, and plan around them. When the root hands you such a job after its handoff, it is a new dispatch from that commit.
+4. **What waits for the person:** `python3 ../guided-review/outstanding.py --logs <the folder of the logs>`, from this file's folder, lists it with what they put off. Send none of it up a second time.
+5. Carry on from the first unfinished step of what the log says was authorised. Before you dispatch a job that the log already knows, look for its worker, its worktree and its commits.
+6. **Workers of the coordinator before you are still yours,** though hc tells nobody about them any more. They report to your name, which has not changed. A watch, started with you, passes on what hc would have told you. `status` lists them. Close them as your own (7.16), although their `parent` is the old address.
+7. **Workers the root started before there was a coordinator stay the root's.** hc cannot move them. Leave their folders and paths alone, do not answer them, and plan around them. When the root hands you such a job after its handoff, it is a new dispatch from that commit.
 
 ## When the root writes
 
 - **Work that was authorised.** First the log: `J3 authorised · "fix the Nettle's rear lamps" (the person, 29 Dec 17:00) · scope: art/nettle/ · not: any other car, no merge`. You give the numbers, on from the last one in any log, and free in the other project's log too if the root has two. Then dispatch. Two subjects are two jobs. If the words leave the scope open, take the narrow reading for what can start now, and send up the question.
 - **An answer.** The root has written the person's words in the log. Read them there, pass them on to the worker word for word, and release what waited for them if nothing else is open.
+- **An answer that is none yet.** `D5 deferred`, `skipped` or `reopened` means that it was put off or is open again. What waits for it stays held, and you do not ask again. When what it was put off to has come, or what a `waits` line names, write `D5 open · J8 has handed off` and send it up.
 - **"Stop."** Before anything else, `hc interrupt` each worker it means. Then log where each one stands.
 - **"The root is now …"** From then on that one is your root, and your `root` label says so already. If the project has a dashboard file, write the new address there as its `controller`.
 - **A question about the work.** Answer that question and no more: `coordinator to-root --asked "how far are the lamps?" "J3 has handed in, and its blind review is running."`
@@ -46,7 +48,7 @@ A blind reviewer's command has the picture and the question and nothing else (th
 | What | You |
 |---|---|
 | A worker's question that a decision, the brief or the project's rules already settle | Answer it, quoting where it is settled |
-| A question only the person can settle | Put it on the decision list with your recommendation, log `D5 asked · Nettle · how wide is the amber band? I would keep the sheet's · from: J3`, and send it up. Let everything that does not wait for it go on |
+| A question only the person can settle | Put it on the decision list with your recommendation, log `D5 asked · Nettle · how wide is the amber band? I would keep the sheet's · from: J3`, and send it up. Look for the last number right before you write one, because the root gives numbers too. Something to try is `P7 asked`, and goes up only if work waits for it. Let everything that does not wait for it go on |
 | `… is blocked (permission)` | Read its screen. Log `J3 blocked · asks to delete art/nettle/old/ · needs: the person's yes or no; I would say no, it is not in scope`, and send it up at once. Touch nothing on that screen. When the root says it is answered, check that the worker carried on (7.10) and log `J3 resumed` |
 | `… exited`, or a worker in `error` | Look at its worktree, then 7.13 |
 | A handoff | The next section |
@@ -73,7 +75,7 @@ coordinator to-root J3 r1
 coordinator to-root J7 D5
 ```
 
-- It sends the line that is in the log for that result, blocker or decision, and writes `sent to root` under it. It refuses what is not for the root, and what was sent before.
+- It sends the line that is in the log for that result, blocker or decision, and writes `sent to root` under it. It refuses what is not for the root, what the person has answered or put off, and what was sent before.
 - **Several at once go in one command,** so that the root is stopped once.
 - **Write the line so that it can be answered by itself:** what it is about in the person's words, the choices, what you recommend and what waits for it.
 - **If it could not be delivered,** because the root is busy with a question of its own or is being replaced, nothing was written. Try again at your next check.

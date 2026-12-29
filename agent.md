@@ -178,6 +178,16 @@ Workers that are waiting stay waiting. Do not guess an answer to keep them busy.
 
 Keep one list for the run, where the project says, in four short sections: **Know** (what changed and what is safe to assume), **Play/test** (where to go, what to try, what success feels like), **Decide** (each open decision with a recommendation), **Pending/excluded** (what is not in, what waits). Each item keeps its number for good. New items go at the end. Write the person's answer beside the item, in their words, with the date, and do not ask again. Never write that the person has tried something without their words and a date. Workers end their handoffs with the same four sections so their items can be lifted in.
 
+**To go through the list with the person,** follow the `guided-review` skill (`skills/guided-review/SKILL.md`, beside this guide). It first finds what never reached the list, in the logs and the handoffs, and then asks one question at a time. The list may be a page of its own, or these lines in the run log:
+
+```text
+D6 asked · Music · which of the two tracks · from: J5 r1, J13 handoff 3
+D6 decided · "the second, but quieter" (the person, 29 Dec 10:15) · covers: adding it on a branch · not: the release
+P4 tried · "drove it twice, they read well" (the person, 29 Dec 10:20)
+D7 deferred · "after the weekend" (the person, 29 Dec 10:20) · back: 2027-01-04
+P1 waits · J104's trial
+```
+
 ### 7.9 The log
 
 One dated note for the run, where the project keeps such notes. If the project names no place, ask once, and until then keep `worker-log-<date>.md` in the root's own folder. Add a line when you dispatch, when a report arrives, when a decision is made and when a worker is closed:
@@ -425,9 +435,10 @@ The same command finds the one that is live, so it is safe to repeat. It prints 
 | The person | Talks with them, goes through results with them, asks what they decide | Never |
 | What is to be done | Passes on each go, in the person's words, with its scope and limits | That, and no more. Anything outside it is a question |
 | Jobs and workers (7.2 to 7.6, 7.11, 7.13, 7.16) | Starts, steers and closes none | All of it: numbers, roles, launchers, worktrees, answers, waiting, closing |
-| Permission questions (7.10) | Asks the person at once | Sends them up at once, touches nothing, and checks afterwards that the worker carried on |
+| Permission questions (7.10) | Asks the person at once | Sends them up at once, touches nothing, checks afterwards that the worker carried on, and logs `J3 resumed` |
+| What waits for the person (7.8, the `guided-review` skill) | Goes through it with them, one question at a time | Hears the answers that work waits for |
 | Reviews, lessons, downstream, holds (7.14, section 10, `routing.md` section 6) | Opens the proof of whatever it shows the person | All of it |
-| The log (7.9) | The `reported`, `read`, `decision` and `decided` lines: what the person was shown, and what they said | Every other line |
+| The log (7.9) | The `reported`, `read`, `decision` and `decided` lines, and those of a guided review, such as `tried`, `skipped`, `deferred` and `reopened`: what the person was shown, and what they said | Every other line |
 | The decision list (7.8), and a dashboard file if there is one | The person's answers | The rest |
 
 **What reaches the root** is this, and nothing else:
@@ -450,6 +461,8 @@ hc send coord-1a2b3c "D5 is answered. The words are in the log."
 ```
 
 The coordinator passes the words on and releases what waited for them. Such a line is also the approval that a push or any other outward action needs (7.10): the coordinator quotes it in the worker's task, and lets nothing outward happen without one.
+
+**What they put off stays put off.** A `deferred` line keeps the question on the list (7.8) and the work that waits for it held, whoever is the root or the coordinator by then, and nobody asks again before its time. If `back:` is a day, a guided review lists the question as open from that day on. When it is something else, or when what a `waits` line names has come, the coordinator writes `D5 open · J8 has handed off` and sends it up.
 
 **What the launcher refuses.** While a coordinator is live, nobody else starts a worker in its project, the root included. Nor does the launcher start a second worker for the same job and role or in the same folder, a worker without a job number, anything that a worker started, or a second coordinator. **A blind reviewer** starts only in a folder outside every project that holds nothing but pictures, with no label but `job` and `launcher`. A refused terminal ends at once and says why.
 
@@ -537,17 +550,17 @@ An ordinary worker never edits this system's source, or any other repository, on
 Edit the source folder, never the installed copies, then run `install` again. If you are reading the installed copy of this guide, `manifest.json` beside it names the source folder (`source`). `verify` reports any installed file that was changed by hand, and `install` refuses to overwrite it.
 
 - **A role:** a file in `roles/`, or in `packs/<pack>/roles/` when it is for one kind of project, with a header (`description`, `protocol`, `skills`, `lessons`) and a short body, plus one line under `[roles]` in each profile and one line in the directory in `routing.md`.
-- **A skill:** `skills/<name>/SKILL.md`, here or in a pack, with `name` and `description` in its header. The description is the line workers see, so make it say when to read the skill. Add the name to the `skills:` line of each role that should have it, and to that role's line in the directory.
+- **A skill:** `skills/<name>/SKILL.md`, here or in a pack, with `name` and `description` in its header. The description is the line workers see, so make it say when to read the skill. Add the name to the `skills:` line of each role that should have it, and to that role's line in the directory. A skill that only the root uses is named in `routing.md` instead. A skill that needs another file names it in its header, as `files: check.py` under `metadata:`. Nothing else in its folder is installed.
 - **A launcher:** a `[launcher:<name>]` section in your profile. Give it to a role under `[roles]` only if it is that role's usual choice. Otherwise it is there to be asked for by label.
 - **A model outcome:** `routing.md`, section 5. Shared ones go in `model-outcomes.md`, by the same path as a shared lesson.
 - **A lesson:** section 10.
 - **A pack:** a folder under `packs/` with any of `roles/`, `skills/` and `lessons/`. Put there what only one kind of project uses, and leave here what every project uses. Every pack is installed. A name already used here or in another pack stops the install.
 - **This guide:** after a real miss, add one short rule where it would have prevented the problem. Keep project-specific decisions in the project.
-- **Tests:** `python3 tests/test_hivemind.py` and `python3 tests/test_coordinator.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
+- **Tests:** `python3 tests/test_hivemind.py`, `python3 tests/test_coordinator.py` and `python3 tests/test_guided_review.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
 
 ## 12. What install touches, and limits
 
-`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/hivemind/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the examples, the skills, the lessons, the launcher script, the coordinator's helper, one small file for each launcher and each role, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
+`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/hivemind/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the examples, the skills with the files their headers name, the lessons, the launcher script, the coordinator's helper, one small file for each launcher and each role, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
 
 `python3 install.py uninstall` removes exactly the files in the manifest that are unchanged since install, leaves anything you edited where it is and tells you, and removes only folders that are then empty. Add `--dry-run` to see the list first.
 
