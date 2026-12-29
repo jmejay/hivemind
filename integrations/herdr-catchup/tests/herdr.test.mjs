@@ -10,7 +10,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { after, describe, test } from "node:test";
 
-import { Engine, MOD, install, walk } from "./engine.mjs";
+import { Engine, MOD, cardId, install, walk } from "./engine.mjs";
 
 const missing = spawnSync("herdr-app", ["--version"]).error ? "herdr-app is not installed" : false;
 const now = new Date();
@@ -31,6 +31,13 @@ function project(lines, extra = {}) {
 function ask(root) {
   const done = spawnSync("python3", ["-I", "-X", "utf8", join(MOD, "catchup.py"), "list", "--project", root], { encoding: "utf8" });
   return JSON.parse(done.stdout);
+}
+
+/** What subjects.py says about a project, with this dashboard file. */
+function cards(root, file) {
+  const path = join(root, "..", "nettle.json");
+  if (file) writeFileSync(path, JSON.stringify({ project: root, controller: "t7p", places: {}, jobs: {}, ...file }));
+  return JSON.parse(spawnSync("python3", ["-I", "-X", "utf8", join(MOD, "subjects.py"), "show", "--project", root, "--file", path], { encoding: "utf8" }).stdout);
 }
 
 /** What Herdr's engine built for a state: its pieces of text, and its buttons. */
@@ -89,18 +96,40 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     "more results than are drawn": { said: ask(project(Array.from({ length: 60 }, (_, i) => posted(`J${i + 1} r1`)).flat()).root) },
     "text nobody vouches for": { said: ask(project([...posted("J1 r1", "\u202eevil\u0007 **x** <b>y</b> \u{1f469}\u200d\u{1f4bb} e\u0301", "z".repeat(5000))]).root) },
   };
-  // What the dashboard's helper would say for that project, with everything a result can have.
+  // The dashboard of a project with a card in every part of the list, and with everything a card can have.
   const all = { kind: "Car model", decided: {}, open: [{ id: "0123456789ab", label: "Compare 2 with 1" }, { id: "0123456789ac", label: "Report" }],
-    launch: [{ id: "0123456789ad", label: "drive all four builds" }], reveal: "j2-lamps", gone: ["Old page: gallery/old.html is not there."] };
-  const declared = (root, jobs, more = {}) => ({ ok: true, project: root, controller: "t7p", problems: [], jobs, ...more });
+    launch: [{ id: "0123456789ad", label: "drive all four builds" }], reveal: "j2-lamps", gone: ["Old page: gallery/old.html is not there."], subject: null, tell: {} };
+  const links = { open: [{ id: "0123456789ae", label: "Gallery" }], gone: ["Old gallery: gallery/older.html is not there."] };
+  const rally = project([...posted("J1 r1", "the \"lamps\" match", "D1, which"), ...posted("J2 r1"), ...posted("J3 r1"), ...posted("J3 r2"), posted("J4 r1")[0], ...posted("J5 r1"), ...posted("J6 r1"), ...posted("J11 r1"),
+    "J3 r1 decision · the long one", "J1 r1 tell · decide · Approve the lamps", "J7 dispatched · j7-wet-road (t7)", "J8 closed · t8"]).root;
+  const file = { views: [{ name: "Rally" }, { name: "Tools" }], subjects: { Nettle: { about: "Small rally car", also: ["Thornback"] }, Gorse: { about: "provisional name" }, Panel: { view: "Tools" } },
+    jobs: { J1: { subject: "Nettle" }, J2: { subject: "Nettle", tell: { r1: "ready" } }, J3: { subject: "Nettle", tell: { r1: "history · older" } }, J4: { subject: "Gorse", tell: { r1: "ready · Drive it" } },
+      J5: { subject: "Panel", tell: { r1: "issue" } }, J11: { subject: "Sloe", tell: { r1: "history" } } } };
+  file.subjects.Sloe = {};
+  const full = () => {
+    const said = cards(rally, file);
+    for (const job of ["J1", "J2", "J3"]) said.declared.jobs[job] = { ...all, subject: "Nettle" };
+    Object.assign(said.declared.subjects.Nettle, links);
+    said.declared.problems.push("J9: “opens” is not known here.");
+    return said;
+  };
+  const nettle = cardId("Nettle"), answer = full().cards.flatMap((card) => card.past).find((item) => item.kind === "answer").at;
+  const newer = full();
+  newer.cards[0].items = [{ ...newer.cards[0].items[0], job: "J20" }, ...newer.cards[0].items];
   Object.assign(states, {
-    "a dashboard, as it opens": { said: ask(three.root), declared: declared(three.root, { J2: all }) },
-    "a dashboard with results open, being saved, refused and read, and something to say": { said: ask(three.root), menu: true,
-      declared: declared(three.root, { J2: all, J3: { ...all, open: [], launch: [], reveal: null, decided: { r1: "yes" } } }, { problems: ["J9: “opens” is not known here."] }),
-      opened: ["J1 r1", "J2 r1", "J3 r1", "J4 r1"], rows: [{ state: "saving" }, { note: "The log is busy." }, { state: "read" }],
-      notes: { "J1 r1": { text: "Copied “About J1 r1:”.", bad: false }, "J2 r1": { text: "It could not be opened.", bad: true } } },
-    "a dashboard without a usable file": { said: ask(three.root), declared: { ok: false, why: "nettle.json is not there." }, opened: ["J2 r1"] },
-    "a dashboard with nothing unread": { said: ask(project([]).root), declared: { ok: false, why: "nettle.json is not there." } },
+    "a dashboard, as it opens": { said: full(), dash: {} },
+    "a dashboard with everything folded out, and something to say": { said: full(), menu: true, dash: {
+      opened: ["J1-r1", "J2-r1", "J3-r1", "J3-r2", "J4-r1", "J6-r1", `answer-${answer}`, `past-${nettle}`, "work", "past", `past-${cardId("Sloe")}`, "J11-r1"],
+      notes: { [nettle]: { text: "The log is busy.", bad: true }, "J1-r1": { text: "It could not be opened.", bad: true }, "J2-r1": { text: "Copied “About J2 r1:”.", bad: false } } } },
+    "a dashboard with a card being marked, one that was marked, and something new that waits": { said: full(), dash: { saving: [nettle], states: { "J2 r1": "read", "J4 r1": "settled" }, next: newer } },
+    "a dashboard in which somebody searches": { said: full(), dash: { opened: ["past", "found-J3-r1", "found-J1-r1"], query: "older" } },
+    "a dashboard in which nothing is found": { said: full(), dash: { opened: ["past"], query: "bonnet" } },
+    "the other project of a dashboard": { said: full(), dash: { tab: 1 } },
+    "a dashboard without a usable file": { said: cards(three.root), dash: { opened: ["J2-r1"] } },
+    "a dashboard with nothing open": { said: cards(project([]).root), dash: {} },
+    "a dashboard in which nothing can be marked": { said: cards(project(posted("J1 r1"), { "worker-log-old.md": "J9 closed · t9a\n" }).root), dash: {} },
+    "a dashboard of text nobody vouches for": { said: cards(project([...posted("J1 r1", "\u202eevil\u0007 **x** <b>y</b> \u{1f469}\u200d\u{1f4bb} e\u0301", "z".repeat(5000)), `J1 subject · ${"n".repeat(300)}`,
+      `J2 dispatched · ${"d".repeat(3000)}`]).root), dash: { opened: ["J1-r1", "work"] } },
   });
   for (const [name, state] of Object.entries(states)) {
     test(`it draws the same as in the click tests: ${name}`, async () => {
@@ -110,14 +139,29 @@ describe("in Herdr's own engine", { skip: missing }, () => {
     });
   }
 
-  for (const dashboard of [false, true]) test(`the longest list, of long texts, ${dashboard ? "all of it open in a dashboard, " : ""}is not stopped by Herdr, which stops a drawing after about 50 ms`, () => {
-    const long = (key) => posted(key, "w".repeat(500), "n".repeat(500)).map((line) => line.replace("docs/a.png", "s".repeat(500)));
-    const keys = (from) => Array.from({ length: 60 }, (_, i) => `J${from + i} r1`);
-    const said = ask(project([...keys(1).flatMap(long), ...keys(100).map((key) => long(key)[0]), ...keys(200).map((key) => `${key.slice(0, -3)} closed · t9a`)]).root);
-    const jobs = Object.fromEntries(said.unread.map((item) => [item.job, all]));
-    const state = dashboard ? { said, declared: declared(said.project.root, jobs), opened: said.unread.map((item) => `${item.job} ${item.rev}`) } : { said };
+  const long = (key) => posted(key, "w".repeat(500), "n".repeat(500)).map((line) => line.replace("docs/a.png", "s".repeat(500)));
+  const keys = (from) => Array.from({ length: 60 }, (_, i) => `J${from + i} r1`);
+  const lines = [...keys(1).flatMap(long), ...keys(100).map((key) => long(key)[0]), ...keys(200).map((key) => `${key.slice(0, -3)} closed · t9a`)];
+  const everything = (jobs) => {
+    const said = cards(project(lines).root, { jobs });
+    for (const { items, past } of said.cards) for (const { job } of [...items, ...past]) said.declared.jobs[job] = { ...all, gone: [], tell: {} };
+    return said;
+  };
+  const ids = (said, before = "") => said.cards.flatMap((card) => [...card.items, ...card.past]).map((item) => `${before}${item.job}-${item.rev}`);
+  const one = Object.fromEntries(keys(1).map((key) => [key.slice(0, -3), { subject: "Nettle", tell: { r1: "history" } }]));
+  const longest = {
+    "the longest list": () => ({ said: ask(project(lines).root) }),
+    "the longest list of cards, with every result folded out": () => { const said = everything({}); return { said, dash: { opened: ids(said) } }; },
+    "the longest history of one card, with every result folded out": () => {
+      const said = everything({ ...one, ...Object.fromEntries(keys(100).map((key) => [key.slice(0, -3), { subject: "Nettle", tell: { r1: "history" } }])) });
+      return { said, dash: { opened: ["past", `past-${cardId("Nettle")}`, ...ids(said)] } };
+    },
+    "the longest search, with every result folded out": () => { const said = everything({}); return { said, dash: { query: "w", opened: ["past", ...ids(said, "found-")] } }; },
+  };
+  for (const [name, state] of Object.entries(longest)) test(`${name}, of long texts, is not stopped by Herdr, which stops a drawing after about 50 ms`, () => {
+    const made = state();
     for (let tries = 1; ; tries++) {
-      try { return check(state); }
+      try { return assert.ok(check(made).texts.length > 150); }
       catch (error) { if (tries === 5) throw error; }  // the computer may be busy with something else
     }
   });

@@ -4,6 +4,7 @@
 // It cannot tell whether a style exists or how the panel looks: `herdr-app check` and a person do that.
 
 import { execFile } from "node:child_process";
+import { createHash } from "node:crypto";
 import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { extname, join } from "node:path";
@@ -11,28 +12,36 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const MOD = fileURLToPath(new URL("../mods/hm-catchup", import.meta.url));
 
+/** What a card is called in the ids of its controls, as subjects.py says it. */
+export const cardId = (name) => createHash("sha256").update(name.trim().toLowerCase()).digest("hex").slice(0, 8);
+
 /** Copies the mod to a folder. With `state`, the copy opens in that state: `said` is an answer of the helper, `rows` what to
- *  set on its rows, `menu` whether the menu is open, `press` a result whose button's action runs at once. With `declared`, an
- *  answer of the dashboard's helper, it is drawn as a dashboard, with the results in `opened` open and `notes` under them. */
+ *  set on its rows, `menu` whether the menu is open, `press` a result whose button's action runs at once. With `dash`, `said` is
+ *  an answer of subjects.py and is drawn as a dashboard: `opened` and `saving` have ids, `notes` what is said under a row or a
+ *  card, `states` how a result stands by now, `query` what is searched for, `tab` which project is shown, and `next` a newer
+ *  answer that waits. */
 export function install(folder, state) {
   mkdirSync(folder, { recursive: true });
   for (const name of readdirSync(MOD)) if ([".js", ".json", ".py"].includes(extname(name))) cpSync(join(MOD, name), join(folder, name));
   if (!state) return;
   renameSync(join(folder, "main.js"), join(folder, "panel.js"));
   writeFileSync(join(folder, "main.js"), `import CatchUp from "./panel.js";
-${state.declared ? 'import { Dashboard } from "./dashboard.js";' : ""}
+${state.dash ? 'import { Dashboard } from "./dashboard.js";' : ""}
 const STATE = ${JSON.stringify(state)};
 export default class extends CatchUp {
   init(props, cx) {
     super.init(props, cx);
     this.hovered = true;
-    if (STATE.declared) {
-      this.dash = new Dashboard(this, "nettle.json");
-      this.dash.said = STATE.declared;
-      for (const key of STATE.opened ?? []) this.dash.opened.add(key);
-      for (const [key, note] of Object.entries(STATE.notes ?? {})) this.dash.notes.set(key, note);
-    }
+    if (STATE.dash) this.dash = new Dashboard(this, "nettle.json");
     if (STATE.said) this.show(STATE.said, cx);
+    if (STATE.dash) {
+      const { dash } = this, { opened = [], saving = [], notes = {}, states = {}, query = "", tab = 0, next } = STATE.dash;
+      Object.assign(dash, { opened: new Set(opened), saving: new Set(saving), notes: new Map(Object.entries(notes)), tab });
+      for (const card of dash.now?.cards ?? []) for (const item of card.items) item.state = states[item.job + " " + item.rev] ?? item.state;
+      if (query) dash.query.set_value(query);
+      if (next) this.show(next, cx);
+      dash.arrange(cx);
+    }
     (STATE.rows ?? []).forEach((set, i) => Object.assign(this.rows[i], set));
     this.menu = STATE.menu ?? false;
     if (STATE.press) for (const row of this.rows) if (row.key === STATE.press) this.read(row, row.item, cx);
@@ -108,6 +117,8 @@ export class Engine {
     stub("gpui-base", ["export const v_flex = () => e.element('v_flex');", "export const h_flex = () => e.element('h_flex');",
       "export const Button = { new: (id) => e.element('Button', id) };",
       "export const Scrollbar = { vertical: () => e.element('Scrollbar') };",
+      "export const InputState = { new: (options) => e.input(options) };",
+      "export const Input = { new: (state) => e.field(state) };",
       "export const ScrollHandle = { new: () => ({ to: null, scroll_to_item(i) { this.to = i; } }) };"].join("\n"));
     stub("herdr", ["exec", "watchFolder", "focused", "spaces", "terminals", "agents", "props", "appHome", "home", "theme", "nextCommand", "pickFolder", "run", "checking", "closeOverlay"]
       .map((name) => `export const ${name} = (...args) => e.${name}_(...args);`).join("\n"));
@@ -153,6 +164,7 @@ export class Engine {
     if (this.refuses === name) throw new Error(`${name} is not possible just now`);
     this.ran.push([name, args]);
     if (name === "pane.focus") {
+      this.keyboard?.blur?.();
       this.keyboard = null;
       if (this.comesUp) this.focus = { ...this.focus, terminal: args.terminal, cwd: this.terminals.find((t) => t.address === args.terminal)?.cwd ?? this.focus?.cwd };
       this.dirty = true;
@@ -185,10 +197,33 @@ export class Engine {
   }
   handle() {
     const engine = this;
-    const handle = { released: false, focus() { if (this.released) throw new Error("a released focus handle"); engine.keyboard = this; engine.dirty = true; },
+    const handle = { released: false, focus() { if (this.released) throw new Error("a released focus handle"); engine.keyboard?.blur?.(); engine.keyboard = this; engine.dirty = true; },
       is_focused() { if (this.released) throw new Error("a released focus handle"); return engine.keyboard === this; }, release() { this.released = true; return true; } };
     this.handles.push(handle);
     return handle;
+  }
+  /** The state of a text field. It has the keyboard for itself, and says so with events, as Herdr's does. */
+  input({ placeholder = "", value = "" } = {}) {
+    if (this.drawing) throw new Error("InputState.new while drawing");
+    const engine = this, heard = {};
+    const state = { placeholder, text: value, value: () => state.text, set_value(text) { state.text = text; }, release: () => true,
+      on(event, run) { heard[event] = run; return true; }, say(event) { if (heard[event]) engine.call(heard[event], {}); },
+      focus() { if (engine.keyboard !== state) { engine.keyboard = state; engine.dirty = true; state.say("focus"); } },
+      blur() { if (engine.keyboard === state) { engine.keyboard = null; engine.dirty = true; state.say("blur"); } }, is_focused: () => engine.keyboard === state };
+    return state;
+  }
+  field(state) {
+    const el = element("Input");
+    el.props.state = el.props.track_focus = state;  // the keyboard finds it the way it finds a control
+    return el;
+  }
+  /** What somebody types in the field on screen, in the place of what is there. */
+  async type(text) {
+    const { state } = walk(this.tree).find((el) => el.kind === "Input").props;
+    state.focus();
+    state.set_value(text);
+    state.say("change");
+    await this.settle();
   }
   task(body) {
     const cx = this.context("its task");
@@ -273,7 +308,7 @@ export class Engine {
     await this.settle();
   }
   async hover(on) { this.call(this.tree.props.on_hover, on); await this.settle(); }
-  async go(focus) { this.focus = focus; this.keyboard = null; this.dirty = true; await this.settle(); }
+  async go(focus) { this.focus = focus; this.keyboard?.blur?.(); this.keyboard = null; this.dirty = true; await this.settle(); }
   async command(name) { const next = this.waiting.shift(); if (next) next(name); else this.asked.push(name); await this.settle(); }
   /** Files changed: whoever waits for a folder above them hears of it. */
   async changed(...paths) {

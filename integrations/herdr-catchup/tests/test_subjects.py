@@ -241,6 +241,13 @@ class WorkTest(Cards):
         self.assertEqual([(w["job"], w["name"], w["view"], w["title"]) for w in self.said["work"]],
                          [("J6", "J6", "Rally", "t6 Opus, a new horn"), ("J5", "J5", "Rally", "gorse sound"), ("J4", "Panel", "Tools", "t4"), ("J3", "Nettle", "Rally", "New lamps")])
 
+    def test_the_line_that_starts_a_job_may_name_its_subject_too(self):
+        self.log(EARLIER, "J3 dispatched · t3, route A and B · subject: Corkscrew · tell: history")
+        self.assertEqual(self.work(), [("J3", "Corkscrew", "started")])
+        self.assertEqual(self.said["work"][0]["title"], "t3, route A and B")
+        self.posted(told("J3 r1", "decide"))
+        self.assertEqual(self.open(self.cards()["Corkscrew"]), ["J3 r1 decide unread"])
+
     def test_a_job_that_ended_without_a_result_is_named(self):
         self.declare({"J5": {"subject": "Panel"}}, views=[{"name": "Rally"}, {"name": "Tools"}], subjects={"Panel": {"view": "Tools"}})
         self.log(DAY, "J3 closed · t3", "J4 r1 reported · x", "J5 dispatched · t5", "J5 handoff · x", "J5 closed · t5", "J6 dispatched · t6", "J6 handoff · x")

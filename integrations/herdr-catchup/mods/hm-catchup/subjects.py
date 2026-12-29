@@ -106,10 +106,11 @@ class Board:
         rows = []
         for job, (how, log, raw, at) in self.logs.began.items():
             line = text(raw)
+            bare = re.split(r" · (?:subject|tell): ", line)[0].partition(DOT)[2]
             slug = re.search(rf"\b{job.lower()}-([a-z0-9][a-z0-9-]*)", line)
             rows.append({"job": job, "name": self.name(job), "view": self.view(self.name(job)), "log": log, "line": line, "at": at,
                          "how": "handed in" if job in self.logs.owed else BEGAN.get(how, "started"),
-                         "title": self.file.entry(job, "").get("kind") or (slug[1].replace("-", " ") if slug else line.partition(DOT)[2])})
+                         "title": self.file.entry(job, "").get("kind") or (slug[1].replace("-", " ") if slug else bare)})
         return sorted(rows, key=lambda row: -row["at"])
 
     def missing(self) -> list[dict]:

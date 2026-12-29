@@ -155,6 +155,8 @@ class Logs:
                 self.began.pop(job.decode(), None)
         elif found := BEGAN.match(line):
             self.began[found[1].decode()] = (found[2].decode(), name, line, self.lines)
+            if on := part(line, b"subject"):
+                self.put_on(found[1].decode(), on)
         if found := RESULT.match(line):
             job, key = found[1].decode(), key_of(found)
             self.results[key] = (name, line)

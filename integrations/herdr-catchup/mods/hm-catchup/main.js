@@ -5,8 +5,8 @@
 // section 7.9). What is drawn is its last answer. A press asks it to add one line for one result, and it refuses when
 // anything is uncertain. Opening, refreshing or scrolling writes nothing, and reading approves nothing.
 //
-// A block of the layout may name a dashboard file in its props. dashboard.js then draws the results of that block its own way.
-// Everything else, and every other block, is as described here.
+// A block of the layout may name a dashboard file in its props. dashboard.js then draws the project of that block, as cards.
+// The header, the keyboard and when to look again are the same, and every other block is as described here.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Button, Scrollbar, ScrollHandle } from "gpui-base";
@@ -17,7 +17,6 @@ import { Dashboard } from "./dashboard.js";
 
 const LOG = /^worker-log-.*\.md$/;
 const MOST = 50;              // results drawn, unread ones first; the headings count them all. Herdr stops a drawing after 50 ms
-const ALL = 1000;             // results a dashboard asks for, to find the questions among them. It draws as many as the panel does
 const LOOK_EVERY = 30000;     // only where the folder cannot be watched
 
 export default class CatchUp extends View {
@@ -109,15 +108,15 @@ export default class CatchUp extends View {
     if (this.asking) return;
     this.asking = true;
     cx.spawn(async (cx) => {
-      let said, declared, where;
+      let said, where;
       while (this.again) {
         this.again = false;
         where = this.where();
-        [said, declared] = await Promise.all([where.args ? helper("catchup.py", ["list", "--most", `${this.dash ? ALL : MOST}`, ...where.args])
-          : { ok: false, why: where.why }, this.dash?.ask()]);
+        said = await (!where.args ? { ok: false, why: where.why }
+          : this.dash ? this.dash.ask(where.args) : helper("catchup.py", ["list", "--most", `${MOST}`, ...where.args]));
       }
       this.asking = false;
-      if (this.show(said, cx, declared)) cx.notify();
+      if (this.show(said, cx)) cx.notify();
       // After a refusal the folder stays watched, unless the project changed: a log can be gone for just a moment.
       const answered = JSON.stringify(where);
       if (said.ok || answered !== this.answered) this.watch(said.ok ? said.project.logs : null, cx);
@@ -127,11 +126,17 @@ export default class CatchUp extends View {
 
   look() { return JSON.stringify([this.board, this.why, this.rows.map(({ key, state, note }) => [key, state, note]), this.dash?.look()]); }
 
-  /** Takes over an answer and says whether that changes anything on screen. `declared` is what the dashboard's helper said. */
-  show(said, cx, declared) {
+  /** Takes over an answer and says whether that changes anything on screen. */
+  show(said, cx) {
     const before = this.look(), fresh = this.fresh;
-    const root = said.ok ? said.project.root : null;
-    const old = said.ok && this.board?.project.root === root ? this.rows : [];
+    const root = said.ok ? said.project.root : null, same = said.ok && this.board?.project.root === root;
+    if (this.dash) {
+      const held = same && this.within() && !fresh;
+      Object.assign(this, { board: said.ok ? said : null, why: said.ok ? null : said.why, fresh: false });
+      this.dash.take(this.board, held, fresh, cx);
+      return fresh || this.look() !== before;
+    }
+    const old = same ? this.rows : [];
     const unread = new Map((said.unread ?? []).map((item) => [keyOf(item), item]));
     const rows = [];
     const take = (key, item) => {
@@ -143,8 +148,7 @@ export default class CatchUp extends View {
       unread.delete(key);
     };
     // While somebody is at the list, rows keep their places and new ones go below.
-    const held = this.within() && !fresh;
-    if (held) {
+    if (this.within() && !fresh) {
       for (const row of old) {
         if (unread.has(row.key)) take(row.key, unread.get(row.key));
         else if (said.read.includes(row.key)) rows.push(Object.assign(row, { state: "read", note: null }));
@@ -154,15 +158,13 @@ export default class CatchUp extends View {
     for (const row of this.rows) if (!rows.includes(row)) row.handle.release();
     Object.assign(this, { board: said.ok ? said : null, why: said.ok ? null : said.why, rows, fresh: false,
       rest: said.ok ? said.counts.unread - said.unread.length : 0 });
-    this.dash?.take(declared, held && old.length > 0, cx);
     return fresh || this.look() !== before;
   }
 
   unreadCount() { return this.rows.filter((row) => row.state !== "read").length + this.rest; }
 
   within() {
-    return this.hovered || [this.handle, ...Object.values(this.handles), ...this.rows.map((row) => row.handle), ...(this.dash?.handles.values() ?? [])]
-      .some((h) => h.is_focused());
+    return this.hovered || !!this.dash?.held() || [this.handle, ...Object.values(this.handles), ...this.rows.map((row) => row.handle)].some((h) => h.is_focused());
   }
 
   /** Rows that were read go when nobody is at the list any more, so that nothing moves under the pointer. */
@@ -170,8 +172,7 @@ export default class CatchUp extends View {
     const read = this.rows.filter((row) => row.state === "read");
     this.rows = this.rows.filter((row) => row.state !== "read");
     for (const row of read) row.handle.release();
-    const moved = this.dash?.arrange(cx) ?? false;
-    if (read.length || moved) cx.notify();
+    if (read.length || this.dash?.tidy(cx)) cx.notify();
   }
 
   watch(folder, cx) {
@@ -225,7 +226,7 @@ export default class CatchUp extends View {
 
   enter(cx) {
     this.seen();  // to go back there, also where the layout says which project to show
-    this.go(this.stops.find((stop) => stop.on && stop.key) ?? this.stops.find((stop) => stop.on));
+    this.go(this.stops.find((stop) => stop.on && stop.key && !stop.part) ?? this.stops.find((stop) => stop.on));
     cx.notify();
   }
 
@@ -238,7 +239,7 @@ export default class CatchUp extends View {
   move(step, part = true) {
     const { stops } = this;
     let i = stops.findIndex((stop) => stop.handle?.is_focused());
-    if (i < 0) i = stops.findIndex((stop) => stop.key && stop.key === this.cursor);
+    if (i < 0) i = stops.findLastIndex((stop) => stop.key && stop.key === this.cursor);
     if (i < 0 && step < 0) i = 0;
     for (let left = stops.length; left > 0; left--) {
       i = (i + step + stops.length) % stops.length;
@@ -275,8 +276,9 @@ export default class CatchUp extends View {
   }
 
   header(t) {
-    const unread = this.unreadCount(), pending = this.board?.counts.pending;
+    const unread = this.unreadCount(), pending = this.board?.counts?.pending, news = this.dash?.news;
     const name = this.board ? plain(this.board.project.name, 60) : "";
+    const count = !this.dash ? `${unread} unread${pending ? ` · ${pending} pending` : ""}` : news ? `${news} new, press ↻` : "";
     return h_flex().flex_none().h(32).px(8).gap(6).items_center()
       .child(this.button(t, "project", `Catch Up${name && `: ${name}`}. Which project to show`, this.handles.project,
         { quiet: true, click: (_e, cx) => { this.menu = !this.menu; cx.notify(); } })
@@ -285,8 +287,7 @@ export default class CatchUp extends View {
         .child(div().flex_none().text_size(12).font_semibold().text_color(t.muted).child("Catch Up"))
         .when(!!name, (el) => el.child(div().min_w(0).truncate().text_size(12).child(name)))
         .child(div().flex_none().text_size(10).text_color(t.muted).child(this.menu ? "▴" : "▾")))
-      .when(!!this.board, (el) => el.child(div().id("count").role("status").flex_none().text_color(unread ? t.foreground : t.muted)
-        .child(`${unread} unread${pending ? ` · ${pending} pending` : ""}`)))
+      .when(!!this.board && !!count, (el) => el.child(div().id("count").role("status").flex_none().text_color(unread || news ? t.foreground : t.muted).child(count)))
       .child(this.button(t, "refresh", "Refresh", this.handles.refresh, { quiet: true, click: (_e, cx) => this.load(cx, true) })
         .w(24).text_size(13).tooltip("Read the log again").child("↻"));
   }
@@ -311,7 +312,7 @@ export default class CatchUp extends View {
       .child(h_flex().id(id).role("heading").gap(6).items_center()
         .child(div().font_semibold().text_color(t.foreground).child(label))
         .child(div().text_color(t.muted).child(String(count))))
-      .child(div().text_color(t.muted).child(hint));
+      .when(!!hint, (el) => el.child(div().text_color(t.muted).child(hint)));
   }
 
   notice(t, text) { return div().flex_none().px(12).py(8).text_color(t.blocked).child(plain(text)); }
@@ -356,9 +357,11 @@ export default class CatchUp extends View {
       this.asked = where;
       this.load(cx);
     }
+    // Whoever was at the list may have left without the pointer having been on it.
+    if (this.dash?.next && !this.within()) cx.spawn(async (cx) => { await cx.sleep(0); if (!this.within()) this.tidy(cx); });
     this.stops = [];
     const { board, rows } = this;
-    const header = this.header(t), menu = this.menu ? this.chooser(t) : null;
+    const header = this.header(t), menu = this.menu ? this.chooser(t) : null, tabs = board && this.dash && board.views.length > 1 ? this.dash.tabs(t) : null;
     const list = [];
     const more = (n, say) => { if (n > 0) list.push(div().flex_none().px(12).py(8).text_color(t.muted).child(`${n} ${say}`)); };
     const section = (id, label, hint, room, draw) => {
@@ -373,24 +376,23 @@ export default class CatchUp extends View {
       if (this.why && !menu && !props()?.project) list.push(h_flex().flex_none().px(12).child(this.chooseButton(t)));
     } else {
       if (board.hold) list.push(this.notice(t, `Nothing can be marked read just now. ${board.hold}`));
-      if (this.dash) this.dash.unread(t, list, MOST);
+      if (this.dash) this.dash.draw(t, list);
       else {
         list.push(this.heading(t, "unread", "Unread", this.unreadCount(),
           rows.length ? "“I read it” adds a line to the run log. It approves nothing." : "Nothing unread: every result posted to you is marked read."));
         for (const row of rows.slice(0, MOST)) list.push(this.unread(t, row, list.length));
+        more(Math.max(0, rows.length - MOST) + this.rest, "more, shown as you mark these read");
+        section("pending", "Pending", "Finished, but the root has not posted these to you yet.", Math.max(0, MOST - rows.length), (item) => this.result(t, item, `finished ${day(item.log)}`));
+        section("missing", "No result written", "Finished, and nobody wrote down what came of it. Ask the root.", MOST,
+          (item) => div().flex_none().px(12).py(6).border_t(1).border_color(t.border).child(plain(item.line)));
       }
-      more(Math.max(0, rows.length - MOST) + this.rest, "more, shown as you mark these read");
-      section("pending", "Pending", "Finished, but the root has not posted these to you yet.", Math.max(0, MOST - rows.length),
-        (item, place) => (this.dash ? this.dash.result(t, item, place) : this.result(t, item, `finished ${day(item.log)}`)));
-      section("missing", "No result written", "Finished, and nobody wrote down what came of it. Ask the root.", MOST,
-        (item) => div().flex_none().px(12).py(6).border_t(1).border_color(t.border).child(plain(item.line)));
     }
     return v_flex().id("hm-catchup").role("region").accessibility_label("Catch Up").size_full().min_h(0).overflow_hidden()
       .bg(t.chrome).text_color(t.foreground).text_size(11).line_height("15px").border_t(1).border_color(t.border)
       .track_focus(this.handle).on_key_down((e, cx) => this.key(e, cx))
       .on_hover((on, cx) => { this.hovered = on; if (!on && !this.within()) this.tidy(cx); })
       .on_mouse_down("left", this.pressed)
-      .child(header).when(!!menu, (el) => el.child(menu))
+      .child(header).when(!!menu, (el) => el.child(menu)).when(!!tabs, (el) => el.child(tabs))
       // Scrolls the way Herdr's own Changes panel does: overflow_y_scrollbar() wraps the list and loses its share of the height.
       .child(div().flex_1().min_h(0).relative()
         .child(v_flex().id("results").role("list").absolute().inset_0().overflow_y_scroll().track_scroll(this.scroll).children(list))

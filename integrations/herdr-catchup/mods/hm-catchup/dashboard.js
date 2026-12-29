@@ -1,146 +1,308 @@
-// The dashboard: how the Catch Up panel draws its results when the layout names a dashboard file. A result is a short row. A
-// press on it shows the rest of it, with what that file declares for its job: pages, reports, a folder, and launchers that
-// somebody reviewed. What still waits for an answer comes first.
+// The dashboard: how the Catch Up panel draws a project when the layout names a dashboard file. There is one card for each
+// subject, with everything on it that is still open. What is over is folded away: under its card, and in the history at the
+// end, which can be searched. subjects.py says what is on which card.
 //
-// The list, the log and marking a result read are main.js's, and work as they do without this. Nothing here writes to a log,
-// and opening, discussing or launching something never marks it read. dashboard.py is what opens things. It is told a job, a
-// revision and which button was pressed, so no text from a log ever says what is opened.
+// The header, the keyboard and when to look again are main.js's, and work as they do without this. A tick adds one line to the
+// log for each unread result its card shows, by way of catchup.py. Nothing else here writes to a log: opening, discussing or
+// launching something never marks it read, and a question stays until it is answered. dashboard.py is what opens things. It is
+// told a job or a subject and which button was pressed, so no text from a log ever says what is opened.
 
 import { div } from "gpui-kit";
-import { v_flex, h_flex, Button } from "gpui-base";
+import { v_flex, h_flex, Button, Input, InputState } from "gpui-base";
 import { agents, appHome, focused, run, terminals } from "herdr";
 
-import { baseName, day, helper, keyOf, needsNothing, plain, summary } from "./common.js";
+import { baseName, day, helper, keyOf, plain } from "./common.js";
 
+const ROOM = 80;     // how much is drawn, in buttons: each costs Herdr about 0.2 ms, and it stops a drawing after about 50
+const LAST = 40;     // the same for the history at the end, so that a long list leaves room to search
 const AGAIN = 1500;  // ms until the same button can be pressed again: a double click is one press
 const LOOK = 50;     // ms between looks at whether the controller has come to the front, and
 const LOOKS = 40;    // how many before giving up
-const NOTHING = { kind: null, decided: {}, open: [], launch: [], reveal: null, gone: [] };
+const NOTHING = { kind: null, open: [], launch: [], reveal: null, gone: [] };
+const TICK = "✓ marks what a card shows as read. It approves nothing: a question stays until you answer it.";
+const PARTS = [["needs", "Needs you", ""], ["ready", "Ready to try", ""], ["unsorted", "Not sorted yet", "Nobody has said what these are for, so they stay until you read them."]];
+const WORDS = { decide: "Decide", blocked: "Blocked", issue: "Problem", ready: "Ready to try" };
+const STATES = { pending: "not posted yet", read: "read, still open", settled: "now in its history" };
+const SAYABLE = /^[\p{L}\p{N} .,'+-]{1,60}$/u;  // names that can do no harm in somebody's prompt
 
-const idOf = (item) => `${item.job}-${item.rev}`;
+const idOf = (item) => (item.kind === "answer" ? `answer-${item.at}` : `${item.job}-${item.rev}`);
+const results = (items) => items.filter((item) => item.kind === "result").length;
+const counted = (n, one) => `${n} ${one}${n === 1 ? "" : "s"}`;
+/** The start of a text, up to the end of a word. */
+const start = (text, most) => plain(text.length > most ? `${text.slice(0, most).replace(/\s+\S*$/, "")}…` : text);
 
 export class Dashboard {
   constructor(view, file) {
-    this.view = view;          // the panel: its rows, its keyboard and its way of marking a result read
+    this.view = view;          // the panel: its header, its keyboard and its way of asking
     this.file = /^[/~]/.test(file) ? file : `${appHome()}/${file}`;
-    this.said = null;          // dashboard.py's last answer
-    this.told = null;          // what is said to be the matter with the file
-    this.opened = new Set();   // the results that show the rest of themselves, by key
-    this.notes = new Map();    // what came of the last press, by key: { text, bad }
+    this.now = null;           // the answer of subjects.py that is drawn
+    this.next = null;          // a newer one, kept back while somebody is at the list
+    this.news = 0;             // how many results that one has which are not drawn yet
+    this.tab = 0;              // the project shown, of those in the file: at every start the first
+    this.opened = new Set();   // what is folded out, by the id of the result, the card's history or the part of the list
+    this.notes = new Map();    // what came of the last press, by the id of the result or the card: { text, bad }
     this.busy = new Set();     // the buttons at work, by id
-    this.handles = new Map();  // what the keyboard can hold on to, by id. The ticks have the rows' own
+    this.saving = new Set();   // the cards whose results are being marked, by id
+    this.handles = new Map();  // what the keyboard can hold on to, by id
+    this.list = [];            // what is drawn from top to bottom: a function for each piece
+    this.query = InputState.new({ placeholder: "Search every result" });
+    this.typing = false;
+    this.field = { focus: () => this.query.focus(), is_focused: () => this.typing };
+    this.query.on("change", (_e, cx) => { this.arrange(cx); cx.notify(); });
+    this.query.on("focus", () => { this.typing = true; });
+    this.query.on("blur", () => { this.typing = false; });
   }
 
-  ask() { return helper("dashboard.py", ["show", "--file", this.file]); }
+  ask(args) { return helper("subjects.py", ["show", "--file", this.file, ...args]); }
+
+  look() { return [this.now, this.news]; }
+
+  held() { return this.typing || [...this.handles.values()].some((handle) => handle.is_focused()); }
+
+  /** Takes over an answer. While somebody is at the list it stays `held`: nothing on it changes places, and what is new waits. */
+  take(said, held, fresh, cx) {
+    if (fresh) this.notes.clear();
+    if (held && this.now && said) {
+      const open = new Map(said.cards.flatMap((card) => card.items.map((item) => [keyOf(item), item]))), here = new Set();
+      for (const item of this.now.cards.flatMap((card) => card.items)) {
+        const is = open.get(keyOf(item));
+        Object.assign(item, { state: is?.state ?? "settled", hold: is?.hold ?? null });
+        here.add(keyOf(item));
+      }
+      this.now.declared = said.declared;
+      this.next = JSON.stringify(said) === JSON.stringify(this.now) ? null : said;
+      this.news = [...open.keys()].filter((key) => !here.has(key)).length;
+    } else Object.assign(this, { now: said, next: null, news: 0 });
+    this.arrange(cx);
+  }
+
+  /** Shows what waited, once nobody is at the list any more. Says whether there was anything. */
+  tidy(cx) {
+    if (!this.next) return false;
+    this.take(this.next, false, false, cx);
+    return true;
+  }
 
   // --- what is known about a result
 
-  get usable() { return !!this.said?.ok && this.said.project === this.view.board?.project.root; }
+  get usable() { return this.now.declared.ok && this.now.declared.project === this.now.project.root; }
 
   /** What the file declares for this revision, or else for the job. */
   declared(item) {
-    const jobs = this.usable ? this.said.jobs : {};
+    const jobs = this.usable ? this.now.declared.jobs : {};
     return jobs[keyOf(item)] ?? jobs[item.job] ?? NOTHING;
   }
 
-  /** What the person answered: as the log has it, or else as the file says. */
-  decided(item) { return item.decided ?? this.declared(item).decided[item.rev]; }
-
-  waits(item) { return !!item.needs && !needsNothing(item.needs.replace(/ yet\b/i, "")) && !this.decided(item); }
+  subject(card) { return (this.usable && this.now.declared.subjects[card.name]) || { also: [], open: [], gone: [] }; }
 
   /** What is the matter with the file, if anything. */
   trouble() {
-    const { said } = this;
-    if (!said) return null;
-    if (!said.ok) return `Nothing can be opened from here. ${said.why}`;
-    if (!this.usable) return `Nothing can be opened from here: the dashboard file is for ${said.project}.`;
-    return said.problems.length ? `${baseName(this.file)}: ${said.problems.join(" ")}` : null;
+    const { declared } = this.now;
+    if (!declared.ok) return `Nothing can be opened from here. ${declared.why}`;
+    if (!this.usable) return `Nothing can be opened from here: the dashboard file is for ${declared.project}.`;
+    return declared.problems.length ? `${baseName(this.file)}: ${declared.problems.join(" ")}` : null;
   }
 
-  look() { return [this.said, this.told]; }
+  // --- what is on the list
 
-  /** Takes over an answer. While somebody is at the list it stays `held`: nothing on it changes places. */
-  take(said, held, cx) {
-    this.said = said ?? this.said;
-    if (held) {
-      for (const row of this.view.rows) row.asks ??= false;  // what is new goes below
-      this.controls(cx);
-    } else this.arrange(cx);
-  }
-
-  /** Puts every unread result where it belongs, and says whether that moves anything. */
+  /** Decides what is drawn, and makes what the keyboard holds on to for it. Drawing may not, so whatever changes the list does. */
   arrange(cx) {
-    let moved = this.told !== this.trouble();
-    this.told = this.trouble();
-    for (const row of this.view.rows) {
-      const asks = this.waits(row.item);
-      moved ||= asks !== row.asks;
-      row.asks = asks;
+    const { now, opened } = this, list = [], wanted = new Set(), rows = new Set();
+    const add = (draw, ...ids) => { list.push(draw); for (const id of ids) wanted.add(id); };
+    let room = ROOM;
+    /** What there is still room for, from the first on. The last may take more than is left: folding it out does not push it off. */
+    const fits = (items, cost) => items.filter((item) => room > 0 && ((room -= cost(item)), true));
+    const more = (n, say) => { if (n > 0) add((t) => div().flex_none().px(12).py(8).text_color(t.muted).child(`${n} ${say}`)); };
+    /** Puts results on the list, of one card or `found` on several, and gives back those there was room for. */
+    const put = (from, results) => {
+      const all = results.map(([card, item]) => {
+        const id = `${from === "found" ? "found-" : ""}${idOf(item)}`, it = { id, card, item, from, open: opened.has(id) };
+        return Object.assign(it, { buttons: this.buttons(it) });
+      });
+      const kept = fits(all, (it) => 1 + it.buttons.length + (it.open ? 1 : 0));
+      for (const it of kept) {
+        rows.add(it.id);
+        add((t, place) => this.row(t, place, it), `show-${it.id}`, ...it.buttons.map((button) => button.id));
+      }
+      return kept.map((it) => it.item);
+    };
+    const past = (card) => more(card.past.length - put("past", card.past.map((item) => [card, item])).length, "older ones are not shown here. A search finds them");
+    if (now) {
+      if (this.tab >= now.views.length) this.tab = 0;
+      now.views.forEach((_, i) => wanted.add(`tab-${i}`));
+      const view = now.views[this.tab], cards = now.cards.filter((card) => card.view === view), trouble = this.trouble();
+      const open = cards.filter((card) => card.place !== "past"), over = cards.filter((card) => card.place === "past");
+      if (trouble) add((t) => this.view.notice(t, trouble));
+      if (!open.length) add((t) => div().flex_none().px(12).py(10).text_size(12).text_color(t.muted).child("Nothing here waits for you."));
+      let left = 0, hint = TICK;
+      for (const [place, label, own] of PARTS) {
+        const here = open.filter((card) => card.place === place), say = [hint, own].filter(Boolean).join(" ");
+        if (!here.length) continue;
+        add((t) => this.view.heading(t, place, label, here.length, say));
+        hint = "";
+        for (const card of here) {
+          room -= 3 + this.subject(card).open.length;  // its tick, its history, Discuss and its pages
+          const at = list.length, items = put("open", card.items.map((item) => [card, item])), buttons = this.about(card, items);
+          left += card.items.length - items.length;
+          if (!items.length) continue;
+          rows.add(card.id);
+          list.splice(at, 0, (t, place) => this.top(t, place, card, items));
+          add((t, place) => this.foot(t, place, card, buttons, true), `read-${card.id}`, `past-${card.id}`, ...buttons.map((button) => button.id));
+          if (opened.has(`past-${card.id}`)) past(card);
+        }
+      }
+      more(left, "more, shown as you mark these read");
+      this.work(view, add, (items) => fits(items, () => 1), more);
+      if (cards.some((card) => card.past.length)) {
+        const all = cards.reduce((n, card) => n + results(card.past), 0), names = over.map((card) => card.name).join(", ");
+        add((t, place) => this.part(t, place, "past", "History", all, counted(all, "worker result"), names || "Search every result"), "past");
+        if (opened.has("past")) {
+          room = LAST;
+          add((t, place) => this.search(t, place));
+          const words = this.query.value().toLowerCase().split(/\s+/).filter(Boolean);
+          if (words.length) {
+            const found = this.find(cards, words);
+            more(found.length - put("found", found).length, "more. Another word finds fewer");
+            if (!found.length) add((t) => div().flex_none().px(12).py(8).text_color(t.muted).child("Nothing here has all of these words."));
+          } else for (const card of fits(over, () => 1)) {
+            const buttons = opened.has(`past-${card.id}`) ? this.about(card, []) : [];
+            room -= buttons.length;
+            rows.add(card.id);
+            add((t, place) => this.line(t, place, card), `past-${card.id}`, ...buttons.map((button) => button.id));
+            if (!buttons.length) continue;
+            add((t, place) => this.foot(t, place, card, buttons, false));
+            past(card);
+          }
+        }
+      }
     }
-    this.controls(cx);
-    return moved;
+    for (const id of this.opened) if (id !== "work" && id !== "past" && !wanted.has(id) && !rows.has(id)) this.opened.delete(id);
+    for (const id of this.notes.keys()) if (!rows.has(id)) this.notes.delete(id);
+    for (const [id, handle] of this.handles) {
+      if (wanted.has(id)) continue;
+      if (handle.is_focused()) this.view.handle.focus();
+      handle.release();
+      this.handles.delete(id);
+    }
+    for (const id of wanted) if (!this.handles.has(id)) this.handles.set(id, cx.focus_handle());
+    this.list = list;
   }
 
-  // --- opening and closing a result
+  /** What is in progress, in one line until somebody asks. What ended and was not written down is for the root to be asked about. */
+  work(view, add, some, more) {
+    const jobs = this.now.work.filter((job) => job.view === view), gone = this.now.missing.filter((one) => one.view === view);
+    if (!jobs.length && !gone.length) return;
+    const names = [...new Set(jobs.map((job) => job.name))].join(", ");
+    add((t, place) => this.part(t, place, "work", "In progress", jobs.length, counted(jobs.length, "job"), names || `${gone.length} ended without a result`), "work");
+    if (!this.opened.has("work")) return;
+    for (const job of some(jobs)) add((t) => this.job(t, job));
+    if (gone.length) add((t) => div().flex_none().pl(27).pr(12).pt(6).text_color(t.muted).child("These ended, and nobody wrote down what came of it. Ask the root."));
+    const shown = some(gone);
+    for (const { line } of shown) add((t) => div().flex_none().pl(27).pr(12).py(4).child(plain(line)));
+    more(gone.length - shown.length, "more");
+  }
 
-  toggle(item, place, cx) {
-    const key = keyOf(item);
-    if (this.opened.delete(key)) {
-      this.notes.delete(key);
+  /** Every result and answer that has all of these words somewhere, the newest first. */
+  find(cards, words) {
+    const found = [];
+    for (const card of cards) {
+      const names = [card.name, card.about, ...this.subject(card).also];
+      for (const item of [...card.items, ...card.past]) {
+        const { job, rev, title, what, stage, see, needs, next, why, answer } = item;
+        const text = [...names, `${job} ${rev ?? ""}`, this.declared(item).kind, title, what, stage, see, needs, next, why, answer].join("\n").toLowerCase();
+        if (words.every((word) => text.includes(word))) found.push([card, item]);
+      }
+    }
+    return found.sort(([, a], [, b]) => b.at - a.at);
+  }
+
+  // --- folding out and in
+
+  turn(id, key, place, cx) {
+    if (this.opened.delete(id)) {
+      this.notes.delete(id);
       this.view.cursor = key;
+      if (id === "past") this.query.blur();  // not in a field that is not drawn any more
     } else {
-      this.opened.add(key);
+      this.opened.add(id);
       this.view.scroll.scroll_to_item(place);
       this.view.load(cx);  // a file or a launcher may have changed since the log did
     }
-    this.controls(cx);
+    this.arrange(cx);
+    cx.notify();
+  }
+
+  /** Shows another of the projects in the file. */
+  go(tab, cx) {
+    this.tab = tab;
+    this.query.set_value("");
+    this.view.scroll.scroll_to_item(0);
+    this.arrange(cx);
     cx.notify();
   }
 
   /** What a press does, except the second one of a double click: what it lands on may have come under the pointer just then. */
   once(act) { return (event, cx) => { if (event.click_count < 2) act(cx); }; }
 
-  /** Makes what the keyboard holds on to for every control, and lets go of the rest. Drawing may not, so whatever changes the controls does. */
-  controls(cx) {
-    const { view } = this, items = [...view.rows.map((row) => row.item), ...(view.board?.pending ?? [])];
-    const keys = new Set(items.map(keyOf)), wanted = new Set();
-    for (const key of this.opened) if (!keys.has(key)) this.opened.delete(key);
-    for (const key of this.notes.keys()) if (!keys.has(key)) this.notes.delete(key);
-    for (const item of items) {
-      wanted.add(`show-${idOf(item)}`);
-      if (this.opened.has(keyOf(item))) for (const { id } of this.buttons(item)) wanted.add(id);
+  // --- the tick
+
+  /** Marks these results of a card read, all of them or none: what it showed when it was pressed, and nothing that came since. */
+  mark(card, items, cx) {
+    const { view } = this, unread = items.filter((item) => item.state === "unread");
+    if (this.saving.has(card.id) || !unread.length) return;
+    this.saving.add(card.id);
+    this.notes.delete(card.id);
+    if (this.handles.get(`read-${card.id}`)?.is_focused()) {
+      view.cursor = card.id;
+      view.handle.focus();  // not on to the next card: Enter twice marks one
     }
-    for (const [id, handle] of this.handles) {
-      if (wanted.has(id)) continue;
-      if (handle.is_focused()) view.handle.focus();
-      handle.release();
-      this.handles.delete(id);
-    }
-    for (const id of wanted) if (!this.handles.has(id)) this.handles.set(id, cx.focus_handle());
+    cx.notify();
+    const seals = unread.flatMap(({ job, rev, seal }) => ["--job", job, "--rev", rev, "--seal", seal]);
+    cx.spawn(async (cx) => {
+      const said = await helper("catchup.py", ["mark", "--project", view.board.project.root, ...seals]);
+      this.saving.delete(card.id);
+      if (said.ok) for (const item of unread) item.state = item.asks ? "read" : "settled";
+      else this.notes.set(card.id, { text: said.why, bad: true });
+      cx.notify();
+      view.load(cx);  // the log has the last word, also when there was no answer
+    });
   }
 
-  // --- what can be done about a result
+  // --- what can be done
 
-  /** Its buttons in the order drawn. `press` gives { ok, why, note, tab }: a tab is opened, and what went wrong or was done is said. */
-  buttons(item) {
-    const { open, launch, reveal } = this.declared(item), id = idOf(item);
-    const asks = (verb, one) => () =>
-      helper("dashboard.py", [verb, "--file", this.file, "--job", item.job, "--rev", item.rev, ...(one ? ["--id", one.id] : [])]);
+  /** The buttons of one result in the order drawn. `press` gives { ok, why, note, tab }: a tab is opened, and what went wrong or
+   *  was done is said. What is still open has the most important page and every launcher in sight, and the rest when it is folded out. */
+  buttons({ id, card, item, from, open }) {
+    if (item.kind === "answer" || (!open && from !== "open")) return [];
+    const { open: links, launch, reveal } = this.declared(item);
+    const asks = (verb, one) => () => helper("dashboard.py", [verb, "--file", this.file, "--job", item.job, "--rev", item.rev, ...(one ? ["--id", one.id] : [])]);
     return [
-      ...open.map((link, i) => ({ id: `open-${id}-${i}`, label: plain(link.label, 60), look: i ? "other" : "main", press: asks("open", link) })),
+      ...links.slice(0, open ? links.length : 1).map((link, i) => ({ id: `open-${id}-${i}`, label: plain(link.label, 60), look: i ? "other" : "main", press: asks("open", link) })),
       ...launch.map((one, i) => ({ id: `launch-${id}-${i}`, label: `Launch: ${plain(one.label, 60)}`, look: "launch",
         tooltip: "Starts it in a new tab, as it was reviewed", press: asks("launch", one) })),
-      { id: `discuss-${id}`, label: "Discuss", look: "quiet", tooltip: "Puts the reference in the controller's prompt. You send it",
-        press: (cx) => this.discuss(item, cx) },
-      ...(reveal ? [{ id: `reveal-${id}`, label: "Reveal in Finder", look: "quiet", tooltip: plain(reveal, 60), press: asks("reveal") }] : []),
+      ...(from === "open" ? [] : [this.talk(id, card, [item])]),
+      ...(open && reveal ? [{ id: `reveal-${id}`, label: "Reveal in Finder", look: "quiet", tooltip: plain(reveal, 60), press: asks("reveal") }] : []),
     ];
   }
 
-  press(item, button, cx) {
-    const key = keyOf(item);
+  /** The buttons of a whole card: the pages of its subject, and Discuss for what is open on it or else for the newest there is. */
+  about(card, items) {
+    return [...this.subject(card).open.map((link, i) => ({ id: `open-${card.id}-${i}`, label: plain(link.label, 60), look: "other",
+      press: () => helper("dashboard.py", ["open", "--file", this.file, "--subject", card.name, "--id", link.id]) })),
+    this.talk(card.id, card, items.length ? items : card.past.slice(0, 1))];
+  }
+
+  talk(id, card, items) {
+    const keys = items.slice(0, 5).map((item) => (item.rev ? keyOf(item) : item.job)).join(", ") + (items.length > 5 ? ` and ${items.length - 5} more` : "");
+    const words = card.alone || !SAYABLE.test(card.name) ? `About ${keys}: ` : `About ${card.name} (${keys}): `;
+    return { id: `discuss-${id}`, label: "Discuss", look: "quiet", tooltip: "Puts the reference in the controller's prompt. You send it", press: (cx) => this.discuss(words, cx) };
+  }
+
+  /** `at` is the id of the result or the card that the button belongs to. */
+  press(at, button, cx) {
     if (this.busy.has(button.id)) return;
     this.busy.add(button.id);
-    this.notes.delete(key);
+    this.notes.delete(at);
     cx.notify();
     cx.spawn(async (cx) => {
       let said;
@@ -150,7 +312,7 @@ export class Dashboard {
       } catch (error) {
         said = { ok: false, why: `That did not work: ${error?.message ?? error}` };
       }
-      if (!said.ok || said.note) this.notes.set(key, { text: said.ok ? said.note : said.why, bad: !said.ok });
+      if (!said.ok || said.note) this.notes.set(at, { text: said.ok ? said.note : said.why, bad: !said.ok });
       cx.notify();
       await cx.sleep(AGAIN);
       this.busy.delete(button.id);
@@ -160,15 +322,15 @@ export class Dashboard {
 
   /** The declared controller, if there is still an agent in it, on this computer and at work on this project. */
   controller() {
-    const { controller: to, project } = this.said;
+    const { controller: to, project } = this.now.declared;
     const there = terminals().some((t) => t.address === to && t.state === "live" && (t.cwd === project || t.cwd?.startsWith(`${project}/`)));
     return there && !to.includes("/") ? agents().find((agent) => agent.address === to) : undefined;
   }
 
-  /** Leaves the result's reference in the controller's prompt, for the person to go on from and send. Unless it is certain that
-   *  it lands there and can do no harm, it is only copied. */
-  async discuss(item, cx) {
-    const words = `About ${keyOf(item)}: `, to = this.usable ? this.said.controller : null;
+  /** Leaves a reference in the controller's prompt, for the person to go on from and send. Unless it is certain that it lands
+   *  there and can do no harm, it is only copied. */
+  async discuss(words, cx) {
+    const to = this.usable ? this.now.declared.controller : null;
     const copied = (why) => ({ ok: true, note: `Copied “${words.trim()}”. ${why}` });
     cx.write_to_clipboard(words);
     if (!to) return copied("No terminal is declared to discuss it in, so paste it where you want it.");
@@ -188,91 +350,164 @@ export class Dashboard {
 
   // --- drawing
 
-  /** The unread results, those that wait for an answer first, `most` of them in all. */
-  unread(t, list, most) {
-    const { view } = this, groups = { waiting: [], unread: [] };
-    if (this.told) list.push(view.notice(t, this.told));
-    for (const row of view.rows) groups[row.asks ? "waiting" : "unread"].push(row);
-    const count = (rows) => rows.filter((row) => row.state !== "read").length;
-    const hint = "Press a result for the rest. ✓ marks it read, and approves nothing.";
-    if (!view.rows.length) list.push(view.heading(t, "unread", "Unread", view.rest, "Nothing unread: every result posted to you is marked read."));
-    for (const [id, label, rows, more, say] of [["waiting", "Needs you", groups.waiting, 0, hint],
-      ["unread", "To read", groups.unread, view.rest, groups.waiting.length ? "Nothing to answer here." : hint]]) {
-      if (!rows.length) continue;
-      list.push(view.heading(t, id, label, count(rows) + more, say));
-      for (const row of rows.slice(0, most)) list.push(this.row(t, row, list.length));
-      most = Math.max(0, most - rows.length);
-    }
+  draw(t, list) { for (const draw of this.list) list.push(draw(t, list.length)); }
+
+  /** One button for each project in the file, with how many of its cards are open. */
+  tabs(t) {
+    const { views, cards } = this.now;
+    return h_flex().id("tabs").flex_none().px(8).pb(6).gap(4).children(views.map((name, i) => {
+      const id = `tab-${i}`, on = i === this.tab, open = cards.filter((card) => card.view === name && card.place !== "past").length;
+      return this.control(t, id, `${plain(name, 60)}, ${open} open. ${on ? "Shown now" : "Show this project"}`, { act: (cx) => this.go(i, cx) })
+        .h(24).min_w(0).px(8).gap(5).items_center().bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
+        .child(div().min_w(0).truncate().when(on, (el) => el.font_semibold()).child(plain(name, 60)))
+        .child(div().flex_none().text_color(open ? t.foreground : t.dim).child(String(open)));
+    }));
   }
 
-  row(t, row, place) {
-    const { item, state } = row, read = state === "read";
-    const tick = () => (read
-      ? div().id(`done-${idOf(item)}`).role("status").accessibility_label(`${row.key} is marked read`).flex_none().w(32).h(32).flex().items_center().justify_center()
-        .text_size(15).text_color(t.done).child("✓")
-      : this.tick(t, row, place));
-    return this.result(t, item, place, tick, item.hold ?? row.note).when(read, (el) => el.opacity(0.7));
+  /** A button that looks like what it is on, until it is pointed at. */
+  control(t, id, name, { key, place, act }) {
+    const handle = this.handles.get(id);
+    this.view.stops.push({ handle, on: true, key, place });
+    return Button.new(id).flex().rounded(6).border(1).border_color(t.chrome).cursor_pointer()
+      .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected).border_color(t.foreground))
+      .accessibility_label(name).track_focus(handle).on_mouse_down("left", this.view.pressed).on_click(this.once(act));
   }
 
-  /** Marks one result read, as “I read it” does without a dashboard. It is no part of the row's own button. */
-  tick(t, row, place) {
-    const { view } = this, { item, key, state } = row, on = state === "unread" && !view.holdOn(row);
-    view.stops.push({ handle: row.handle, on, key, place, part: true });
-    return Button.new(`read-${idOf(item)}`).flex_none().w(32).h(32).flex().items_center().justify_center().rounded(6).border(1).border_color(t.chrome)
+  /** A line that folds something out and in. */
+  fold(t, place, id, name, key) {
+    const open = this.opened.has(id);
+    return this.control(t, id, `${name}. ${open ? "Hide" : "Show"} them`, { key, place, act: (cx) => this.turn(id, key, place, cx) })
+      .w_full().min_w(0).px(8).gap(6).items_center().justify_start()
+      .child(div().flex_none().w(8).text_size(12).text_color(t.muted).child(open ? "▾" : "▸"));
+  }
+
+  /** A part of the list that is folded away: what it is, how much is in it, and a word about what. */
+  part(t, place, id, label, count, name, hint) {
+    return h_flex().flex_none().px(4).pt(8).pb(2).border_t(1).border_color(t.border)
+      .child(this.fold(t, place, id, `${label}: ${name}`, id).h(28)
+        .child(div().flex_none().font_semibold().child(label))
+        .child(div().flex_none().text_color(t.muted).child(String(count)))
+        .when(!this.opened.has(id), (el) => el.child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(plain(hint, 160)))));
+  }
+
+  /** The first line of a card: its name, and one tick for all it shows that can be marked. */
+  top(t, place, card, items) {
+    const over = items.every((item) => item.state === "settled"), unread = items.filter((item) => item.state === "unread");
+    return h_flex().id(`card-${card.id}`).flex_none().h(38).pl(12).pr(4).pt(4).gap(6).items_center().border_t(1).border_color(t.border)
+      .when(over, (el) => el.opacity(0.7))
+      .child(div().id(`name-${card.id}`).role("heading").min_w(0).truncate().text_size(13).font_semibold().child(plain(card.name, 60)))
+      .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(plain(card.about ?? "", 60)))
+      .when(unread.length > 0, (el) => el.child(this.tick(t, place, card, unread)))
+      .when(over, (el) => el.child(div().id(`done-${card.id}`).role("status").accessibility_label(`${plain(card.name, 60)}: nothing is open any more`)
+        .flex_none().w(32).h(32).flex().items_center().justify_center().text_size(15).text_color(t.done).child("✓")));
+  }
+
+  tick(t, place, card, unread) {
+    const { view } = this, id = `read-${card.id}`, handle = this.handles.get(id), saving = this.saving.has(card.id);
+    const items = view.board?.hold ? [] : unread.filter((item) => !item.hold), on = items.length > 0 && !saving;
+    view.stops.push({ handle, on, key: card.id, place, part: true });
+    const names = [...(card.alone ? [] : [plain(card.name, 60)]), ...(items.length ? items : unread).map(keyOf)].join(", ");
+    return Button.new(id).flex_none().w(32).h(32).flex().items_center().justify_center().rounded(6).border(1).border_color(t.chrome)
       .text_size(15).text_color(t.dim).when(!on, (el) => el.opacity(0.5))
-      .when(on, (el) => el.cursor_pointer().tooltip("Mark as read").hover((s) => s.bg(t.hover).text_color(t.done).border_color(t.done)))
+      .when(on, (el) => el.cursor_pointer().tooltip(["Mark as read", "Mark both as read"][items.length - 1] ?? `Mark all ${items.length} as read`)
+        .hover((s) => s.bg(t.hover).text_color(t.done).border_color(t.done)))
       .focus((s) => s.bg(t.selected).text_color(t.done).border_color(t.foreground))
-      .disabled(!on).accessibility_label(`Mark as read: ${key}, ${summary(item, 160)}`).track_focus(row.handle)
-      .on_mouse_down("left", view.pressed).on_click(this.once((cx) => view.read(row, item, cx))).child(state === "saving" ? "…" : "✓");
+      .disabled(!on).accessibility_label(`Mark as read: ${names}`).track_focus(handle)
+      .on_mouse_down("left", view.pressed).on_click(this.once((cx) => { if (on) this.mark(card, items, cx); })).child(saving ? "…" : "✓");
   }
 
-  /** One result. `tick` draws what stands at its right edge, `below` is why it cannot be or was not marked. */
-  result(t, item, place, tick = null, below = null) {
-    const open = this.opened.has(keyOf(item)), head = this.head(t, item, place, open);  // before the tick: the keyboard goes in this order
-    return v_flex().id(`row-${idOf(item)}`).role("list_item").flex_none().border_t(1).border_color(t.border)
-      .child(h_flex().px(4).py(3).gap(2).items_start().child(head).when(!!tick, (el) => el.child(tick())))
-      .when(!!below, (el) => el.child(div().px(12).pb(8).text_color(t.blocked).child(plain(below ?? ""))))
-      .when(open, (el) => el.child(this.rest(t, item, place)));
+  /** One result or answer: on a card, in a history (`past`) or `found` by a search. */
+  row(t, place, it) {
+    const { id, item, from, open, buttons } = it, { gone, open: links, reveal } = this.declared(item), note = this.notes.get(id), say = (text, color = t.muted) => div().text_color(color).child(plain(text));
+    const looks = (quiet) => buttons.filter(({ look }) => (look === "quiet") === quiet);
+    const rest = from !== "open" && open && item.kind === "result", shown = from === "open" || rest;
+    return v_flex().id(`row-${id}`).role("list_item").flex_none().px(4).pb(from === "open" ? 6 : 2).gap(2).when(item.state === "settled", (el) => el.opacity(0.7))
+      .child(this.head(t, place, it))
+      .child(v_flex().pl(23).pr(8).gap(4)
+        .when(!!item.hold, (el) => el.child(say(item.hold ?? "", t.blocked)))
+        .when(open && item.kind === "result", (el) => el.children(this.facts(t, it)))
+        .when(looks(false).length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).pt(2).children(looks(false).map((button) => this.button(t, place, it.id, this.named(it), it.id, button)))))
+        .when(looks(true).length > 0, (el) => el.child(h_flex().flex_wrap().gap(6).children(looks(true).map((button) => this.button(t, place, it.id, this.named(it), it.id, button)))))
+        .children(shown ? gone.map((text) => say(text)) : [])
+        .when(open && this.usable && item.kind === "result" && !links.length && !gone.length, (el) => el.child(say(`No page is declared for ${item.job}.${reveal ? "" : " Ask the root where to look."}`)))
+        .when(!!note, (el) => el.child(say(note?.text ?? "", note?.bad ? t.blocked : t.foreground))));
+  }
+
+  /** What a result is called for somebody who does not see where it stands. */
+  named({ card, item, from }) {
+    const key = item.kind === "answer" ? `${from === "found" ? "your" : "Your"} answer to ${item.rev ? keyOf(item) : item.job}` : keyOf(item);
+    return `${card.alone ? "" : from === "past" ? "" : `${plain(card.name, 60)}, `}${key}${card.alone || from !== "past" ? "" : `, ${plain(card.name, 60)}`}`;
   }
 
   /** What is always there of a result. All of it is one button. */
-  head(t, item, place, open) {
-    const id = `show-${idOf(item)}`, key = keyOf(item), handle = this.handles.get(id), kind = this.declared(item).kind, waits = this.waits(item);
-    this.view.stops.push({ handle, on: true, key, place });
-    return Button.new(id).flex_1().min_w(0).px(8).py(4).rounded(6).border(1).border_color(t.chrome).cursor_pointer()
-      .hover((s) => s.bg(t.hover)).focus((s) => s.bg(t.selected).border_color(t.foreground))
-      .accessibility_label(`${key}, ${kind ? `${plain(kind, 60)}: ` : ""}${summary(item, 160)}. ${waits ? `Needs you: ${plain(item.needs, 160)}. ` : ""}${open ? "Hide" : "Show"} the rest`)
-      .track_focus(handle).on_mouse_down("left", this.view.pressed).on_click(this.once((cx) => this.toggle(item, place, cx)))
+  head(t, place, it) {
+    const { id, card, item, from, open } = it, answer = item.kind === "answer", here = from === "open";
+    const word = here ? WORDS[item.word] ?? (item.asks ? "Question" : "Result") : null;
+    const why = here ? "" : answer ? "" : card.items.includes(item) ? "still open" : item.why ?? (item.answer ? "answered" : item.read ? "you read it" : this.declared(item).kind ?? "");
+    const key = answer ? `${from === "found" && !card.alone ? "your" : "Your"} answer to ${item.rev ? keyOf(item) : item.job}` : keyOf(item), asks = here && item.ask;
+    const title = open ? plain(item.title) : start(item.title, 160);
+    const name = `${word ? `${word}, ` : ""}${this.named(it)}${why ? `, ${plain(why, 160)}` : ""}: ${start(item.title, 160)}. ${asks ? `Needs you: ${start(item.ask, 160)}. ` : ""}${open ? "Hide" : "Show"} the rest${from === "found" ? ", in the search" : ""}`;
+    return this.control(t, `show-${id}`, name, { key: id, place, act: (cx) => this.turn(id, id, place, cx) }).w_full().min_w(0).px(8).py(3)
       .child(v_flex().w_full().min_w(0).gap(1)
         .child(h_flex().w_full().gap(6).items_center()
           .child(div().flex_none().w(8).text_size(12).text_color(t.muted).child(open ? "▾" : "▸"))
-          .child(div().flex_none().text_size(12).font_semibold().child(key))
-          .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(kind ? plain(kind, 60) : ""))
-          .child(div().flex_none().text_size(10).text_color(t.dim).child(day(item.posted ?? item.log))))
-        .child(div().w_full().pl(14).text_size(12).line_height("17px").when(!open, (el) => el.truncate()).child(summary(item)))
-        .when(!open && waits, (el) => el.child(div().w_full().pl(14).truncate().text_color(t.blocked).child(plain(item.needs)))));
+          .when(here, (el) => el.child(div().flex_none().font_semibold().text_color(item.word === "ready" ? t.done : item.asks || item.word ? t.blocked : t.muted).child(word ?? "")))
+          .when(from === "found" && !card.alone, (el) => el.child(div().min_w(0).truncate().font_semibold().child(plain(card.name, 60))))
+          .child(div().flex_none().text_color(here ? t.muted : t.foreground).child(key))
+          .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(plain(why, 160)))
+          .child(div().flex_none().text_size(10).text_color(t.dim).child(STATES[here ? item.state : ""] ?? day(item.posted ?? item.log))))
+        .child(div().w_full().pl(14).when(here, (el) => el.text_size(12).line_height("17px")).when(!here && !open, (el) => el.truncate()).child(title || "No summary written down"))
+        .when(!!asks, (el) => el.child(div().w_full().pl(14).text_color(t.blocked).child(open ? plain(item.ask ?? "") : start(item.ask ?? "", 160)))));
   }
 
-  /** The rest of an open result: what it asks, what comes next, and what can be done. */
-  rest(t, item, place) {
-    const { view } = this, key = keyOf(item), { open, reveal, gone } = this.declared(item), decided = this.decided(item), note = this.notes.get(key);
-    const buttons = this.buttons(item).map((button) => [button.look, this.button(t, item, place, button)]);
-    const say = (text, color = t.muted) => div().text_color(color).child(plain(text));
-    return v_flex().pl(27).pr(12).pb(12).gap(4)
-      .when(!!item.stage, (el) => el.child(view.part(t, "Stage", item.stage)))
-      .when(!!item.see, (el) => el.child(view.part(t, "See", item.see)))
-      .child(view.part(t, "Needs you", item.needs, this.waits(item)))
-      .when(!!decided, (el) => el.child(view.part(t, "Decided", decided)))
-      .when(!!item.next, (el) => el.child(view.part(t, "Next", item.next)))
-      .child(h_flex().flex_wrap().gap(6).pt(6).children(buttons.filter(([look]) => look !== "quiet").map(([, el]) => el)))
-      .child(h_flex().flex_wrap().gap(6).children(buttons.filter(([look]) => look === "quiet").map(([, el]) => el)))
-      .when(this.usable && !open.length && !gone.length, (el) => el.child(say(`No page is declared for ${item.job}.${reveal ? "" : " Ask the root where to look."}`)))
-      .children(gone.map((text) => say(text)))
-      .when(!!note, (el) => el.child(say(note?.text ?? "", note?.bad ? t.blocked : t.foreground)));
+  /** The rest of a result: what the log says about it, and what became of it. */
+  facts(t, { item, from }) {
+    const { title, what, stage, see, needs, answer, next, read } = item, loud = from === "open" && item.asks;
+    return [["What", what !== title && what], ["Stage", stage], ["See", see], ["Needs you", needs || "", loud], ["Answer", answer], ["Next", next], ["Read", read]]
+      .filter(([label, text]) => text || label === "Needs you").map(([label, text, loud]) => this.view.part(t, label, text, !!loud));
   }
 
-  button(t, item, place, { id, label, look, tooltip, press }) {
-    const { view } = this, handle = this.handles.get(id), on = !this.busy.has(id), key = keyOf(item);
+  /** The end of a card: what can be done about the whole of it, and with `more` its history. */
+  foot(t, place, card, buttons, more) {
+    const note = this.notes.get(card.id), { gone } = this.subject(card), n = results(card.past), name = plain(card.name, 60);
+    return v_flex().id(`foot-${card.id}`).flex_none().px(4).pb(8).gap(4)
+      .child(v_flex().pl(23).pr(8).gap(4)
+        .child(h_flex().flex_wrap().gap(6).children(buttons.map((button) => this.button(t, place, card.id, name, card.id, button))))
+        .children(gone.map((text) => div().text_color(t.muted).child(plain(text))))
+        .when(!!note, (el) => el.child(div().text_color(note?.bad ? t.blocked : t.foreground).child(plain(note?.text ?? "")))))
+      .when(more && card.past.length > 0, (el) => el.child(this.fold(t, place, `past-${card.id}`, `History of ${name}: ${counted(n, "worker result")}`, card.id).h(24)
+        .child(div().flex_none().text_color(t.muted).child("History")).child(div().flex_1().min_w(0).truncate().text_color(t.dim).child(counted(n, "worker result")))));
+  }
+
+  /** A subject with nothing open, in the history: one line, with its results under it when it is folded out. */
+  line(t, place, card) {
+    const n = counted(results(card.past), "worker result"), name = plain(card.name, 60);
+    return h_flex().id(`card-${card.id}`).flex_none().px(4)
+      .child(this.fold(t, place, `past-${card.id}`, `${name}: ${n}`, card.id).h(28)
+        .child(div().id(`name-${card.id}`).min_w(0).truncate().text_size(12).font_semibold().child(name))
+        .when(!!card.about, (el) => el.child(div().min_w(0).truncate().text_color(t.muted).child(plain(card.about ?? "", 60))))
+        .child(div().flex_none().text_color(t.dim).child(n)));
+  }
+
+  /** The field to search in. A press beside its text goes to it too. */
+  search(t, place) {
+    this.view.stops.push({ handle: this.field, on: true, place });
+    return h_flex().id("search").flex_none().px(12).py(4).on_mouse_down("left", (_e, cx) => { this.query.focus(); cx.stop_propagation(); })
+      .child(Input.new(this.query).flex_1().h(28).px(8).rounded(6).border(1).border_color(t.input).bg(t.background).text_size(12).text_color(t.foreground));
+  }
+
+  /** One job in progress. */
+  job(t, { job, name, how, log, title }) {
+    const alone = name === job;
+    return v_flex().flex_none().pl(27).pr(12).py(4).gap(1)
+      .child(h_flex().w_full().gap(6).child(div().min_w(0).truncate().font_semibold().child(plain(name, 60)))
+        .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(`${alone ? "" : `${job} · `}${how} ${day(log)}`)))
+      .child(div().text_color(t.muted).child(start(title, 160)));
+  }
+
+  /** `name` says what it is for, to somebody who does not see where it is. `at` is the result or card it belongs to. */
+  button(t, place, key, name, at, { id, label, look, tooltip, press }) {
+    const { view } = this, handle = this.handles.get(id), on = !this.busy.has(id);
     view.stops.push({ handle, on, key, place, part: true });
     const paint = { main: [t.solid, t.solid, t.solid_foreground], other: [t.chrome, t.accent, t.foreground], launch: [t.chrome, t.working, t.working], quiet: [t.chrome, t.border, t.muted] }[look];
     return Button.new(id).flex_none().max_w_full().min_w(0).h(26).px(10).flex().items_center().justify_center().rounded(5).border(1).text_size(11)
@@ -281,8 +516,8 @@ export class Dashboard {
       .when(on, (el) => el.cursor_pointer().hover((s) => (look === "main" ? s.border_color(t.foreground) : s.bg(t.hover).text_color(t.foreground))))
       .focus((s) => s.bg(t.accent).text_color(t.chrome).border_color(t.foreground))
       .when(!!tooltip, (el) => el.tooltip(tooltip))
-      .disabled(!on).accessibility_label(`${label}, for ${key}`).track_focus(handle)
-      .on_mouse_down("left", view.pressed).on_click(this.once((cx) => this.press(item, { id, press }, cx)))
+      .disabled(!on).accessibility_label(`${label}, for ${name}${at.startsWith("found-") ? ", in the search" : ""}`).track_focus(handle)
+      .on_mouse_down("left", view.pressed).on_click(this.once((cx) => this.press(at, { id, press }, cx)))
       .child(div().min_w(0).truncate().child(label));
   }
 }
