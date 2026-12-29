@@ -327,6 +327,21 @@ describe("pressing I read it", () => {
     assert.deepEqual(project.guide, ["UNREAD J4 r1"]);
   });
 
+  test("news about a result that was read brings it back, and says what is new", async () => {
+    const project = new Project("nettle", [...posted("J3 r1"), ...posted("J4 r1")]);
+    const engine = await panel(project);
+    await engine.click("read-J3-r1");
+    await engine.hover(false);
+    assert.deepEqual(keys(engine), ["J4 r1"]);
+    project.add("J3 r1 tell · issue · the lamps vanish in fog, found by J9", "J4 r1 tell · decide · which one");
+    await engine.changed(project.log);
+    assert.deepEqual([keys(engine), project.guide], [["J3 r1", "J4 r1"], ["UNREAD J3 r1", "UNREAD J4 r1"]]);
+    assert.match(row(engine, "J3 r1"), /\nNew\nthe lamps vanish in fog, found by J9\n/);
+    assert.doesNotMatch(row(engine, "J4 r1"), /\nNew\n/);  // nobody has read that one yet
+    await engine.click("read-J3-r1");
+    assert.deepEqual([project.reads.length, project.guide], [2, ["UNREAD J4 r1"]]);
+  });
+
   test("a line that is lost from the log makes the result unread again", async () => {
     const project = new Project("nettle", posted("J3 r1"));
     const engine = await panel(project);

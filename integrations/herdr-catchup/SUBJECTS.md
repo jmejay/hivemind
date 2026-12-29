@@ -36,8 +36,8 @@ J3 r1 tell · history · superseded by J8 r1
   to history. Nothing is marked read by that.
 - **Still open after an answer?** Write `J3 r1 tell · decide · P2 is still open`. A `tell` line after the answer opens it again.
 - **A problem in something they read?** Write `J3 r1 tell · issue · the lamps vanish in fog, found by J9`. A `tell` line after the
-  `read` line, with any word but `history`, is news: the result is unread again, with these words. The guide's command does not list
-  it a second time, so look for it with `subjects.py words`.
+  `read` line, with any word but `history`, is news: the result is unread again, with these words. The guide's command lists it again
+  too, until there is a second `read` line.
 - **A newer result never closes an older question.** The card shows both, the newest first.
 - **In progress** is a job with a `dispatched`, `queued` or `planned` line and nothing after it that ends it: a result,
   `no result`, `closed` or `cancelled`.

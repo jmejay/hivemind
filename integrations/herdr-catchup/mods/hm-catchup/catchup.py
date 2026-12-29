@@ -208,8 +208,8 @@ class Logs:
         self.subject[job] = subject
 
     def told(self, key: str) -> bool:
-        """Whether the guide's command lists this result: it is not history, not answered and not read."""
-        return word_of(self.tell.get(key, b"")) != b"history" and key not in self.settled and key not in self.read
+        """Whether the guide's command lists this result: it is not history, not answered and not read to the end."""
+        return word_of(self.tell.get(key, b"")) != b"history" and key not in self.settled and not self.seen(key)
 
     def seen(self, key: str) -> bool:
         """Whether the person read all there is about this result, also what was told about it later."""
@@ -301,9 +301,9 @@ def project_said(root: Path, folder: Path) -> dict:
 def described(logs: Logs, key: str) -> dict:
     """One result, as the log has it."""
     (job, rev), (name, raw) = key.split(" "), logs.results[key]
-    line = raw.decode(errors="replace")
+    line, news = raw.decode(errors="replace"), logs.tell[key].split(DOT, 1)[-1].decode(errors="replace") if key in logs.again else None
     return {"job": job, "rev": rev, "log": name, "posted": logs.reported[key][0] if key in logs.reported else None,
-            "line": line, **fields(line), "seal": logs.seal(key), "hold": logs.hold_on(key)}
+            "line": line, **fields(line), "news": news, "seal": logs.seal(key), "hold": logs.hold_on(key)}
 
 
 def listing(root: Path, most: int | None = None) -> dict:

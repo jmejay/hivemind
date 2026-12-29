@@ -404,6 +404,7 @@ export default class CatchUp extends View {
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(when))
         .when(!!end, (el) => el.child(end)))
       .child(div().pb(2).text_size(12).line_height("17px").child(summary(item)))
+      .when(!!item.news, (el) => el.child(this.part(t, "New", item.news, true)))  // told after it was read, so it is back
       .when(!!item.stage, (el) => el.child(this.part(t, "Stage", item.stage)))
       .when(!!item.see, (el) => el.child(this.part(t, "See", item.see)))
       .child(this.part(t, "Needs you", item.needs, !!item.needs && !needsNothing(item.needs)))

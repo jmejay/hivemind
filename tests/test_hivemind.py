@@ -1268,6 +1268,17 @@ class CardsTest(ResultsCase):
         self.log("2026-12-29", "J3 r2 tell · decide · P2 is still open")
         self.assertEqual(self.keys(), ["UNREAD J3 r2", "UNREAD J3 r3", "UNREAD J30 r1"])
 
+    def test_news_about_something_the_person_read_waits_for_them_again(self):
+        self.log("2026-12-28", self.RESULT.format("nothing") + " · subject: Nettle · tell: ready", "J3 r1 reported · 28 Dec 09:10", 'J3 r1 read · "read J3" (the person, 28 Dec 09:20)')
+        self.assertEqual(self.keys(), [])
+        self.log("2026-12-29", "J3 r1 tell · history · superseded by J8 r1")
+        self.assertEqual(self.keys(), [])  # being history is not news
+        self.log("2026-12-29", "J3 r1 tell · issue · the lamps vanish in fog, found by J9")
+        self.assertEqual(self.keys(), ["UNREAD J3 r1"])
+        self.assertTrue(self.missing()[0].endswith("  [Nettle, issue]"))
+        self.log("2026-12-29", 'J3 r1 read · "read J3" (the person, 29 Dec 09:20)')
+        self.assertEqual(self.keys(), [])
+
     def test_a_log_from_before_cards_prints_exactly_what_it_did(self):
         self.log("2026-12-27", self.RESULT.format("nothing"), "J3 r1 reported · 27 Dec 18:05", "J5 handoff · commit 5e6f7a8")
         self.log("2026-12-28", "J8 r1 result · stage: live · what: tell: history is a word in here, and so is subject: menus")

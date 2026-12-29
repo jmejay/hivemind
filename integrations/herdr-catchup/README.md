@@ -27,6 +27,7 @@ It adds one line to the end of the newest dated log, and nothing else:
 - The result stays where it is, marked "✓ Read", until the pointer leaves the panel. A double click can't hit
   the next one.
 - There is no undo. If you pressed by mistake, take the line out of the log and the result is unread again.
+- A result you read comes back if the root writes news about it, such as a fault that was found since. **New** says what.
 
 When anything is uncertain, nothing is marked and the panel says why. That is the case when:
 
