@@ -614,6 +614,39 @@ describe("the tick", () => {
     assert.equal(tick(engine, "Nettle").props.disabled, true);
   });
 
+  test("a problem that is found after a result was read brings it back, and what was said about it stays to be found", async () => {
+    const project = new Project([...posted("J6 r1", { what: "the lamps shine on wet roads", subject: "Nettle", tell: "ready" }), 'J6 r1 read · "read J6" (the person, 28 Dec 18:20)'], {}, NETTLE);
+    const engine = await dashboard(project);
+    assert.deepEqual(board(engine), { past: [] });
+    project.add("J6 r1 tell · issue · the lamps vanish in fog, found by J9");
+    await engine.changed(project.log);
+    assert.deepEqual(board(engine), { needs: ["Nettle"] });
+    assert.match(row(engine, "J6 r1"), /Problem\nJ6 r1\n.*\nthe lamps vanish in fog, found by J9/);
+    await engine.click(`read-${cardId("Nettle")}`);
+    await engine.hover(false);
+    assert.deepEqual([project.marked, board(engine)], [["J6 r1", "J6 r1"], { past: [] }]);
+    await engine.click("past");
+    await engine.type("fog");
+    await unfold(engine, "found J6 r1");
+    assert.match(row(engine, "found J6 r1"), /the lamps shine on wet roads[\s\S]*Told you\nthe lamps vanish in fog, found by J9/);
+  });
+
+  test("what is told about a result while somebody is at the list is announced, and not marked with the words they see", async () => {
+    const project = lamps(), engine = await dashboard(project);
+    await engine.hover(true);
+    project.add("J3 r1 tell · issue · the lamps vanish in fog, found by J9");
+    await engine.changed(project.log);
+    assert.equal(words(engine.find("count")), "1 new, press ↻");
+    assert.doesNotMatch(engine.text, /fog/);
+    await engine.click(`read-${cardId("Nettle")}`);
+    assert.deepEqual(project.reads, []);
+    assert.match(say(engine, "Nettle"), /changed after you were shown it/);
+    await engine.click("refresh");
+    assert.match(row(engine, "J3 r1"), /Problem[\s\S]*fog/);
+    await engine.click(`read-${cardId("Nettle")}`);
+    assert.deepEqual(project.marked, ["J3 r1"]);
+  });
+
   test("a result that changed since it was drawn is not marked, nothing else of the card is either, and that is said", async () => {
     const project = lamps(...posted("J5 r1", { subject: "Nettle", tell: "ready" }));
     const engine = await dashboard(project);

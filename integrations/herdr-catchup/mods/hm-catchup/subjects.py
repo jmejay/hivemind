@@ -91,13 +91,16 @@ class Board:
         answer = text(logs.settled[key]) if key in logs.settled else None
         if answer is None and key not in logs.retold:
             answer = self.file.entry(said["job"], said["rev"]).get("decided", {}).get(said["rev"])
-        state = "read" if key in logs.read else "unread" if key in logs.reported else "pending"
+        state = "read" if logs.seen(key) else "unread" if key in logs.reported else "pending"
         asks = word in ("decide", "blocked") or wants(said["needs"])
         there = word != "history" and answer is None and (state != "read" or asks)
         bare = re.sub(r"^J\d+ r\d+ result\s*(· )?", "", said["line"])
         receipt = re.search(r"\(the person, (.+)\)", text(logs.read[key])) if key in logs.read else None
+        if there and said["posted"]:  # what was told about it later has the later date
+            said["posted"] = max(said["posted"], logs.retold.get(key, ""))
         said.update(kind="result", word=word, state=state, asks=asks, at=logs.place[key], answer=answer, read=receipt[1] if receipt else None,
                     title=(words if there else None) or said["what"] or bare, why=words or None if word == "history" else None,
+                    told=words or None if not there and word != "history" else None,
                     ask=said["needs"] if there and not words and wants(said["needs"]) else None)
         return there, said
 

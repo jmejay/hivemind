@@ -443,6 +443,31 @@ class MarkTest(Base):
         self.unchanged(before)
         self.assertEqual(self.mark("J15 r1")[0], 0)  # shown again, then pressed again
 
+    def test_what_is_told_about_a_result_just_before_the_press_is_not_marked_with_it(self):
+        seal = self.item("J15 r1")["seal"]
+        self.log(DAY, "J15 r1 tell · issue · the lamps vanish in fog, found by J9")
+        before = self.files()
+        code, said = self.mark("J15 r1", seal)
+        self.assertEqual((code, said["ok"]), (1, False))
+        self.assertIn("changed", said["why"])
+        self.unchanged(before)
+        self.assertEqual(self.mark("J15 r1")[0], 0)  # shown again, then pressed again
+
+    def test_what_is_told_about_a_result_that_was_read_can_be_marked_once(self):
+        self.assertEqual(self.mark("J15 r1")[0], 0)
+        self.log(DAY, "J15 r1 tell · issue · the lamps vanish in fog, found by J9")
+        seal = load().Logs(self.folder).seal("J15 r1")
+        self.assertEqual(self.mark("J15 r1", seal)[0], 0)
+        self.assertEqual(self.path().read_text(encoding="utf-8").count("J15 r1 read · "), 2)
+        before = self.files()
+        self.assertIn("already", self.mark("J15 r1", seal)[1]["why"])
+        self.unchanged(before)
+
+    def test_that_a_result_is_history_is_no_news_to_somebody_who_read_it(self):
+        self.assertEqual(self.mark("J15 r1")[0], 0)
+        self.log(DAY, "J15 r1 tell · issue · fog", "J15 r1 tell · history · fixed in J16 r1")
+        self.assertIn("already", self.mark("J15 r1", load().Logs(self.folder).seal("J15 r1"))[1]["why"])
+
     def test_a_later_result_that_arrives_before_the_press_is_not_touched(self):
         seal = self.item("J15 r1")["seal"]
         self.log(DAY, result("J15 r2"), "J15 r2 reported · x")
@@ -602,6 +627,12 @@ class FailClosedTest(Base):
         with mock.patch.object(catchup.os, "fsync", saved_over), self.assertRaisesRegex(catchup.Refused, "not in the log"):
             catchup.mark(self.project, "J3", "r1", catchup.listing(self.project)["unread"][0]["seal"])
         self.assertEqual(self.keys(), ["UNREAD J3 r1"])
+        # The same when an earlier line says that it was read, before there was something new about it.
+        self.assertEqual(self.mark("J3 r1")[0], 0)
+        self.log(DAY, "J3 r1 tell · issue · the lamps vanish in fog")
+        older = self.path().read_bytes()
+        with mock.patch.object(catchup.os, "fsync", saved_over), self.assertRaisesRegex(catchup.Refused, "not in the log"):
+            catchup.mark(self.project, "J3", "r1", catchup.Logs(self.folder).seal("J3 r1"))
 
     def test_a_log_that_is_gone_by_the_time_of_the_press(self):
         catchup = load()

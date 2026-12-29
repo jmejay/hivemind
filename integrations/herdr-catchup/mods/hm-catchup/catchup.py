@@ -129,7 +129,8 @@ class Logs:
         self.read: dict[str, bytes] = {}  # and the line that says so
         self.owed: dict[str, tuple[str, bytes]] = {}
         self.tell: dict[str, bytes] = {}  # by result: why the person is told, `history` if they are not, and what follows the word
-        self.retold: set[str] = set()  # the results that got a `tell` line of their own
+        self.retold: dict[str, str] = {}  # by result, if it got a `tell` line of its own: the log with the last one
+        self.again: set[str] = set()  # the results that were told as something other than history after they were read
         self.subject: dict[str, bytes] = {}  # by job: the card it is on
         self.settled: dict[str, bytes] = {}  # by result: the last answer written after it was posted
         self.answers: list[tuple[str, str | None, bytes, str, int]] = []  # each one: job, revision, words, log, place
@@ -169,11 +170,14 @@ class Logs:
             settled.add(job)
             self.owed.pop(job, None)
         elif found := TELL.match(line):
-            self.tell[key_of(found)] = line.split(DOT, 1)[1]
-            self.retold.add(key_of(found))
-            self.settled.pop(key_of(found), None)
-            if word_of(self.tell[key_of(found)]) != b"history":
-                self.place[key_of(found)] = self.lines
+            key = key_of(found)
+            self.tell[key], self.retold[key] = line.split(DOT, 1)[1], name
+            self.settled.pop(key, None)
+            self.again.discard(key)
+            if word_of(self.tell[key]) != b"history":
+                self.place[key] = self.lines
+                if key in self.read:
+                    self.again.add(key)
         elif found := SUBJECT.match(line):
             self.put_on(found[1].decode(), line.split(DOT)[1])
         elif found := NO_RESULT.match(line):
@@ -185,6 +189,7 @@ class Logs:
         elif found := READ.match(line):
             if key_of(found) in self.reported:
                 self.read[key_of(found)] = line
+                self.again.discard(key_of(found))
         elif found := DECISION.match(line):
             job, rev = found[1].decode(), found[2].decode().strip() if found[2] else None
             self.answers.append((job, rev, found[3], name, self.lines))
@@ -203,8 +208,16 @@ class Logs:
         self.subject[job] = subject
 
     def told(self, key: str) -> bool:
-        """Whether this result is still something for the person: not history, not answered and not read."""
+        """Whether the guide's command lists this result: it is not history, not answered and not read."""
         return word_of(self.tell.get(key, b"")) != b"history" and key not in self.settled and key not in self.read
+
+    def seen(self, key: str) -> bool:
+        """Whether the person read all there is about this result, also what was told about it later."""
+        return key in self.read and key not in self.again
+
+    def seal(self, key: str) -> str:
+        """Stands for what the person was shown of this result: its line, and the last `tell` line about it."""
+        return sealed(b"\n".join([self.results[key][1], *([self.tell[key]] if key in self.retold else [])]))
 
     def hold(self) -> str | None:
         """Why no line can be added with certainty, whichever result it is for."""
@@ -237,12 +250,12 @@ class Logs:
             raise Refused(f"There is no result line for {key} in the log.")
         if key not in self.reported:
             raise Refused(f"{key} has not been posted to you yet, so there is nothing to mark.")
-        if key in self.read:
+        if self.seen(key):
             raise Refused(f"{key} is already marked read.")
         if why := self.hold_on(key):
             raise Refused(why)
-        if sealed(self.results[key][1]) != seal:
-            raise Refused(f"The result line for {key} changed after you were shown it. Read it again first.")
+        if self.seal(key) != seal:
+            raise Refused(f"What the log says about {key} changed after you were shown it. Read it again first.")
 
 
 def key_of(found: re.Match) -> str:
@@ -290,7 +303,7 @@ def described(logs: Logs, key: str) -> dict:
     (job, rev), (name, raw) = key.split(" "), logs.results[key]
     line = raw.decode(errors="replace")
     return {"job": job, "rev": rev, "log": name, "posted": logs.reported[key][0] if key in logs.reported else None,
-            "line": line, **fields(line), "seal": sealed(raw), "hold": logs.hold_on(key)}
+            "line": line, **fields(line), "seal": logs.seal(key), "hold": logs.hold_on(key)}
 
 
 def listing(root: Path, most: int | None = None) -> dict:
@@ -353,8 +366,8 @@ def mark(root: Path, job: str, rev: str, seal: str, *more: tuple[str, str, str])
                 os.fsync(log.fileno())
         except OSError as error:
             raise Refused(f"{path.name} could not be written: {error.strerror}.")
-        read = Logs(folder).read
-        if lost := [key for key in seals if key not in read]:
+        logs = Logs(folder)
+        if lost := [key for key in seals if not logs.seen(key)]:
             raise Refused(f"The line for {lost[0]} is not in the log: another program saved over it. Nothing is marked, so try again.")
         return {"ok": True, "log": path.name, "line": line}
 

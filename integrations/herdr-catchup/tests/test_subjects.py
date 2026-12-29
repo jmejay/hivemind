@@ -144,6 +144,32 @@ class KeepTest(Cards):
         card = self.cards()["Nettle"]
         self.assertEqual((card["place"], self.open(card), self.past(card)), ("ready", ["J3 r2 ready unread"], ["J3 r1 result"]))
 
+    def test_what_is_told_about_a_result_after_it_was_read_is_news_again(self):
+        self.posted(told("J6 r1", "ready", "Nettle"), day=EARLIER)
+        self.log(EARLIER, f"J6 r1{self.READ}")
+        self.assertEqual(self.cards()["Nettle"]["place"], "past")
+        self.log(DAY, "J6 r1 tell · issue · the lamps vanish in fog, found by J9")
+        card = self.cards()["Nettle"]
+        item = card["items"][0]
+        self.assertEqual((card["place"], self.open(card)), ("needs", ["J6 r1 issue unread"]))
+        self.assertEqual((item["title"], item["posted"]), ("the lamps vanish in fog, found by J9", self.path().name))
+        self.assertEqual(self.mark("J6 r1", item["seal"])[0], 0)
+        card = self.cards()["Nettle"]
+        self.assertEqual((card["place"], self.past(card)), ("past", ["J6 r1 result"]))
+        self.assertEqual(card["past"][0]["told"], "the lamps vanish in fog, found by J9")  # and stays to be found
+
+    def test_a_question_that_is_told_again_is_unread_until_it_is_read_again_and_open_until_it_is_answered(self):
+        self.posted(told("J3 r1", "decide", "Nettle", needs="D1 and P2"))
+        self.log(DAY, f"J3 r1{self.READ}", "J3 r1 decision · D1 is yes", "J3 r1 tell · decide · P2 is still open")
+        self.assertEqual(self.open(self.cards()["Nettle"]), ["J3 r1 decide unread"])
+        self.log(DAY, f"J3 r1{self.READ}")
+        self.assertEqual(self.open(self.cards()["Nettle"]), ["J3 r1 decide read"])
+
+    def test_that_a_result_is_history_brings_nothing_back(self):
+        self.posted(told("J3 r1", "ready", "Nettle"))
+        self.log(DAY, f"J3 r1{self.READ}", "J3 r1 tell · issue · fog", "J3 r1 tell · history · fixed in J8 r1")
+        self.assertEqual(self.cards()["Nettle"]["place"], "past")
+
     def test_a_newer_result_closes_no_older_question(self):
         self.posted(told("J3 r1", "decide", "Nettle"), told("J3 r2", "ready", "Nettle"), told("J8 r1", "ready", "Nettle"))
         self.assertIn("J3 r1 decide unread", self.open(self.cards()["Nettle"]))
@@ -260,7 +286,7 @@ class NothingLostTest(Cards):
         subjects, dice = load(), random.Random(75)
         shapes = ["{j} {r} result · what: {w}", "{j} {r} result · what: {w} · needs you: D1 · subject: Nettle · tell: decide", "{j} {r} result · what: {w} · tell: history",
                   "{j} {r} result · what: {w} · subject: gorse · tell: ready", "{j} {r} reported", "{j} {r} reported", "{j} {r} reported", '{j} {r} read · "x" (the person, x)',
-                  "{j} decision · yes", "{j} {r} decision · no", "{j} subject · Nettle", "{j} {r} tell · history · old", "{j} {r} tell · decide · open", "{j} {r} tell · odd",
+                  "{j} decision · yes", "{j} {r} decision · no", "{j} subject · Nettle", "{j} {r} tell · history · old", "{j} {r} tell · decide · open", "{j} {r} tell · odd", "{j} {r} tell · issue · fog",
                   "{j} dispatched · t4", "{j} handoff · x", "{j} closed · x", "{j} no result · x"]
         for turn in range(200):
             with self.subTest(turn=turn):
@@ -278,7 +304,16 @@ class NothingLostTest(Cards):
                 unread = {f"{i['job']} {i['rev']}" for card in said["cards"] for i in card["items"] if i["state"] == "unread"}
                 if CARDS:
                     listed = {key.removeprefix("UNREAD ") for key in self.keys() if key.startswith("UNREAD ")}
-                    self.assertEqual((listed - unread - away, unread - listed), (set(), set()))
+                    again, shown, read = set(), set(), set()  # what was told after it was read: news here, and not in the guide's list
+                    for line in (line for day in (EARLIER, DAY) for line in self.path(day).read_text(encoding="utf-8").split("\n")):
+                        key, verb = " ".join(line.split(" ")[:2]), (line.split(" ") + [""] * 3)[2]
+                        if verb == "reported":
+                            shown.add(key)
+                        elif verb == "read" and key in shown:
+                            read.add(key), again.discard(key)
+                        elif verb == "tell":
+                            (again.add if key in read and " tell · history" not in line else again.discard)(key)
+                    self.assertEqual((listed - unread - away, unread - listed - again), (set(), set()))
                 self.assertEqual(sorted({card["name"].casefold() for card in said["cards"]}), sorted(card["name"].casefold() for card in said["cards"]))
 
     def test_looking_changes_nothing(self):

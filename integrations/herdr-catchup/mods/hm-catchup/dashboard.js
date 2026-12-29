@@ -37,7 +37,7 @@ export class Dashboard {
     this.file = /^[/~]/.test(file) ? file : `${appHome()}/${file}`;
     this.now = null;           // the answer of subjects.py that is drawn
     this.next = null;          // a newer one, kept back while somebody is at the list
-    this.news = 0;             // how many results that one has which are not drawn yet
+    this.news = 0;             // how many results that one has which are not drawn yet, or say something else by now
     this.tab = 0;              // the project shown, of those in the file: at every start the first
     this.opened = new Set();   // what is folded out, by the id of the result, the card's history or the part of the list
     this.notes = new Map();    // what came of the last press, by the id of the result or the card: { text, bad }
@@ -63,15 +63,15 @@ export class Dashboard {
   take(said, held, fresh, cx) {
     if (fresh) this.notes.clear();
     if (held && this.now && said) {
-      const open = new Map(said.cards.flatMap((card) => card.items.map((item) => [keyOf(item), item]))), here = new Set();
+      const open = new Map(said.cards.flatMap((card) => card.items.map((item) => [keyOf(item), item]))), here = new Map();
       for (const item of this.now.cards.flatMap((card) => card.items)) {
         const is = open.get(keyOf(item));
         Object.assign(item, { state: is?.state ?? "settled", hold: is?.hold ?? null });
-        here.add(keyOf(item));
+        here.set(keyOf(item), item.seal);
       }
       this.now.declared = said.declared;
       this.next = JSON.stringify(said) === JSON.stringify(this.now) ? null : said;
-      this.news = [...open.keys()].filter((key) => !here.has(key)).length;
+      this.news = [...open].filter(([key, item]) => here.get(key) !== item.seal).length;
     } else Object.assign(this, { now: said, next: null, news: 0 });
     this.arrange(cx);
   }
@@ -210,8 +210,8 @@ export class Dashboard {
     for (const card of cards) {
       const names = [card.name, card.about, ...this.subject(card).also];
       for (const item of [...card.items, ...card.past]) {
-        const { job, rev, title, what, stage, see, needs, next, why, answer } = item;
-        const text = [...names, `${job} ${rev ?? ""}`, this.declared(item).kind, title, what, stage, see, needs, next, why, answer].join("\n").toLowerCase();
+        const { job, rev, title, what, stage, see, needs, next, why, told, answer } = item;
+        const text = [...names, `${job} ${rev ?? ""}`, this.declared(item).kind, title, what, stage, see, needs, next, why, told, answer].join("\n").toLowerCase();
         if (words.every((word) => text.includes(word))) found.push([card, item]);
       }
     }
@@ -464,9 +464,9 @@ export class Dashboard {
 
   /** The rest of a result: what the log says about it that is not in sight already, and what became of it. */
   facts(t, { item, from }) {
-    const { title, what, ask, stage, see, needs, answer, next, read } = item, here = from === "open";
+    const { title, what, ask, stage, see, needs, told, answer, next, read } = item, here = from === "open";
     return [["What", what !== title && what], ["Stage", stage], ["See", see], ["Needs you", !(here && ask) && (needs || " "), here && item.asks],
-      ["Answer", answer], ["Next", next], ["Read", read]].filter(([, text]) => text).map(([label, text, loud]) => this.view.part(t, label, text.trim(), !!loud));
+      ["Told you", told], ["Answer", answer], ["Next", next], ["Read", read]].filter(([, text]) => text).map(([label, text, loud]) => this.view.part(t, label, text.trim(), !!loud));
   }
 
   /** The end of a card: what can be done about the whole of it, and with `more` its history. */
