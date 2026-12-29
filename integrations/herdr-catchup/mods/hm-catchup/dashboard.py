@@ -55,9 +55,12 @@ def wrong(key: str, entry) -> str | None:
         return "its entry has to be in braces."
     if unknown := set(entry) - PARTS:
         return f"“{sorted(unknown)[0]}” is not known here."
-    for name in ("kind", "reveal", "decided"):
+    for name in ("kind", "reveal"):
         if name in entry and not (isinstance(entry[name], str) and entry[name].strip()):
             return f"“{name}” has to be words."
+    answers = entry.get("decided", {})  # by revision: an answer to one is no answer to what the next one asks
+    if not isinstance(answers, dict) or not all(re.fullmatch(r"r[0-9]+", rev) and isinstance(text, str) and text.strip() for rev, text in answers.items()):
+        return "“decided” has to say which revision was answered, like {\"r1\": \"the long nose\"}."
     for name, needed, lists in (("open", ("label", "path"), ()), ("launch", ("label", "run", "commit", "sha256"), ("with", "uses"))):
         items = entry.get(name, [])
         if not isinstance(items, list) or not all(shaped(item, needed, lists) for item in items):
@@ -118,7 +121,7 @@ class Dashboard:
         self.controller = said.get("controller")
         if self.controller is not None and not isinstance(self.controller, str):
             raise Refused(f"{name}: controller has to be a terminal, like t7p.")
-        if "worktrees" in said and said["worktrees"] not in self.places:
+        if "worktrees" in said and said["worktrees"] not in list(self.places):
             raise Refused(f"{name}: worktrees says {said['worktrees']}, which is not one of the places.")
         self.trees = self.worktrees(self.places.get(said.get("worktrees")))
         self.problems, self.jobs = [], {}
@@ -218,7 +221,7 @@ class Dashboard:
                 reveal = self.to_reveal(job, rev).name
             except Refused:
                 reveal = None
-            jobs[key] = {"kind": entry.get("kind"), "decided": entry.get("decided"), "open": links, "launch": launchers, "reveal": reveal, "gone": gone}
+            jobs[key] = {"kind": entry.get("kind"), "decided": entry.get("decided", {}), "open": links, "launch": launchers, "reveal": reveal, "gone": gone}
         return {"ok": True, "project": self.project, "controller": self.controller, "jobs": jobs, "problems": self.problems}
 
     def open(self, job: str, rev: str, id: str) -> dict:

@@ -4,26 +4,34 @@
 // It cannot tell whether a style exists or how the panel looks: `herdr-app check` and a person do that.
 
 import { execFile } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
+import { chmodSync, cpSync, existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { extname, join } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 
 export const MOD = fileURLToPath(new URL("../mods/hm-catchup", import.meta.url));
 
 /** Copies the mod to a folder. With `state`, the copy opens in that state: `said` is an answer of the helper, `rows` what to
- *  set on its rows, `menu` whether the menu is open, `press` a result whose button's action runs at once. */
+ *  set on its rows, `menu` whether the menu is open, `press` a result whose button's action runs at once. With `declared`, an
+ *  answer of the dashboard's helper, it is drawn as a dashboard, with the results in `opened` open and `notes` under them. */
 export function install(folder, state) {
   mkdirSync(folder, { recursive: true });
-  for (const name of ["main.js", "mod.json", "catchup.py"]) cpSync(join(MOD, name), join(folder, name));
+  for (const name of readdirSync(MOD)) if ([".js", ".json", ".py"].includes(extname(name))) cpSync(join(MOD, name), join(folder, name));
   if (!state) return;
   renameSync(join(folder, "main.js"), join(folder, "panel.js"));
   writeFileSync(join(folder, "main.js"), `import CatchUp from "./panel.js";
+${state.declared ? 'import { Dashboard } from "./dashboard.js";' : ""}
 const STATE = ${JSON.stringify(state)};
 export default class extends CatchUp {
   init(props, cx) {
     super.init(props, cx);
     this.hovered = true;
+    if (STATE.declared) {
+      this.dash = new Dashboard(this, "nettle.json");
+      this.dash.said = STATE.declared;
+      for (const key of STATE.opened ?? []) this.dash.opened.add(key);
+      for (const [key, note] of Object.entries(STATE.notes ?? {})) this.dash.notes.set(key, note);
+    }
     if (STATE.said) this.show(STATE.said, cx);
     (STATE.rows ?? []).forEach((set, i) => Object.assign(this.rows[i], set));
     this.menu = STATE.menu ?? false;
@@ -75,14 +83,20 @@ export const walk = (el) => (isElement(el) ? [el, ...el.kids.flatMap(walk)] : []
 export const words = (el) => (isElement(el) ? el.kids.map(words).filter(Boolean).join("\n") : el);
 
 export class Engine {
-  constructor({ focus = null, spaces = [], terminals = [], props = {}, storage = {}, state = null, checking = false } = {}) {
+  constructor({ focus = null, spaces = [], terminals = [], agents = [], props = {}, storage = {}, state = null, checking = false } = {}) {
     this.dir = realpathSync(mkdtempSync(join(tmpdir(), "hm-panel-")));
-    Object.assign(this, { focus, props, storage: new Map(Object.entries(storage)), spaces, terminals, execs: [], running: new Set(), ran: [], watches: [],
+    Object.assign(this, { focus, props, storage: new Map(Object.entries(storage)), spaces, terminals, agents, execs: [], running: new Set(), ran: [], watches: [],
+      clipboard: null, pasted: [], refuses: null, comesUp: true, askedWhileDrawing: [],  // `comesUp`: whether a terminal that is asked for gets the focus
       asked: [], waiting: [], picked: null, keyboard: null, drawing: false, dirty: false, draws: 0, failed: [], timers: [], checking,
       gate: null, late: null, canWatch: true, handles: [] });  // `gate` holds a program back, `late` holds its answer
     const app = join(this.dir, "app");
     install(join(app, "mods", "hm-catchup"), state);
     mkdirSync(join(this.dir, "home"));
+    mkdirSync(join(this.dir, "bin"));
+    for (const name of ["open", "glow"]) {  // first on the path, so that no test can open anything for real
+      writeFileSync(join(this.dir, "bin", name), `#!/bin/sh\nfor word in ${name} "$@"; do printf '%s\\0' "$word" >> "${this.dir}/opened"; done\nprintf '\\n' >> "${this.dir}/opened"\n`);
+      chmodSync(join(this.dir, "bin", name), 0o755);
+    }
     writeFileSync(join(app, "package.json"), '{ "type": "module" }');
     const stub = (name, code) => {
       mkdirSync(join(app, "node_modules", name), { recursive: true });
@@ -95,7 +109,7 @@ export class Engine {
       "export const Button = { new: (id) => e.element('Button', id) };",
       "export const Scrollbar = { vertical: () => e.element('Scrollbar') };",
       "export const ScrollHandle = { new: () => ({ to: null, scroll_to_item(i) { this.to = i; } }) };"].join("\n"));
-    stub("herdr", ["exec", "watchFolder", "focused", "spaces", "terminals", "props", "appHome", "home", "theme", "nextCommand", "pickFolder", "run", "checking", "closeOverlay"]
+    stub("herdr", ["exec", "watchFolder", "focused", "spaces", "terminals", "agents", "props", "appHome", "home", "theme", "nextCommand", "pickFolder", "run", "checking", "closeOverlay"]
       .map((name) => `export const ${name} = (...args) => e.${name}_(...args);`).join("\n"));
   }
 
@@ -107,7 +121,7 @@ export class Engine {
     const call = { command, args };
     this.execs.push(call);
     const done = Promise.resolve(this.gate?.(call)).then(() => new Promise((resolve, reject) => {
-      execFile(command, args, { env: { PATH: process.env.PATH, HOME: join(this.dir, "home"), TMPDIR: this.dir }, timeout: options.timeout ?? 30000,
+      execFile(command, args, { env: { PATH: `${this.dir}/bin:${process.env.PATH}`, HOME: join(this.dir, "home"), TMPDIR: this.dir }, timeout: options.timeout ?? 30000,
         maxBuffer: 8 << 20 }, (error, stdout, stderr) => (error && typeof error.code !== "number" ? reject(error) : resolve({ code: error?.code ?? 0, stdout, stderr })));
     })).then(async (answer) => { await this.late?.(call); return answer; });
     this.running.add(done);
@@ -125,7 +139,8 @@ export class Engine {
   }
   focused_() { return this.focus && { space: "s1", tab: "t1", pane: "p1", agent: null, shown: null, selection: null, ...this.focus, ...(this.keyboard && { terminal: null, cwd: null }) }; }
   spaces_() { return this.spaces; }
-  terminals_() { return this.terminals; }
+  terminals_() { if (this.drawing) this.askedWhileDrawing.push("terminals"); return this.terminals; }
+  agents_() { if (this.drawing) this.askedWhileDrawing.push("agents"); return this.agents; }
   props_() { return this.props; }
   appHome_() { return join(this.dir, "app"); }
   home_() { return join(this.dir, "home"); }
@@ -135,9 +150,20 @@ export class Engine {
   checking_() { return this.checking; }
   closeOverlay_(id) { this.ran.push(["overlay.close", { id }]); return null; }
   run_(name, args = {}) {
+    if (this.refuses === name) throw new Error(`${name} is not possible just now`);
     this.ran.push([name, args]);
-    if (name === "pane.focus") { this.keyboard = null; this.dirty = true; }
+    if (name === "pane.focus") {
+      this.keyboard = null;
+      if (this.comesUp) this.focus = { ...this.focus, terminal: args.terminal, cwd: this.terminals.find((t) => t.address === args.terminal)?.cwd ?? this.focus?.cwd };
+      this.dirty = true;
+    }
+    if (name === "terminal.paste") this.pasted.push({ into: this.focused_()?.shown ?? this.focused_()?.terminal, text: this.clipboard });
     return null;
+  }
+  /** What was opened, as [program, ...arguments]. */
+  get opened() {
+    const file = join(this.dir, "opened");
+    return existsSync(file) ? readFileSync(file, "utf8").split("\n").filter(Boolean).map((line) => line.split("\0").slice(0, -1)) : [];
   }
 
   // --- contexts: each is good for its own callback only
@@ -151,6 +177,8 @@ export class Engine {
       spawn: (body) => { use("spawn"); this.task(body); },
       sleep: (ms) => { use("sleep"); return new Promise((resolve) => this.timers.push({ ms, run: resolve, live: true })); },
       stop_propagation: () => { use("stop_propagation"); cx.stopped = true; },
+      write_to_clipboard: (text) => { use("write_to_clipboard"); this.clipboard = text; },
+      read_from_clipboard: () => { use("read_from_clipboard"); return this.clipboard ?? undefined; },
       focus_handle: () => { use("focus_handle"); if (this.drawing) throw new Error("cx.focus_handle while drawing"); return this.handle(); },
       timer: { after: later(false), every: later(true) },
     });
@@ -224,15 +252,16 @@ export class Engine {
     for (const kid of isElement(el) ? el.kids : []) { const below = this.path(target, kid); if (below) return [...below, el]; }
     return null;
   }
-  /** One click of the mouse on a control as it is drawn now: down (which may take the keyboard, as in GPUI), then up. */
-  press(el) {
+  /** One click of the mouse on a control as it is drawn now: down (which may take the keyboard, as in GPUI), then up. `count` is
+   *  2 for the second click of a double click, also when something else is under the pointer by then. */
+  press(el, count = 1) {
     const path = this.path(el);
     if (!path) throw new Error("that control is not on screen");
     for (const at of path) {
-      if (at.props.on_mouse_down?.[0] === "left" && this.call(at.props.on_mouse_down[1], { button: "left", click_count: 1 }).stopped) break;
+      if (at.props.on_mouse_down?.[0] === "left" && this.call(at.props.on_mouse_down[1], { button: "left", click_count: count }).stopped) break;
       if (at.props.track_focus) { at.props.track_focus.focus(); break; }
     }
-    if (el.props.disabled !== true) this.call(el.props.on_click, { click_count: 1, modifiers: {} });
+    if (el.props.disabled !== true) this.call(el.props.on_click, { click_count: count, modifiers: {} });
   }
   async click(id) { this.press(this.button(id)); await this.settle(); }
   /** One key, sent along the path from whatever has the keyboard. Enter and Space work a focused button, as in GPUI. */

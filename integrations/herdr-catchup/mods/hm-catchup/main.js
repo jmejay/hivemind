@@ -4,51 +4,21 @@
 // The log is the only record, and this file does not read it: catchup.py does, by the rules of Hivemind's guide (agent.md,
 // section 7.9). What is drawn is its last answer. A press asks it to add one line for one result, and it refuses when
 // anything is uncertain. Opening, refreshing or scrolling writes nothing, and reading approves nothing.
+//
+// A block of the layout may name a dashboard file in its props. dashboard.js then draws the results of that block its own way.
+// Everything else, and every other block, is as described here.
 
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, Button, Scrollbar, ScrollHandle } from "gpui-base";
-import { exec, watchFolder, focused, terminals, spaces, props, appHome, theme, nextCommand, pickFolder, run, checking, closeOverlay } from "herdr";
+import { watchFolder, focused, terminals, spaces, props, theme, nextCommand, pickFolder, run, checking, closeOverlay } from "herdr";
+
+import { baseName, day, helper, keyOf, needsNothing, plain, summary } from "./common.js";
+import { Dashboard } from "./dashboard.js";
 
 const LOG = /^worker-log-.*\.md$/;
 const MOST = 50;              // results drawn, unread ones first; the headings count them all. Herdr stops a drawing after 50 ms
+const ALL = 1000;             // results a dashboard asks for, to find the questions among them. It draws as many as the panel does
 const LOOK_EVERY = 30000;     // only where the folder cannot be watched
-const SAFE = /^[ -~]*$/;       // most texts, and quicker to see than to clean
-const HIDDEN = /[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]/gu;
-const MONTHS = "Jan Feb Mar Apr May Jun Jul Aug Sep Oct Nov Dec".split(" ");
-
-const keyOf = (item) => `${item.job} ${item.rev}`;
-const baseName = (path) => path.slice(path.lastIndexOf("/") + 1);
-
-// Log text is data. It is only ever drawn as plain text, with a mark where a character would not show, and not endlessly.
-// This runs for every text at every drawing, and Herdr draws whenever any terminal changes, so it has to be quick.
-function plain(text, most = 400) {
-  const cut = text.length > most;
-  const kept = cut ? text.slice(0, most).replace(/[\ud800-\udbff]$/, "") : text;  // not through the middle of a character
-  const clean = SAFE.test(kept) ? kept : kept.replaceAll("\t", " ").replace(HIDDEN, (c) => (c === "\u200d" ? c : "\ufffd"));
-  return cut ? `${clean}… (cut short here, not in the log)` : clean;
-}
-
-function day(log) {
-  const [, month, date] = log.match(/-(\d\d)-(\d\d)\.md$/) ?? [];
-  return month ? `${Number(date)} ${MONTHS[month - 1]}` : "";
-}
-
-const summary = (item, most) => plain(item.what || item.line.replace(/^J\d+ r\d+ result\s*(· )?/, ""), most) || "No summary written down";
-const needsNothing = (text) => /^(nothing|none|no)\.?$/i.test(text);
-
-// Arguments go to the program as they are, with no shell in between, and none of them is text from a log.
-async function helper(args) {
-  try {
-    const done = await exec("python3", ["-I", "-X", "utf8", `${appHome()}/mods/hm-catchup/catchup.py`, ...args]);
-    try {
-      return JSON.parse(done.stdout);
-    } catch {
-      throw new Error(done.stderr.trim().split("\n").at(-1) || `it ended with code ${done.code}`);
-    }
-  } catch (error) {
-    return { ok: false, why: `Catch Up's helper gave no answer: ${error?.message ?? error}` };
-  }
-}
 
 export default class CatchUp extends View {
   init(_props, cx) {
@@ -63,6 +33,7 @@ export default class CatchUp extends View {
     this.cursor = null;   // the row last marked by keyboard
     this.hovered = this.menu = this.asking = this.again = this.fresh = false;
     this.watching = null; // the folder being watched, as { folder, now }
+    this.dash = props()?.dashboard ? new Dashboard(this, props().dashboard) : null;
     this.handle = cx.focus_handle();
     this.handles = Object.fromEntries(["project", "refresh", "choose", "follow"].map((id) => [id, cx.focus_handle()]));
     this.scroll = ScrollHandle.new();
@@ -81,13 +52,18 @@ export default class CatchUp extends View {
 
   // --- which project
 
+  /** The terminal the person is in, or was in last. */
+  seen() {
+    const now = focused();
+    if (now?.terminal && now.cwd) this.at = { terminal: now.terminal, folder: now.cwd };
+    return this.at;
+  }
+
   /** What to ask for: the project named in the layout, else the one chosen here, else the one the person is working in. */
   where() {
     const named = props()?.project || localStorage.getItem("project");
     if (named) return { args: ["--project", named] };
-    const now = focused();
-    if (now?.terminal && now.cwd) this.at = { terminal: now.terminal, folder: now.cwd };
-    let at = this.at;
+    let at = this.seen();
     if (!at) {
       const space = spaces().find((s) => s.active && s.folder);
       if (space) at = { terminal: space.machine ? `${space.machine}/` : "", folder: space.folder };
@@ -133,14 +109,15 @@ export default class CatchUp extends View {
     if (this.asking) return;
     this.asking = true;
     cx.spawn(async (cx) => {
-      let said, where;
+      let said, declared, where;
       while (this.again) {
         this.again = false;
         where = this.where();
-        said = await (where.args ? helper(["list", "--most", `${MOST}`, ...where.args]) : { ok: false, why: where.why });
+        [said, declared] = await Promise.all([where.args ? helper("catchup.py", ["list", "--most", `${this.dash ? ALL : MOST}`, ...where.args])
+          : { ok: false, why: where.why }, this.dash?.ask()]);
       }
       this.asking = false;
-      if (this.show(said, cx)) cx.notify();
+      if (this.show(said, cx, declared)) cx.notify();
       // After a refusal the folder stays watched, unless the project changed: a log can be gone for just a moment.
       const answered = JSON.stringify(where);
       if (said.ok || answered !== this.answered) this.watch(said.ok ? said.project.logs : null, cx);
@@ -148,10 +125,10 @@ export default class CatchUp extends View {
     });
   }
 
-  look() { return JSON.stringify([this.board, this.why, this.rows.map(({ key, state, note }) => [key, state, note])]); }
+  look() { return JSON.stringify([this.board, this.why, this.rows.map(({ key, state, note }) => [key, state, note]), this.dash?.look()]); }
 
-  /** Takes over an answer and says whether that changes anything on screen. */
-  show(said, cx) {
+  /** Takes over an answer and says whether that changes anything on screen. `declared` is what the dashboard's helper said. */
+  show(said, cx, declared) {
     const before = this.look(), fresh = this.fresh;
     const root = said.ok ? said.project.root : null;
     const old = said.ok && this.board?.project.root === root ? this.rows : [];
@@ -166,7 +143,8 @@ export default class CatchUp extends View {
       unread.delete(key);
     };
     // While somebody is at the list, rows keep their places and new ones go below.
-    if (this.within() && !fresh) {
+    const held = this.within() && !fresh;
+    if (held) {
       for (const row of old) {
         if (unread.has(row.key)) take(row.key, unread.get(row.key));
         else if (said.read.includes(row.key)) rows.push(Object.assign(row, { state: "read", note: null }));
@@ -176,20 +154,24 @@ export default class CatchUp extends View {
     for (const row of this.rows) if (!rows.includes(row)) row.handle.release();
     Object.assign(this, { board: said.ok ? said : null, why: said.ok ? null : said.why, rows, fresh: false,
       rest: said.ok ? said.counts.unread - said.unread.length : 0 });
+    this.dash?.take(declared, held && old.length > 0, cx);
     return fresh || this.look() !== before;
   }
 
   unreadCount() { return this.rows.filter((row) => row.state !== "read").length + this.rest; }
 
-  within() { return this.hovered || [this.handle, ...Object.values(this.handles), ...this.rows.map((row) => row.handle)].some((h) => h.is_focused()); }
+  within() {
+    return this.hovered || [this.handle, ...Object.values(this.handles), ...this.rows.map((row) => row.handle), ...(this.dash?.handles.values() ?? [])]
+      .some((h) => h.is_focused());
+  }
 
   /** Rows that were read go when nobody is at the list any more, so that nothing moves under the pointer. */
   tidy(cx) {
     const read = this.rows.filter((row) => row.state === "read");
-    if (!read.length) return;
     this.rows = this.rows.filter((row) => row.state !== "read");
     for (const row of read) row.handle.release();
-    cx.notify();
+    const moved = this.dash?.arrange(cx) ?? false;
+    if (read.length || moved) cx.notify();
   }
 
   watch(folder, cx) {
@@ -231,7 +213,7 @@ export default class CatchUp extends View {
     cx.notify();
     const { job, rev, seal } = item;
     cx.spawn(async (cx) => {
-      const said = await helper(["mark", "--project", row.root, "--job", job, "--rev", rev, "--seal", seal]);
+      const said = await helper("catchup.py", ["mark", "--project", row.root, "--job", job, "--rev", rev, "--seal", seal]);
       row.state = said.ok ? "read" : "unread";
       row.note = said.ok ? null : said.why;
       cx.notify();
@@ -242,6 +224,7 @@ export default class CatchUp extends View {
   // --- the keyboard
 
   enter(cx) {
+    this.seen();  // to go back there, also where the layout says which project to show
     this.go(this.stops.find((stop) => stop.on && stop.key) ?? this.stops.find((stop) => stop.on));
     cx.notify();
   }
@@ -251,14 +234,15 @@ export default class CatchUp extends View {
     if (stop?.place !== undefined) this.scroll.scroll_to_item(stop.place);
   }
 
-  move(step) {
+  /** To the next control, or with `part` false to the next one that is not just a part of a result. */
+  move(step, part = true) {
     const { stops } = this;
     let i = stops.findIndex((stop) => stop.handle?.is_focused());
     if (i < 0) i = stops.findIndex((stop) => stop.key && stop.key === this.cursor);
     if (i < 0 && step < 0) i = 0;
     for (let left = stops.length; left > 0; left--) {
       i = (i + step + stops.length) % stops.length;
-      if (stops[i].on) return this.go(stops[i]);
+      if (stops[i].on && (part || !stops[i].part)) return this.go(stops[i]);
     }
   }
 
@@ -271,7 +255,7 @@ export default class CatchUp extends View {
 
   key(event, cx) {
     const step = { down: 1, tab: 1, up: -1, "shift-tab": -1 }[event.keystroke];
-    if (step) this.move(step);
+    if (step) this.move(step, event.keystroke.endsWith("tab"));
     else if (event.keystroke === "escape") this.leave(cx);
     else return;
     cx.stop_propagation();
@@ -332,21 +316,25 @@ export default class CatchUp extends View {
 
   notice(t, text) { return div().flex_none().px(12).py(8).text_color(t.blocked).child(plain(text)); }
 
-  /** One result. `end` is what stands on the right of its first line, `below` what is said under it. */
-  result(t, item, when, end, below) {
-    const part = (label, text, loud = false) => h_flex().items_start().gap(8)
+  /** One part of a result: what it is called, and what the log says there. */
+  part(t, label, text, loud = false) {
+    return h_flex().items_start().gap(8)
       .child(div().flex_none().w(60).text_color(loud ? t.blocked : t.muted).when(loud, (el) => el.font_semibold()).child(label))
       .child(div().flex_1().min_w(0).text_color(text ? t.foreground : t.muted).when(loud, (el) => el.font_semibold()).child(plain(text || "not written down")));
+  }
+
+  /** One result. `end` is what stands on the right of its first line, `below` what is said under it. */
+  result(t, item, when, end, below) {
     return v_flex().id(`row-${item.job}-${item.rev}`).role("list_item").flex_none().px(12).pt(6).pb(10).gap(4).border_t(1).border_color(t.border)
       .child(h_flex().h(24).gap(8).items_center()
         .child(div().flex_none().text_size(12).font_semibold().child(`${item.job} ${item.rev}`))
         .child(div().flex_1().min_w(0).truncate().text_color(t.muted).child(when))
         .when(!!end, (el) => el.child(end)))
       .child(div().pb(2).text_size(12).line_height("17px").child(summary(item)))
-      .when(!!item.stage, (el) => el.child(part("Stage", item.stage)))
-      .when(!!item.see, (el) => el.child(part("See", item.see)))
-      .child(part("Needs you", item.needs, !!item.needs && !needsNothing(item.needs)))
-      .when(!!item.next, (el) => el.child(part("Next", item.next)))
+      .when(!!item.stage, (el) => el.child(this.part(t, "Stage", item.stage)))
+      .when(!!item.see, (el) => el.child(this.part(t, "See", item.see)))
+      .child(this.part(t, "Needs you", item.needs, !!item.needs && !needsNothing(item.needs)))
+      .when(!!item.next, (el) => el.child(this.part(t, "Next", item.next)))
       .when(!!below, (el) => el.child(div().pt(2).text_color(t.blocked).child(plain(below ?? ""))));
   }
 
@@ -376,7 +364,8 @@ export default class CatchUp extends View {
     const section = (id, label, hint, room, draw) => {
       const all = board.counts[id], drawn = board[id].slice(0, room);
       if (!all) return;
-      list.push(this.heading(t, id, label, all, hint), ...drawn.map(draw));
+      list.push(this.heading(t, id, label, all, hint));
+      for (const item of drawn) list.push(draw(item, list.length));
       more(all - drawn.length, "not shown here");
     };
     if (!board) {
@@ -384,12 +373,15 @@ export default class CatchUp extends View {
       if (this.why && !menu && !props()?.project) list.push(h_flex().flex_none().px(12).child(this.chooseButton(t)));
     } else {
       if (board.hold) list.push(this.notice(t, `Nothing can be marked read just now. ${board.hold}`));
-      list.push(this.heading(t, "unread", "Unread", this.unreadCount(),
-        rows.length ? "“I read it” adds a line to the run log. It approves nothing." : "Nothing unread: every result posted to you is marked read."));
-      for (const row of rows.slice(0, MOST)) list.push(this.unread(t, row, list.length));
+      if (this.dash) this.dash.unread(t, list, MOST);
+      else {
+        list.push(this.heading(t, "unread", "Unread", this.unreadCount(),
+          rows.length ? "“I read it” adds a line to the run log. It approves nothing." : "Nothing unread: every result posted to you is marked read."));
+        for (const row of rows.slice(0, MOST)) list.push(this.unread(t, row, list.length));
+      }
       more(Math.max(0, rows.length - MOST) + this.rest, "more, shown as you mark these read");
       section("pending", "Pending", "Finished, but the root has not posted these to you yet.", Math.max(0, MOST - rows.length),
-        (item) => this.result(t, item, `finished ${day(item.log)}`));
+        (item, place) => (this.dash ? this.dash.result(t, item, place) : this.result(t, item, `finished ${day(item.log)}`)));
       section("missing", "No result written", "Finished, and nobody wrote down what came of it. Ask the root.", MOST,
         (item) => div().flex_none().px(12).py(6).border_t(1).border_color(t.border).child(plain(item.line)));
     }

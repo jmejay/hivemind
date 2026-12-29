@@ -83,13 +83,13 @@ class ShowTest(Base):
 
     def test_a_job_has_its_kind_its_links_in_order_and_what_was_decided(self):
         self.put(self.gallery / "lamps/2--vs-1.html"), self.put(self.jobs / "j3-lamps/docs/report.md")
-        self.declare({"J3": {"kind": "Car model", "decided": "the person chose 2",
+        self.declare({"J3": {"kind": "Car model", "decided": {"r1": "the person chose 2"},
                              "open": [{"label": "Compare 2 with 1", "path": "gallery/lamps/2--vs-1.html"}, {"label": "Report", "path": "jobs/j3-lamps/docs/report.md"}]}})
         said = self.show()
         self.assertEqual((said["project"], said["controller"], said["problems"]), (str(self.project), "t7p", []))
         job = said["jobs"]["J3"]
         self.assertEqual((job["kind"], [b["label"] for b in job["open"]], job["launch"], job["reveal"], job["decided"], job["gone"]),
-                         ("Car model", ["Compare 2 with 1", "Report"], [], "j3-lamps", "the person chose 2", []))
+                         ("Car model", ["Compare 2 with 1", "Report"], [], "j3-lamps", {"r1": "the person chose 2"}, []))
         self.assertEqual(self.called(), [])
 
     def test_what_is_not_there_any_more_is_named_and_not_offered(self):
@@ -125,17 +125,20 @@ class ShowTest(Base):
         self.put(self.gallery / "a.html")
         good = {"open": [{"label": "Page", "path": "gallery/a.html"}]}
         self.declare({"J1": good, "j2": good, "J3 r": good, "J4": [], "J5": {"open": "gallery/a.html"}, "J6": {"open": [{"label": "", "path": "gallery/a.html"}]},
-                      "J7": {"opens": []}, "J8": {"launch": [{"label": "Go", "run": "gallery/a.html"}]}, "J9": {"kind": 3}})
-        said = self.show()
+                      "J7": {"opens": []}, "J8": {"launch": [{"label": "Go", "run": "gallery/a.html"}]}, "J9": {"kind": 3},
+                      "J10": {"decided": "the person chose 2"}, "J11": {"decided": {"r1": " "}}, "J12": {"decided": {"first": "2"}}})
+        said, bad = self.show(), ["j2", "J3 r", "J4", "J5", "J6", "J7", "J8", "J9", "J10", "J11", "J12"]
         self.assertEqual([b["label"] for b in said["jobs"]["J1"]["open"]], ["Page"])
-        self.assertEqual(sorted(p.split(": ")[0] for p in said["problems"]), sorted(["j2", "J3 r", "J4", "J5", "J6", "J7", "J8", "J9"]))
-        self.assertFalse({"j2", "J3 r", "J4", "J5", "J6", "J7", "J8", "J9"} & set(said["jobs"]))
+        self.assertEqual(sorted(p.split(": ")[0] for p in said["problems"]), sorted(bad))
+        self.assertFalse(set(bad) & set(said["jobs"]))
+        self.assertIn("which revision", " ".join(p for p in said["problems"] if p.startswith("J10")))
 
     def test_a_file_that_cannot_be_used_is_refused_with_the_reason(self):
         for text, why in ((None, "is not there"), ("{", "is not JSON"), ("[]", "is not a dashboard file"), ('{"project": 3}', "project"),
                           (json.dumps({"project": "nettle", "places": {}, "jobs": {}}), "whole path"),
                           (json.dumps({"project": str(self.project), "places": {"gallery": "docs"}, "jobs": {}}), "whole path"),
                           (json.dumps({"project": str(self.project), "places": {}, "jobs": {}, "worktrees": "jobs"}), "jobs"),
+                          (json.dumps({"project": str(self.project), "places": {}, "jobs": {}, "worktrees": ["jobs"]}), "worktrees"),
                           (json.dumps({"project": str(self.project), "places": {}, "jobs": {}, "extra": 1}), "extra")):
             with self.subTest(text):
                 self.file.unlink(missing_ok=True)
