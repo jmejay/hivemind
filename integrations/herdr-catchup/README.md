@@ -56,6 +56,24 @@ cp -R integrations/herdr-catchup/mods/hm-catchup ~/.config/herdr-app/mods/
 Nothing shows yet. "Catch Up: open" in the command palette opens it over the window. Copy it again to update
 it: Herdr reloads it by itself.
 
+### Try it on a made-up project
+
+A press in your own project is your word in its log, so try the button somewhere else first. This makes a
+project with two unread results. It stops if the folder is already there.
+
+```sh
+mkdir ~/catch-up-trial && cat > ~/catch-up-trial/worker-log-$(date +%F).md <<'LOG'
+J1 r1 result · stage: branch · what: a made-up result to press · see: this folder · needs you: nothing · next: look at the log
+J1 r1 reported · today
+J2 r1 result · stage: branch · what: another one, to leave alone · see: this folder · needs you: D1, a made-up decision · next: nothing
+J2 r1 reported · today
+LOG
+```
+
+Press the project's name in the panel, choose that folder, then press **I read it** on J1 r1. The log gets one
+more line and J2 r1 stays unread. When you are done, choose "Follow the terminal" in the same place and throw
+the folder away.
+
 ### Keep it in the window
 
 Add this block to a column of your own layout in `~/.config/herdr-app/layouts/`. Herdr replaces its own
@@ -101,9 +119,10 @@ presses, and Escape goes back to the terminal.
 
 It keeps up by watching the log's folder. Where Herdr can't watch it, the panel looks every 30 seconds.
 
-**For the root:** a line that ends in `via Herdr panel` is the person's own press. Treat it like "read J15 r1",
-and never write one yourself. Add to the log with `>>`. If you write the whole file again at the same moment
-as a press, the press can be lost: the panel then shows that result as unread again.
+**For the root:** a read line with `via Herdr panel` in it is the person's own press. Treat it like "read J15 r1".
+Never write one or press the button yourself: use the made-up project to try it. Add to the log with `>>`. If
+you write the whole file again at the same moment as a press, the press can be lost: the panel then shows that
+result as unread again.
 
 ## Tests
 
