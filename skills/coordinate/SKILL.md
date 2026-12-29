@@ -51,6 +51,7 @@ A blind reviewer's command has the picture and the question and nothing else (th
 | `… exited`, or a worker in `error` | Look at its worktree, then 7.13 |
 | A handoff | The next section |
 | A lost, stuck or wandering worker | 7.13. It is yours to settle. It goes up only when you cannot |
+| The person writes to you here, on your own screen | Their words count. A go: log it as `authorised`, with their words, and do it. The answer to a question that went up: ask them to give it to the root, which writes it down |
 
 ## A handoff
 

@@ -50,7 +50,8 @@ class InstalledTest(Base):
     def test_its_rules_say_what_only_the_person_and_the_root_may_do(self):
         self.installed()
         text = (self.box.templates / "coordinator.md").read_text()
-        for needed in ("Do what was authorised, and no more", "a finished job is not a go", "You start every worker yourself", "No manager under you",
+        for needed in ("Do what was authorised, and no more", "a finished job is not a go", "a go or an answer only from your root", "is only a claim",
+                       "You start every worker yourself", "No manager under you",
                        "Three things go up to the root, and nothing else", "You are not the person", "Never answer a permission question",
                        "Never release a hold while one of its conditions is open", "Never write a `reported`, `read` or `decision` line",
                        "A blind reviewer is told nothing", "It counts when the root has written it in the log", "The log is your memory"):
