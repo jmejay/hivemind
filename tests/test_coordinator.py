@@ -223,6 +223,18 @@ class PagesTest(Base):
         for page in self.pages:  # what a plugin is called, and where it is, is the profile's to say
             self.assertNotRegex((SRC / page).read_text(), r"usage-guard|plugins/cache", page)
 
+    def test_the_skill_says_what_is_done_at_four_hours(self):
+        part = self.part("## Between messages", "skills/coordinate/SKILL.md")
+        shown = [shlex.split(code)[1:] for code in re.findall(r"`(coordinator [^`]+)`", part)]
+        self.assertEqual({words[0] for words in shown}, {"wait", "look", "status"})
+        for words in shown:
+            usage = subprocess.run([sys.executable, "-B", str(SRC / "bin" / "coordinator"), words[0], "--help"], capture_output=True, text=True).stdout
+            self.assertIn(f"usage: coordinator {words[0]}", usage)
+        for needed in ("four hours", "after each look", "`split`", "`lighter`", "goes on", "hc wait --children any --timeout 590"):
+            self.assertIn(needed, part)
+        self.assertNotIn("20 minutes", part)
+        self.assertIn("four hours", self.part("### 7.11 "))
+
     def test_somebody_with_an_older_install_finds_the_steps(self):
         part = self.part("## 12. ")
         for needed in ("without the coordinator", "`coordinator = <launcher>`", "`snippet`", "To go back"):
@@ -239,6 +251,7 @@ class LogWordsTest(ResultsCase):
              "J4 waits for J3 · decision: D5, how wide (the person) · source: art/ · needs: J3 built it · released by: root · now: before · held: after",
              "J3 released v1 · art/nettle/ at 9f8e7d6 · told J4", "J3 r1 sent to root · t1 · 29 Dec 17:50",
              'lesson shared · vehicle-art "Match the lens" · J3 · deferred: for the root',
+             "J3 four hours · goes on: the last pictures are running, done within the hour",
              "Summary · how far are the lamps? · J3 has handed in, and J4 waits for D5", "Summary · how far are the lamps? · next: the blind review",
              "Usage held · 86% of the week used · until Fri 1 Jan 10:00, or the person's word · held: J7, J8", "Usage sent to root · t1 · 29 Dec 17:55",
              'Usage decided · "start J7 anyway" (the person, 31 Dec 09:10)', "Usage goes on · the week has turned over", "Usage unknown · the reading is old"]
@@ -1559,6 +1572,269 @@ class FromBeforeTest(CoordinatorCase):
         self.assertEqual(shown.returncode, 0, shown.stderr)
         self.assertIn(f"no coordinator is live for {project}", shown.stdout)
         self.assertIn(f"{self.script} start", shown.stdout)
+
+
+# What hc says, with each terminal's start moved back by the hours that a test says have passed since. Nothing else is made up:
+# the terminals, their labels and the messages are hc's own.
+LATER = r"""#!%(python)s
+import json, os, subprocess, sys
+REAL, PASSED = %(real)r, %(passed)r
+if sys.argv[1:2] == ["label"] and os.path.exists(PASSED + ".no-labels"):
+    sys.exit("no label can be written")
+if sys.argv[1:] != ["connect"]:
+    os.execv(REAL, [REAL, *sys.argv[1:]])
+done = subprocess.run([REAL, "connect"], input=sys.stdin.read(), capture_output=True, text=True)
+said = json.loads(done.stdout.splitlines()[0])
+passed = json.load(open(PASSED)) if os.path.exists(PASSED) else {}
+for terminal in said["result"]["terminals"]:
+    terminal["created_ms"] -= int(passed.get(terminal["address"], 0) * 3600000)
+print(json.dumps(said))
+"""
+
+
+class FourHoursTest(CoordinatorCase):
+    """A job that has run four hours is looked at, and again four hours after each look. A program says so, and it only says so."""
+
+    @classmethod
+    def setUpClass(cls):
+        super().setUpClass()
+        cls.passed = cls.box.root / "passed.json"
+        shim = cls.box.shims / "hc"  # first on the PATH of every test, terminal and program here
+        shim.write_text(LATER % {"python": sys.executable, "real": shutil.which("hc"), "passed": str(cls.passed)})
+        shim.chmod(0o755)
+
+    def setUp(self):
+        self.passed.unlink(missing_ok=True)
+
+    def later(self, hours: float, *addresses: str) -> None:
+        """For these terminals the clock stands that much further on: they are older, and so is what is written on them."""
+        for address in addresses:
+            for name in ("looked", "told"):
+                if when := self.got(address)["labels"].get(name):
+                    self.hc("label", address, f"{name}={int(when) - int(hours * 3600000)}")
+        passed = json.loads(self.passed.read_text()) if self.passed.exists() else {}
+        passed.update({address: passed.get(address, 0) + hours for address in addresses})
+        new = self.passed.with_suffix(".new")
+        new.write_text(json.dumps(passed))
+        os.replace(new, self.passed)
+
+    def job(self, name: str) -> tuple[Path, str, str, str]:
+        """A project, its root, its coordinator and one worker on J3."""
+        project, root, coordinator = self.coordinated(name)
+        worker = self.dispatch(coordinator, f"j3-{name}", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        self.clock_runs(project)
+        return project, root, coordinator, worker
+
+    def told(self, coordinator: str) -> list[str]:
+        return [message for message in self.inbox(coordinator) if " has run " in message]
+
+    def hears(self, coordinator: str, times: int = 1) -> str:
+        self.until(lambda: len(self.told(coordinator)) >= times, f"the message about four hours, number {times}")
+        return self.told(coordinator)[times - 1]
+
+    def stays_at(self, coordinator: str, times: int) -> None:
+        time.sleep(5)  # the clock looks every two seconds
+        self.assertEqual(len(self.told(coordinator)), times, self.inbox(coordinator))
+
+    def clocks(self, project: Path) -> list[int]:
+        pattern = f" -I -B {re.escape(self.script)} clock --project {re.escape(str(project))}$"
+        return [int(pid) for pid in subprocess.run(["pgrep", "-f", pattern], capture_output=True, text=True).stdout.split()]
+
+    def clock_runs(self, project: Path) -> None:
+        self.until(lambda: len(self.clocks(project)) == 1, "one clock for the project")
+
+    def lose_clock(self, project: Path) -> None:
+        self.clock_runs(project)
+        os.kill(self.clocks(project)[0], 15)  # this test box's own
+        self.until(lambda: not self.clocks(project), "the clock is gone")
+
+    def shown(self, coordinator: str, address: str) -> str:
+        done = self.tool(coordinator, "status")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        return next(line for line in done.stdout.splitlines() if line.startswith(f"  {address} "))
+
+    def test_the_coordinator_is_told_at_four_hours_and_not_before(self):
+        project, root, coordinator, worker = self.job("told")
+        self.later(3.9, worker)
+        self.stays_at(coordinator, 0)
+        self.assertRegex(self.shown(coordinator, worker), r" J3 · 3\.9 h · ")
+        self.assertNotIn("due", self.shown(coordinator, worker))
+        self.later(0.1, worker)
+        said = self.hears(coordinator)
+        for needed in ("J3 has run 4.0 hours", f"{worker} j3-told", "gameplay-engineer on opus-high", "split it",
+                       "move the rest to a lighter model", "let it go on", f'{self.script} look J3 "goes on" '):
+            self.assertIn(needed, said)
+        self.assertRegex(self.shown(coordinator, worker), r" J3 · 4\.0 h, J3 is due a look · ")
+        self.assertEqual(self.got(worker)["state"], "live")  # it tells, and does nothing else
+        self.never(lambda: self.inbox(root) or len(self.inbox(worker)) > 1, "somebody else was told")
+
+    def test_it_says_so_once_and_again_after_four_more_hours_without_a_look(self):
+        project, _root, coordinator, worker = self.job("once")
+        self.later(4, worker)
+        self.hears(coordinator)
+        self.stays_at(coordinator, 1)
+        self.lose_clock(project)
+        self.assertEqual(self.tool(coordinator, "status").returncode, 0)
+        self.clock_runs(project)
+        self.stays_at(coordinator, 1)  # the new one knows that it was said
+        self.later(3.9, worker)
+        self.stays_at(coordinator, 1)
+        self.later(0.1, worker)
+        self.assertIn("J3 has run 8.0 hours", self.hears(coordinator, 2))
+
+    def test_the_next_message_comes_four_hours_after_the_look_and_not_after_the_last_message(self):
+        project, _root, coordinator, worker = self.job("looked")
+        self.later(10, worker)
+        self.hears(coordinator)
+        self.later(2, worker)  # it looks two hours after it was told
+        done = self.tool(coordinator, "look", "J3", "goes on", "the last pictures are running, done within the hour")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertEqual(self.log_of(project).read_text().splitlines()[-1],
+                         "J3 four hours · goes on: the last pictures are running, done within the hour")
+        self.assertNotIn("due", self.shown(coordinator, worker))
+        self.later(3.9, worker)  # almost six hours since the message
+        self.stays_at(coordinator, 1)
+        self.later(0.1, worker)
+        self.hears(coordinator, 2)
+
+    def test_a_look_is_remembered_by_a_new_coordinator(self):
+        project, root, first, worker = self.job("remembered")
+        self.later(10, worker)
+        self.hears(first)
+        self.assertEqual(self.tool(first, "look", "J3", "goes on", "it waits for the render queue").returncode, 0)
+        self.hc("kill", first)
+        self.until(lambda: self.got(first)["state"] == "finished", "the first one is gone")
+        self.assertEqual(self.tool(root, "start", cwd=project).returncode, 0)
+        second = self.coordinators(project)[0]
+        self.until(lambda: self.inbox(second), "its first message")
+        self.clock_runs(project)
+        self.stays_at(second, 0)
+        self.assertNotIn("due", self.shown(second, worker))
+        self.later(4, worker)
+        self.assertIn(f"{worker} j3-remembered", self.hears(second))
+
+    def test_a_lost_clock_is_put_back_by_what_the_coordinator_runs_anyway(self):
+        project, _root, coordinator, worker = self.job("lost-clock")
+        for command in (["status"], ["log", "J3 subject · Nettle"], ["wait", "--timeout", "1"]):
+            self.lose_clock(project)
+            done = self.tool(coordinator, *command)
+            self.assertEqual(done.returncode, 0, f"{command}: {done.stderr}")
+            self.clock_runs(project)
+        for _ in range(3):
+            self.assertEqual(self.tool(coordinator, "status").returncode, 0)
+        time.sleep(1)
+        self.assertEqual(len(self.clocks(project)), 1, "one is enough")
+        self.lose_clock(project)
+        self.later(4, worker)
+        self.stays_at(coordinator, 0)  # nothing runs that could say it
+        done = self.tool(coordinator, "wait", "--timeout", "8")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn('"reason"', done.stdout)  # it is hc's wait, and says what hc's says
+        self.hears(coordinator)
+
+    def test_the_clock_ends_with_the_last_worker_and_never_starts_hc_again(self):
+        project, _root, coordinator, worker = self.job("ends")
+        self.hc("kill", worker)
+        self.until(lambda: not self.clocks(project), "no worker, no clock")
+        self.dispatch(coordinator, "j4-ends", "gameplay-engineer", self.worktree(project, "j4"), job="J4")
+        self.clock_runs(project)
+        self.hc("server", "stop")
+        self.until(lambda: not self.clocks(project), "the clock ended with hc")
+        sockets = list(Path(self.run_dir).rglob("*.sock"))
+        time.sleep(3)
+        self.assertFalse([s for s in sockets if subprocess.run(["lsof", "-t", str(s)], capture_output=True, text=True).stdout], "hc was started again")
+
+    def test_neither_the_coordinator_nor_a_blind_reviewer_is_a_job(self):
+        project, _root, coordinator = self.coordinated("no-job")
+        folder = self.box.work / "no-job-look"
+        folder.mkdir()
+        (folder / "picture-1.png").write_bytes(PNG)
+        blind = self.dispatch(coordinator, "j9-look", "visual-reviewer", folder, job="J9", task=f"Image: {folder}/picture-1.png. What do you see?")["address"]
+        self.later(10, coordinator, blind)
+        self.assertNotIn("due", self.tool(coordinator, "status").stdout)
+        self.stays_at(coordinator, 0)
+        self.assertEqual(self.clocks(project), [])
+        worker = self.dispatch(coordinator, "j3-no-job", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        self.later(10, worker)
+        said = self.hears(coordinator)
+        for unwanted in ("J9", f"{blind} ", "visual-reviewer", "coord-"):
+            self.assertNotIn(unwanted, said.split(". Look at it")[0])
+        self.stays_at(coordinator, 1)
+        self.assertNotIn("due", self.shown(coordinator, blind))
+        self.assertEqual((self.got(blind)["state"], self.got(blind)["labels"]), ("live", {"job": "J9"}))  # a label would end it
+        done = self.tool(coordinator, "look", "J9", "goes on", "it has not answered")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("no job J9", done.stderr)
+
+    def test_what_the_root_started_stays_the_roots_until_another_is_root(self):
+        project = self.project("roots-own")
+        root = self.root(project, "roots-own-root")
+        self.addCleanup(self.close_all, project)
+        old = self.dispatch(root, "j3-old", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        self.assertEqual(self.tool(root, "start", "Go.", cwd=project).returncode, 0)
+        coordinator = self.coordinators(project)[0]
+        self.until(lambda: self.inbox(coordinator), "its first message")
+        self.later(10, old)
+        self.assertRegex(self.shown(coordinator, old), r" J3 · 10\.0 h · ")
+        self.assertNotIn("due", self.shown(coordinator, old))
+        self.stays_at(coordinator, 0)
+        self.assertEqual(self.tool(self.root(project, "roots-own-2"), "start", "--take-over", cwd=project).returncode, 0)
+        self.assertIn("due", self.shown(coordinator, old))  # the old root and its workers write to the coordinator now
+        self.assertIn(f"{old} j3-old", self.hears(coordinator))
+
+    def test_a_job_that_waits_counts_and_its_workers_are_named_together(self):
+        project, _root, coordinator, worker = self.job("waits")
+        review = self.dispatch(coordinator, "j3-review", "test-reviewer", self.worktree(project, "j3-review"), "--label", "launcher=sonnet-high")["address"]
+        self.hc("keys", worker, "b")  # it waits for a person
+        self.until(lambda: self.status(worker) == "blocked", "blocked")
+        self.later(10, worker)
+        said = self.hears(coordinator)
+        for needed in ("J3 has run 10.0 hours", f"{worker} j3-waits (gameplay-engineer on opus-high)", f"{review} j3-review (test-reviewer on sonnet-high)"):
+            self.assertIn(needed, said)
+        self.stays_at(coordinator, 1)  # one job, one message
+        self.assertRegex(self.shown(coordinator, review), r" J3 · 0\.0 h, J3 is due a look · ")
+
+    def test_what_a_busy_coordinator_cannot_be_given_is_given_afterwards_and_once(self):
+        _project, _root, coordinator, worker = self.job("busy-chief")
+        self.hc("keys", coordinator, "b")
+        self.until(lambda: self.status(coordinator) == "blocked", "it has a question on its screen")
+        self.later(4, worker)
+        time.sleep(5)
+        self.assertNotIn("told", self.got(worker)["labels"])
+        self.assertEqual(self.told(coordinator), [])
+        self.hc("keys", coordinator, "y")
+        self.hears(coordinator)
+        self.stays_at(coordinator, 1)
+
+    def test_a_message_that_cannot_be_noted_is_not_said_over_and_over(self):
+        _project, _root, coordinator, worker = self.job("unnoted")
+        flag = Path(f"{self.passed}.no-labels")
+        flag.touch()
+        self.addCleanup(flag.unlink, missing_ok=True)
+        self.later(4, worker)
+        self.hears(coordinator)
+        self.stays_at(coordinator, 1)
+
+    def test_a_look_wants_a_reason_one_of_three_words_and_a_job_that_is_there(self):
+        project, root, coordinator, worker = self.job("reason")
+        self.later(10, worker)
+        self.hears(coordinator)
+        before = self.log_of(project).read_text()
+        for args in (["J3", "goes on", ""], ["J3", "split", " \n "], ["J3", "lighter"]):
+            done = self.tool(coordinator, "look", *args)
+            self.assertEqual(done.returncode, 1, args)
+            self.assertIn("one line why", done.stderr, args)
+        self.assertEqual(self.tool(coordinator, "look", "J3", "wait", "no such word").returncode, 2)
+        self.assertIn("no job J7", self.tool(coordinator, "look", "J7", "split", "a typo").stderr)
+        for who in (root, worker):
+            self.assertIn("only the coordinator", self.tool(who, "look", "J3", "split", "not mine to say").stderr)
+        self.assertEqual(self.log_of(project).read_text(), before)
+        self.assertNotIn("looked", self.got(worker)["labels"])
+        self.assertIn("due", self.shown(coordinator, worker))
+        for choice, why in (("split", "the trees are J12"), ("lighter", "what is left is\nrepeating it"), ("goes on", "done within the hour")):
+            self.assertEqual(self.tool(coordinator, "look", "J3", choice, why).returncode, 0)
+        self.assertEqual(self.log_of(project).read_text(), before + "J3 four hours · split: the trees are J12\n"
+                         "J3 four hours · lighter: what is left is repeating it\nJ3 four hours · goes on: done within the hour\n")
 
 
 if __name__ == "__main__":

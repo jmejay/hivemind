@@ -152,7 +152,7 @@ coordinator status
 
 ```text
 t5 coord-1a2b3c (working) is the coordinator of /path/to/project, for the root t1. Run log: /path/to/project/docs/runs
-  t4 j4-forest-times (working) · simulation-engineer · J4 · /path/to/worktrees/j4-forest-times · t2 is gone: the watch passes on what happens to it
+  t4 j4-forest-times (working) · simulation-engineer · J4 · 0.0 h · /path/to/worktrees/j4-forest-times · t2 is gone: the watch passes on what happens to it
 ```
 
 The new coordinator reads the log and finds one job open, J4, with its worker live and the second half released. So it starts nothing and waits. J4 sends its handoff to `coord-1a2b3c`, as its brief said. That name is the new one's now, so the handoff arrives.

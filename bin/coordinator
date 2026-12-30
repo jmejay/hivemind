@@ -10,12 +10,15 @@ For the coordinator:
     coordinator to-root J3 r1 J7 D5    send up, once, what these lines of the run log ask
     coordinator to-root --asked "the root's question" "the answer, in two lines at most"
     coordinator usage                  before each new job: how much of the week is used, and whether to hold it
+    coordinator wait                   `hc wait` for news from the workers, with the clock and the watch put back if they were lost
+    coordinator look J3 "goes on" "why"   its look at a job that is due: split, lighter or goes on
 For both:
     coordinator status                 this project's live workers, and who hears from each
     coordinator log "a line" ...       add lines to today's run log
 Run by the system itself:
     coordinator check TERMINAL         bin/launch asks whether this terminal may start as the role it was given
     coordinator watch                  tell whoever took a lost parent's place what hc would have told the parent
+    coordinator clock                  tell the coordinator when a job has run four hours
 
 hc decides who hears that a terminal is blocked or has ended: its parent, by address, set once when it starts. And the first
 message names whoever ran `hc run`, not `--parent`. So a worker reports to the coordinator only if the coordinator itself
@@ -53,6 +56,8 @@ RESULT = r"J\d+(?: r\d+)?"
 WEEK = 85  # per cent of the weekly limit from which no new job starts
 OLD = 3600  # seconds after which a figure is no figure. The week moves a few points in an hour at most, and stands still for long
 LINES, WIDTH = 2, 120  # how much of the root's conversation a summary may take. A longer line counts as the lines it fills
+FOUR_HOURS = 4 * 3600 * 1000  # in thousandths of a second, as hc counts
+CHOICES = ("split", "lighter", "goes on")  # what a look at a job can come to
 
 
 class Refused(Exception):
@@ -187,6 +192,8 @@ def check(args: argparse.Namespace) -> int:
             raise Refused(f"start a coordinator with {SCRIPT} start, which gives it the one name its project has")
     elif protocol(me) and any(protocol(t) == "coordinator" for t in everything.values()):
         check_worker(me, parent, project_of(me["cwd"]), everything)
+        if protocol(me) == "worker" and protocol(parent) == "coordinator":
+            start_clock(served(me, everything))
     return 0
 
 
@@ -452,7 +459,7 @@ def role_text() -> str:
 
 # --- status: who is at work, and who hears from them
 
-def line_for(worker: dict, everything: dict[str, dict]) -> str:
+def line_for(worker: dict, everything: dict[str, dict], due_job: str | None = None) -> str:
     alive = live(everything)
     parent = alive.get(worker["parent"] or "")
     if protocol(parent) == "coordinator":
@@ -468,7 +475,8 @@ def line_for(worker: dict, everything: dict[str, dict]) -> str:
         hears = f"{worker['parent']} is gone: the watch passes on what happens to it"
     else:
         hears = f"{worker['parent']} is gone, and nobody hears from it until the root runs start, or the coordinator status"
-    return " · ".join(["  " + called(worker), worker["template"], label(worker, "job") or "no job label", worker["cwd"], hears])
+    age = f"{hours(worker['created_ms'], now_ms()):.1f} h" + (f", {due_job} is due a look" if due_job else "")
+    return " · ".join(["  " + called(worker), worker["template"], label(worker, "job") or "no job label", age, worker["cwd"], hears])
 
 
 def status(args: argparse.Namespace) -> int:
@@ -482,12 +490,18 @@ def status(args: argparse.Namespace) -> int:
         print(f"{called(chief)} is the coordinator of {project}, for the root {label(chief, 'root')}. Run log: {label(chief, 'log')}")
     else:
         print(f"no coordinator is live for {project}. Its root starts one with: {SCRIPT} start \"what the person authorised\"")
-    workers = workers_of(project, everything)
-    print("\n".join(line_for(w, everything) for w in workers) or "  no live workers")
+    workers, now = workers_of(project, everything), now_ms()
+    late = {w["address"]: job for job, its in jobs_of(project, everything).items() if chief and due(its, now) for w in its}
+    print("\n".join(line_for(w, everything, late.get(w["address"])) for w in workers) or "  no live workers")
     return 0
 
 
 # --- usage: asked before each new job
+
+def installed_profile() -> configparser.ConfigParser:
+    profile = configparser.ConfigParser(interpolation=None)
+    profile.read(INSTALLED / "profile.conf")
+    return profile
 
 def reading() -> tuple[float, str]:
     """Per cent of the week used, and when the week turns over, on the account this coordinator runs on. The profile names the command
@@ -495,8 +509,7 @@ def reading() -> tuple[float, str]:
     me = terminals().get(ME)
     if protocol(me) != "coordinator":
         raise Unknown("only of a coordinator's terminal is it known which account it runs on")
-    profile = configparser.ConfigParser(interpolation=None)
-    profile.read(INSTALLED / "profile.conf")
+    profile = installed_profile()
     wrapper = (INSTALLED / "launchers" / (label(me, "launcher") or profile["roles"]["coordinator"])).read_text().splitlines()[0]
     command = profile.get(f"usage:{wrapper}", "command", fallback="")
     if not command:
@@ -534,7 +547,9 @@ def usage(args: argparse.Namespace) -> int:
 # --- watch: for whoever has lost its parent
 
 def look_after(project: str, everything: dict[str, dict]) -> None:
-    """Starts the watch, if somebody here has lost its parent and no watch is live. It is the coordinator's child, but outlives it."""
+    """Puts back what runs beside the coordinator: the clock, and the watch if somebody here has lost its parent and none is live.
+    The watch is the coordinator's child, but outlives it."""
+    start_clock(project)
     alive = live(everything)
     chief, name = coordinator_of(project, alive), f"{name_for(project)}-watch"
     if chief and orphans(project, everything) and not any(t["name"] == name for t in alive.values()):
@@ -583,6 +598,123 @@ def watch(args: argparse.Namespace) -> int:
             print("Nobody here is without a parent any more: hc itself tells the coordinator about its workers.")
             return 0
         time.sleep(2)
+
+
+# --- four hours: a job that has run that long is looked at, and again that long after each look. It is told, and no more
+
+def now_ms() -> int:
+    return time.time_ns() // 1_000_000
+
+
+def hours(since: int, now: int) -> float:
+    """Cut and not rounded, so that 4.0 is never shown before four hours are over."""
+    return (now - since) // 360_000 / 10
+
+
+def jobs_of(project: str, everything: dict[str, dict]) -> dict[str, list[dict]]:
+    """The jobs that the coordinator answers for, each with its live workers. A blind reviewer is no job, and what the root
+    started stays the root's for as long as it is the root."""
+    alive = live(everything)
+    chief, jobs = coordinator_of(project, alive), {}
+    for worker in workers_of(project, everything):
+        parent = alive.get(worker["parent"] or "")
+        roots = parent and protocol(parent) != "coordinator" and (not chief or parent["address"] == label(chief, "root"))
+        if protocol(worker) == "worker" and label(worker, "job") and not roots:
+            jobs.setdefault(label(worker, "job"), []).append(worker)
+    return jobs
+
+
+def latest(workers: list[dict], name: str) -> int:
+    """When a job was last looked at, or told about: written on its workers, so it lasts as long as they do."""
+    return max(int(label(worker, name) or 0) for worker in workers)
+
+
+def due(workers: list[dict], now: int) -> bool:
+    """Four hours since its oldest worker started, or since the last look."""
+    return now - max(min(worker["created_ms"] for worker in workers), latest(workers, "looked")) >= FOUR_HOURS
+
+
+def four_hours(job: str, workers: list[dict], now: int) -> str:
+    profile = installed_profile()
+    who = ", ".join(f"{named(w)} ({w['template']} on {label(w, 'launcher') or profile.get('roles', w['template'], fallback='?')})"
+                    for w in sorted(workers, key=began))
+    return (f"{job} has run {hours(min(w['created_ms'] for w in workers), now):.1f} hours: {who}. Look at it, and then split it, move "
+            f"the rest to a lighter model, or let it go on. Record which, with one line why: {SCRIPT} look {job} \"goes on\" \"…\" "
+            "(or split, or lighter).")
+
+
+def start_clock(project: str) -> None:
+    """Safe to ask every time: a second clock finds the first and ends, and so does one with no job to watch. A session of its
+    own and no hc terminal, so that it outlasts whoever asked, and takes no address, no place in Herdr and no note at its end."""
+    subprocess.Popen([sys.executable, "-I", "-B", str(SCRIPT), "clock", "--project", project], start_new_session=True, cwd="/",
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+
+
+def tell_due(project: str, everything: dict[str, dict], said: dict[str, tuple]) -> bool:
+    """One look of the clock: the coordinator hears of each job that is due, once in four hours. False when no job is left."""
+    jobs, chief, now = jobs_of(project, everything), coordinator_of(project, live(everything)), now_ms()
+    for job, workers in jobs.items():
+        noted = latest(workers, "looked"), latest(workers, "told")
+        # `said` is for a note that could not be written: without it the same message would follow every two seconds
+        if chief and due(workers, now) and now - noted[1] >= FOUR_HOURS and said.get(job) != noted:
+            if not send(chief["address"], four_hours(job, workers, now)):  # else it is asking the person something: again in a moment
+                said[job] = noted
+                for worker in workers:
+                    relabel(worker, f"told={now}")
+    return bool(jobs)
+
+
+def clock(args: argparse.Namespace) -> int:
+    """One for each project, for as long as it has a job."""
+    os.environ.pop("HC_TERMINAL_ID", None)  # what this sends comes from no terminal, whoever started it
+    held = os.open(args.project, os.O_RDONLY)  # the lock is on the project's folder itself, so there is no file to leave behind
+    try:
+        fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        return 0
+    alive, said, failed = {}, {}, 0
+    # any question to hc starts it again when it was stopped, so ask only while a terminal of the last answer is there
+    while failed < 10 and (not alive or any(alive_still(terminal) for terminal in alive.values())):
+        try:
+            everything = terminals()
+            alive = live(everything)
+            if not tell_due(args.project, everything, said):
+                break
+            failed = 0
+        except (Refused, OSError, subprocess.SubprocessError):
+            failed += 1
+        time.sleep(2)
+    return 0
+
+
+def look(args: argparse.Namespace) -> int:
+    """Writes down what the coordinator's look at a job came to, and counts the next four hours from now. The doing is its own."""
+    everything = terminals()
+    if protocol(live(everything).get(ME)) != "coordinator":
+        raise Refused("only the coordinator records its look at a job")
+    why = " ".join(" ".join(args.why).split())
+    if not why:
+        raise Refused(f"say in one line why: {SCRIPT} look {args.job} \"{args.choice}\" \"…\". Nothing was written")
+    project = this_project(args, everything)
+    workers = jobs_of(project, everything).get(args.job)
+    if not workers:
+        raise Refused(f"there is no job {args.job} among your live workers. Nothing was written")
+    append(log_folder(project, everything), [f"{args.job} four hours · {args.choice}: {why}"])
+    now = now_ms()
+    for worker in workers:
+        relabel(worker, f"looked={now}")
+    start_clock(project)
+    return 0
+
+
+def wait(args: argparse.Namespace) -> int:
+    """`hc wait`, which the coordinator runs all the time anyway: so a clock or a watch that was lost is back within minutes."""
+    everything = terminals()
+    project = this_project(args, everything)
+    chief = coordinator_of(project, live(everything))
+    if chief and chief["address"] == ME:
+        look_after(project, everything)
+    os.execvp("hc", ["hc", "wait", "--children", "any", "--timeout", str(args.timeout)])
 
 
 # --- the run log, and what goes up from it
@@ -647,7 +779,8 @@ def overridden(line: str, log: list[str]) -> str | None:
 
 def write_log(args: argparse.Namespace) -> int:
     everything = terminals()
-    writer, folder = protocol(everything.get(ME)), log_folder(this_project(args, everything), everything)
+    project = this_project(args, everything)
+    writer, folder = protocol(everything.get(ME)), log_folder(project, everything)
     if writer in ("worker", "blind"):
         raise Refused("a worker writes nothing in the run log: say it in your handoff")
     lines = [line.strip() for text in args.line for line in text.splitlines() if line.strip()]
@@ -657,6 +790,8 @@ def write_log(args: argparse.Namespace) -> int:
         if hold := overridden(line, logged(folder) + lines[:number]):
             raise Refused(f"{hold}, and the log has no answer to that in the person's words, written by the root. Nothing was written")
     append(folder, lines)
+    if writer == "coordinator":
+        start_clock(project)
     return 0
 
 
@@ -817,6 +952,12 @@ def main(argv: list[str]) -> int:
     one.add_argument("what", nargs="+", help="J3 r1, J3, D5, P7 or Usage, one or more; with --asked, the answer")
     verb("usage", usage, "for the coordinator: how much of the week is used, and whether a new job may start", project=False)
     verb("status", status, "this project's live workers, and who hears from each")
+    one = verb("wait", wait, "for the coordinator: hc wait for news from its workers, with the clock and the watch looked after")
+    one.add_argument("--timeout", type=int, default=590, metavar="SECONDS", help="as for hc wait (default: 590)")
+    one = verb("look", look, "for the coordinator: record its look at a job that has run four hours")
+    one.add_argument("job", help="J3")
+    one.add_argument("choice", choices=CHOICES, help="what the look came to")
+    one.add_argument("why", nargs="*", help="one line why, in quotes")
     verb("log", write_log, "add lines to today's run log").add_argument("line", nargs="+")
     one = verb("discussed", discussed, "for the root: take results that the person talked through off the Catch Up list")
     one.add_argument("what", nargs="+", help="J3 r2, one or more, and then the person's own words, in quotes")
@@ -824,6 +965,7 @@ def main(argv: list[str]) -> int:
     verb("check", check, "asked by bin/launch", project=False).add_argument("terminal")
     verb("guard", guard, "started by `check`, for as long as a blind reviewer lives", project=False).add_argument("terminal")
     verb("watch", watch, "started by `start`, for workers whose parent is gone")
+    verb("clock", clock, "started by itself, for as long as the project has a job: says when one has run four hours")
     args = parser.parse_args(argv)
     try:
         return args.does(args)

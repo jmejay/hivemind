@@ -370,7 +370,7 @@ Wait with hc, never with `sleep`, and make one wait in each tool call, because m
 hc wait --children any --timeout 590
 ```
 
-A wait that returns with `reason: timeout` is a check-in, not a failure. While you are actively supervising, never go more than **20 minutes** without looking: at each check-in run `hc ls`, read anyone who is `blocked`, in `error` or quiet for too long, close anyone who is finished (7.16), add a line to the log, then wait again. Use the longest timeout your own tool allows, up to 1200 seconds.
+A wait that returns with `reason: timeout` is a check-in, not a failure. A coordinator does not look on a timer: a message tells it when a job has run four hours, and again four hours after each look (the `coordinate` skill). Without one, while you are actively supervising, never go more than **20 minutes** without looking: at each check-in run `hc ls`, read anyone who is `blocked`, in `error` or quiet for too long, close anyone who is finished (7.16), add a line to the log, then wait again. Use the longest timeout your own tool allows, up to 1200 seconds.
 
 Before an unattended stretch, agree with the person: the stop time, what may be done without them, what must wait for them, and where the morning report goes. Start those workers with `--outlive-parent`. Keep unattended work reversible. In the morning, report what ran, what failed, what changed without the person and what needs their eyes.
 

@@ -86,7 +86,8 @@ coordinator to-root Usage
 
 ## Between messages
 
-- While workers are out, wait with `hc wait --children any --timeout 590`, one wait in each tool call. It ends at news from a worker or at a message to you. Every 20 minutes at the latest, look at everyone with `coordinator status`, and read whoever is blocked, in error or quiet for too long (7.11).
+- While workers are out, wait with `coordinator wait`, one wait in each tool call: it is `hc wait --children any --timeout 590`, and puts a lost clock back. It ends at news from a worker or at a message to you. Read whoever is blocked or in error (7.11).
+- **At four hours** a message names the job, and again four hours after each look. Look at its worker, then split the job, move the rest to a lighter model, or let it go on, and record which with one line why: `coordinator look J3 "goes on" "the last pictures are running"` (or `split`, `lighter`). It only records. `coordinator status` shows the hours and which are due.
 - **"Done" without a report** means that you ask for one. If you were blocked yourself in the meantime, its report was refused: read its handoff file.
 - **While new jobs are held,** look at every check whether the time in the `Usage held` line has passed.
-- **When nobody is out,** end your turn. A message wakes you. `hc wait` comes back at once then, because it waits only for workers that you started yourself: do not repeat it.
+- **When nobody is out,** end your turn. A message wakes you. `coordinator wait` comes back at once then, because it waits only for workers that you started yourself: do not repeat it.
