@@ -6,6 +6,7 @@ down every message they get, so what these tests show is who hc really tells, an
 """
 from __future__ import annotations
 
+import argparse
 import fcntl
 import functools
 import hashlib
@@ -21,9 +22,11 @@ import subprocess
 import sys
 import threading
 import time
+import types
 import unittest
 from datetime import date, timedelta
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_hivemind import OPUS_HIGH, JME, OTHER_USER, ROLES, SRC, STAND_IN, Base, HcCase, ResultsCase, fenced  # noqa: E402
@@ -230,10 +233,11 @@ class PagesTest(Base):
         for words in shown:
             usage = subprocess.run([sys.executable, "-B", str(SRC / "bin" / "coordinator"), words[0], "--help"], capture_output=True, text=True).stdout
             self.assertIn(f"usage: coordinator {words[0]}", usage)
-        for needed in ("four hours", "after each look", "`split`", "`lighter`", "goes on", "hc wait --children any --timeout 590"):
+        for needed in ("four hours", "after each look", "`split`", "`lighter`", "goes on", "hc wait --children any --timeout 590",
+                       "Every 20 minutes at the latest", "blocked, in error or quiet for too long"):
             self.assertIn(needed, part)
-        self.assertNotIn("20 minutes", part)
-        self.assertIn("four hours", self.part("### 7.11 "))
+        for needed in ("never go more than **20 minutes** without looking", "four hours"):
+            self.assertIn(needed, self.part("### 7.11 "))
 
     def test_somebody_with_an_older_install_finds_the_steps(self):
         part = self.part("## 12. ")
@@ -1602,6 +1606,10 @@ class FourHoursTest(CoordinatorCase):
         shim = cls.box.shims / "hc"  # first on the PATH of every test, terminal and program here
         shim.write_text(LATER % {"python": sys.executable, "real": shutil.which("hc"), "passed": str(cls.passed)})
         shim.chmod(0o755)
+        helper = Path(cls.script)  # this box's own copy asks every second, so that no test waits half a minute
+        code = helper.read_text()
+        assert code.count("\nTICK = 30 ") == 1
+        helper.write_text(code.replace("\nTICK = 30 ", "\nTICK = 1 "))
 
     def setUp(self):
         self.passed.unlink(missing_ok=True)
@@ -1633,7 +1641,7 @@ class FourHoursTest(CoordinatorCase):
         return self.told(coordinator)[times - 1]
 
     def stays_at(self, coordinator: str, times: int) -> None:
-        time.sleep(5)  # the clock looks every two seconds
+        time.sleep(5)  # here the clock asks every second
         self.assertEqual(len(self.told(coordinator)), times, self.inbox(coordinator))
 
     def clocks(self, project: Path) -> list[int]:
@@ -1652,6 +1660,21 @@ class FourHoursTest(CoordinatorCase):
         done = self.tool(coordinator, "status")
         self.assertEqual(done.returncode, 0, done.stderr)
         return next(line for line in done.stdout.splitlines() if line.startswith(f"  {address} "))
+
+    def test_the_clock_asks_hc_every_thirty_seconds(self):
+        """The figure as it is installed. Everywhere else in these tests it is shortened."""
+        loader = importlib.machinery.SourceFileLoader("coordinator_clock", str(SRC / "bin" / "coordinator"))
+        helper = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+        self.addCleanup(setattr, sys, "dont_write_bytecode", sys.dont_write_bytecode)
+        sys.dont_write_bytecode = True
+        loader.exec_module(helper)
+        slept, jobs_left = [], iter([True, True, False])
+        helper.time = types.SimpleNamespace(sleep=slept.append)
+        helper.terminals = lambda: {"t1": {"state": "live", "pid": os.getpid()}}
+        helper.tell_due = lambda *_: next(jobs_left)
+        with mock.patch.dict(os.environ):
+            self.assertEqual(helper.clock(argparse.Namespace(project=str(self.box.work))), 0)
+        self.assertEqual(slept, [30, 30])
 
     def test_the_coordinator_is_told_at_four_hours_and_not_before(self):
         project, root, coordinator, worker = self.job("told")

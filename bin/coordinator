@@ -58,6 +58,7 @@ OLD = 3600  # seconds after which a figure is no figure. The week moves a few po
 LINES, WIDTH = 2, 120  # how much of the root's conversation a summary may take. A longer line counts as the lines it fills
 FOUR_HOURS = 4 * 3600 * 1000  # in thousandths of a second, as hc counts
 CHOICES = ("split", "lighter", "goes on")  # what a look at a job can come to
+TICK = 30  # seconds between the clock's questions to hc. Four hours need no haste, and the computer has other work
 
 
 class Refused(Exception):
@@ -655,9 +656,9 @@ def tell_due(project: str, everything: dict[str, dict], said: dict[str, tuple]) 
     jobs, chief, now = jobs_of(project, everything), coordinator_of(project, live(everything)), now_ms()
     for job, workers in jobs.items():
         noted = latest(workers, "looked"), latest(workers, "told")
-        # `said` is for a note that could not be written: without it the same message would follow every two seconds
+        # `said` is for a note that could not be written: without it the same message would follow at every ask
         if chief and due(workers, now) and now - noted[1] >= FOUR_HOURS and said.get(job) != noted:
-            if not send(chief["address"], four_hours(job, workers, now)):  # else it is asking the person something: again in a moment
+            if not send(chief["address"], four_hours(job, workers, now)):  # else it is asking the person something: at the next ask
                 said[job] = noted
                 for worker in workers:
                     relabel(worker, f"told={now}")
@@ -683,7 +684,7 @@ def clock(args: argparse.Namespace) -> int:
             failed = 0
         except (Refused, OSError, subprocess.SubprocessError):
             failed += 1
-        time.sleep(2)
+        time.sleep(TICK)
     return 0
 
 
