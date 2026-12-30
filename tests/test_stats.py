@@ -106,6 +106,18 @@ class StatsTest(unittest.TestCase):
         sessions.claude(p, write(self.home / "root.jsonl", transcript), "root", rows, "one")
         self.assertEqual(p.events[DAY, "human"], 1)
 
+    def test_a_caption_keeps_the_message_id_when_a_continuation_repeats_it(self):
+        p = self.project().sessions
+        for i in (0, 1):
+            now = NOW + timedelta(minutes=i)
+            parts = [dict(type="input_image"), dict(type="input_text", text="image attached"),
+                     dict(type="input_text", text="a caption")]
+            path = write(self.home / f"caption-{i}.jsonl", [dict(timestamp=now.isoformat(),
+                         payload=dict(type="message", role="user", id="same", content=parts))])
+            sessions.codex(p, path, "root", [dict(ts=now.timestamp(), text="a caption")])
+        self.assertEqual(p.events[DAY, "human"], 1)
+
+
     def test_a_codex_response_item_carries_the_id_across_continuations(self):
         p = self.project().sessions
         for i in (0, 1):

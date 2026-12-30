@@ -376,8 +376,10 @@ def codex(p, path, role, history, cache=None, indexed=None):
                         split[t.date()][name] += amount - prior[name]
                         prior[name] = amount
         elif kind == "message" and payload.get("role") == "user" and manager:
-            text = " ".join(c.get("text", "") for c in payload.get("content", []) if isinstance(c, dict))
-            prompts[signature(text)].append((t.timestamp(), message_id(payload), None))
+            # For an attachment the history can carry just the caption.
+            parts = [c["text"] for c in payload.get("content", []) if isinstance(c, dict) and c.get("text")]
+            for text in set(parts + [" ".join(parts)]):
+                prompts[signature(text)].append((t.timestamp(), message_id(payload), None))
         elif kind == "user_message" and not history and manager:
             p.input(t, role, payload.get("message", ""), message_id(payload))
         elif kind in ("function_call", "custom_tool_call"):
