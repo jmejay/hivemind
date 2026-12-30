@@ -113,16 +113,24 @@ Take these in order and stop at the first that settles it.
 2. **What is available and allowed now.** A model near its usage limit, an outage, a budget the person set. These are temporary. From 85% of the account's week, no new job starts on any launcher (7.5 of the guide). Log the constraint, its date and when to look again, and choose among the launchers that remain. Never use another account to get round a limit, and never edit the profile's `[roles]` for a constraint that will lift: the profile holds the usual choice, not today's.
 3. **Evidence from comparable tasks.** Reviewed outcomes (below): the project's own first, then `model-outcomes.md` beside this file. Comparable means the same kind of task, similar difficulty and risk, and the same gates.
     - The simplest launcher that `passed` a comparable task: use it.
-    - One that was `insufficient`: go one step above it. From `sonnet-high` that is `opus-high`, and from `opus-high` it is `opus-max`.
+    - One that was `insufficient`: go one step up from it (below).
     - One that was `excessive`: use the simpler launcher that was shown to do.
-4. **No evidence: the kind of job.**
-    - **Clear work that can be checked: `sonnet-high`.** Text changes, wording, joins, small measured follow-ups, fixes with a known cause, pages of results.
-    - **Finding causes, design, and what the person judges by trying it: `opus-high`.**
+4. **No evidence: the kind of job.** A clear job with an objective check starts on the smallest launcher that fits it. If the result is not good enough, go one step up, and the log says so.
+    - **`haiku-high`: checks, lists, links, running tests and reporting them.**
+    - **`sonnet-medium`: small changes with a known answer.** Text and wording, small measured follow-ups, fixes with a known cause.
+    - **`sonnet-high`: other clear work that can be checked.** Joins, pages of results.
+    - **On the GPT plan, by the same measure:** `sol-medium` stands where `sonnet-medium` does, and `astra-medium` is the step above it. It has nothing as light as `haiku-high`.
+    - **Finding causes nobody knows, design (a stage's too), handling and whatever else the person judges by trying it: `opus-high`.**
     - **`opus-max`, or a stronger model: only after `opus-high` was `insufficient` for the job, or for unusually hard work.** The dispatch line gives the reason.
 
 These are the names in `profiles/jme.conf`. In another profile, take its launcher of the same weight. A name that yours does not have starts nothing, so where one launcher is all you have, add no label.
 
-A **step** is one change: the effort one level, or the model one tier. Change one thing at a time, effort before model, so that the outcome says what made the difference.
+**One step up** is the next launcher to the right, on the same plan:
+
+- Claude: `haiku-high`, `sonnet-medium`, `sonnet-high`, `opus-high`, `opus-max`.
+- GPT: `sol-medium`, `astra-medium`, `astra-high`.
+
+Where you choose what to change, as in a trial, change one thing at a time, effort before model, so that the outcome says what made the difference.
 
 ### Launching with the choice
 
@@ -350,7 +358,7 @@ J2 dispatched · j2-engine-audio (t4d) · audio-engineer · /path/to/worktrees/j
 4. **"Find three free tracks for the menu and put the best in on a branch."** An action, and music: `audio-engineer` again. But J5 owns `audio/engine/`, not `audio/music/`. The same role is not the same worker, so this is a new dispatch, J6, with `audio/music/` and the licence record in scope. Downloading a track is an outward action: the brief carries the person's approval for it, or the job stops at a list.
 5. **Which launcher for J6?** The person picks the track by ear, so it is judged by trying it: `opus-high` (step 4 of section 5). That is what `audio-engineer` starts on without a label, so the dispatch has none. The root checks with `hc get` and `hc read` that the session shows the Opus version expected, at high effort, in auto mode.
 6. **J6 hands off and passes review.** The root writes its `result` line, closes it, and puts the shortlist under its next answer to the person as a numbered item, because they have to pick (`tell: decide`, 7.9). It also logs `J6 outcome · task: music shortlist with licence table · low, reversible · audio-engineer · opus-high · gates: every source page read and dated, root opened three · retries 0 · passed`. That is not `excessive`: nothing simpler was tried. If shortlists come round again, a trial on `sonnet-high` with the same brief would say.
-7. **J5 hands off a new Gorse loop set.** Its handoff lists one downstream line: the project's table says a changed engine sound needs the sound test page regenerated, status `not started`. No live worker owns `tools/sound-test/`, so the root dispatches J7 with only that path in scope, from J5's commit. Making a page again is clear work that can be checked, so it adds `--label launcher=sonnet-high`. It logs it, with `J7 subject · Gorse`: the same card as J5's. J5's terminal is closed after review. The person is told the Gorse is done when J7's commit and its page have been opened too: one `ready` on its card. J7's own result is `history`.
+7. **J5 hands off a new Gorse loop set.** Its handoff lists one downstream line: the project's table says a changed engine sound needs the sound test page regenerated, status `not started`. No live worker owns `tools/sound-test/`, so the root dispatches J7 with only that path in scope, from J5's commit. Making a page of results again is clear work that can be checked (step 4 of section 5), so it adds `--label launcher=sonnet-high`. It logs it, with `J7 subject · Gorse`: the same card as J5's. J5's terminal is closed after review. The person is told the Gorse is done when J7's commit and its page have been opened too: one `ready` on its card. J7's own result is `history`.
 
 ## 9. With a coordinator
 

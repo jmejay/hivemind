@@ -35,6 +35,12 @@ FABLE_MAX = "claudejj --model fable --effort max --permission-mode auto"
 OPUS_HIGH = "claudejj --model opus --effort high --permission-mode auto"
 OPUS_MAX = "claudejj --model opus --effort max --permission-mode auto"
 SONNET_HIGH = "claudejj --model sonnet --effort high --permission-mode auto"
+BY_LABEL = {  # lighter launchers no role starts on: a dispatch asks for one (routing.md, section 5)
+    "haiku-high": "claudejj --model haiku --effort high --permission-mode auto",
+    "sonnet-medium": "claudejj --model sonnet --effort medium --permission-mode auto",
+    "astra-medium": "codexjj --approve-for-me --no-daemon --model gpt-6.3-astra -c model_reasoning_effort=medium",
+    "sol-medium": "codexjj --approve-for-me --no-daemon --model gpt-6.2-sol -c model_reasoning_effort=medium",
+}
 EXPECTED = {
     "vehicle-artist": ASTRA, "environment-artist": ASTRA, "visual-reviewer": ASTRA, "test-reviewer": ASTRA,
     "ui-ux-designer": ASTRA,
@@ -316,6 +322,8 @@ class InstallTest(Base):
         self.assertIn(f"launcher sonnet-high: {SONNET_HIGH} (usual for: playtester, release-manager)", done.stdout)
         self.assertIn(f"launcher opus-max: {OPUS_MAX} (usual for: no role; by label only)", done.stdout)
         self.assertIn(f"launcher fable-max: {FABLE_MAX} (usual for: no role; by label only)", done.stdout)
+        for name, command in BY_LABEL.items():
+            self.assertIn(f"launcher {name}: {command} (usual for: no role; by label only)", done.stdout)
         snippet = self.box.install("snippet").stdout
         for page in ("agent.md", "routing.md", "examples/project-context.md"):
             self.assertIn(f"`{self.box.data / page}`", snippet)
@@ -348,8 +356,10 @@ class InstallTest(Base):
         for page in ("routing.md", "model-outcomes.md", "examples/project-context.md"):
             self.assertEqual((self.box.data / page).read_bytes(), (SRC / page).read_bytes(), page)
         self.assertEqual(sorted(p.name for p in (self.box.data / "launchers").iterdir()),
-                         ["astra-high", "fable-high", "fable-max", "opus-high", "opus-max", "sonnet-high"])
-        self.assertEqual((self.box.data / "launchers" / "opus-high").read_text().split("\n"), OPUS_HIGH.split() + [""])
+                         ["astra-high", "astra-medium", "fable-high", "fable-max", "haiku-high", "opus-high", "opus-max",
+                          "sol-medium", "sonnet-high", "sonnet-medium"])
+        for name, command in {"opus-high": OPUS_HIGH, **BY_LABEL}.items():
+            self.assertEqual((self.box.data / "launchers" / name).read_text().split("\n"), command.split() + [""], name)
 
     def test_the_directory_must_match_the_roles_or_nothing_is_installed(self):
         for change, complaint in (
@@ -372,7 +382,7 @@ class InstallTest(Base):
     def test_the_shipped_profile_starts_no_role_on_max_or_on_a_model_above_opus(self):
         text = JME.read_text()
         roles = text.split("\n[roles]\n")[1]
-        for by_label in ("opus-max", "fable-high", "fable-max"):
+        for by_label in ("opus-max", "fable-high", "fable-max", *BY_LABEL):
             self.assertIn(f"[launcher:{by_label}]", text)
             self.assertNotIn(by_label, roles)
         given = {l.split(" = ")[1] for l in roles.splitlines() if " = " in l and not l.startswith("#")}
@@ -1176,7 +1186,10 @@ class GuideTest(unittest.TestCase):
                 "`parent` is your own address", "**Reuse it,**", "**New dispatch,**", "There is no inbox",
                 "## 4. The directory", "## 5. Model and effort for this task", "The person said",
                 "simplest model **and** the lowest effort", "lightest launcher that fits the job",
-                "No evidence: the kind of job", "that can be checked: `sonnet-high`", "judges by trying it: `opus-high`",
+                "No evidence: the kind of job", "objective check starts on the smallest launcher that fits it",
+                "go one step up, and the log says so", "`haiku-high`: checks, lists, links, running tests",
+                "`sonnet-medium`: small changes with a known answer", "`sol-medium`", "`astra-medium`",
+                "causes nobody knows", "judges by trying it: `opus-high`",
                 "only after `opus-high` was `insufficient` for the job, or for unusually hard work",
                 "The dispatch line gives the reason", "It does not name a model unless the person did",
                 "effort before model", "--label launcher=opus-high", "There is no silent fallback",
