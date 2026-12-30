@@ -1596,6 +1596,26 @@ print(json.dumps(said))
 """
 
 
+# The clock asks the socket itself. Give its copy the same time and unwritable labels as the hc shim above.
+CLOCK_LATER = """
+os.environ.setdefault("HC_TERMINAL_SOCKET", %(socket)r)
+real_ask = ask_server
+
+def ask_server(method, **params):
+    passed = Path(%(passed)r)
+    if method == "terminal.label" and Path(str(passed) + ".no-labels").exists():
+        raise Refused("no label can be written")
+    answer = real_ask(method, **params)
+    if method == "terminal.list" and passed.exists():
+        hours = json.loads(passed.read_text())
+        for terminal in answer["terminals"]:
+            terminal["created_ms"] -= int(hours.get(terminal["address"], 0) * 3600000)
+    return answer
+
+
+"""
+
+
 class FourHoursTest(CoordinatorCase):
     """A job that has run four hours is looked at, and again four hours after each look. A program says so, and it only says so."""
 
@@ -1609,6 +1629,9 @@ class FourHoursTest(CoordinatorCase):
         helper = Path(cls.script)  # this box's own copy asks every second, so that no test waits half a minute
         code = helper.read_text()
         assert code.count("\nTICK = 30 ") == 1
+        sock = Path(cls.run_dir) / "herdr-core" / (cls.box.env["HC_SESSION"] + ".sock")
+        fixture = CLOCK_LATER % {"socket": str(sock), "passed": str(cls.passed)}
+        code = code.replace("def tell_due(", fixture + "def tell_due(")
         helper.write_text(code.replace("\nTICK = 30 ", "\nTICK = 1 "))
 
     def setUp(self):
@@ -1661,16 +1684,30 @@ class FourHoursTest(CoordinatorCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         return next(line for line in done.stdout.splitlines() if line.startswith(f"  {address} "))
 
-    def test_the_clock_asks_hc_every_thirty_seconds(self):
-        """The figure as it is installed. Everywhere else in these tests it is shortened."""
+    def clock_module(self):
         loader = importlib.machinery.SourceFileLoader("coordinator_clock", str(SRC / "bin" / "coordinator"))
         helper = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
         self.addCleanup(setattr, sys, "dont_write_bytecode", sys.dont_write_bytecode)
         sys.dont_write_bytecode = True
         loader.exec_module(helper)
+        return helper
+
+    def test_a_clock_without_a_socket_never_runs_hc_or_takes_silence_for_no_jobs(self):
+        helper = self.clock_module()
+        slept = []
+        helper.time = types.SimpleNamespace(sleep=slept.append, time_ns=time.time_ns)
+        with mock.patch.dict(os.environ, clear=True), mock.patch.object(subprocess, "run") as command:
+            command.return_value.stdout = '{"result":{"terminals":[]}}'
+            self.assertEqual(helper.clock(argparse.Namespace(project=str(self.box.root))), 0)
+            command.assert_not_called()
+        self.assertEqual(slept, [30] * 10)
+
+    def test_the_clock_asks_hc_every_thirty_seconds(self):
+        """The figure as it is installed. Everywhere else in these tests it is shortened."""
+        helper = self.clock_module()
         slept, jobs_left = [], iter([True, True, False])
         helper.time = types.SimpleNamespace(sleep=slept.append)
-        helper.terminals = lambda: {"t1": {"state": "live", "pid": os.getpid()}}
+        helper.ask_server = lambda *a, **kw: {"terminals": [{"address": "t1", "state": "live", "pid": os.getpid()}]}
         helper.tell_due = lambda *_: next(jobs_left)
         with mock.patch.dict(os.environ):
             self.assertEqual(helper.clock(argparse.Namespace(project=str(self.box.work))), 0)
