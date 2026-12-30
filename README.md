@@ -110,10 +110,18 @@ agent's folder. In Claude Code it is then `/guided-review`, and in Codex `$guide
 It leaves a skill of that name alone if you have one. If a wrapper gives an agent another folder, put that folder
 after `in`. After an uninstall, remove the links yourself.
 
+## How the work went
+
+Run `bin/coordinator stats` for the last seven calendar days, including today.
+Use `stats today`, `stats all` or add `--project DIR` or `--details`.
+The [definitions and limits](docs/stats.md) explain which local records count,
+how to read the estimates and what remains unknown.
+
 ## Tests
 
     python3 tests/test_hivemind.py
     python3 tests/test_coordinator.py
     python3 tests/test_guided_review.py
+    python3 tests/test_stats.py
 
 They run in a throwaway home and a private hc session, and never start a real agent.

@@ -211,6 +211,8 @@ P1 waits · J104's trial
 
 ### 7.9 The log
 
+When the person corrects earlier work, the root logs one mark per message, or asks the coordinator to do it once. Use `Correction · 14:03:27 · wrong look · sure` with the message's local time and one of `misread`, `wrong look`, `noise`, `slow` or `wrong fact`. Leave out new ideas and changes of mind. Use `unsure` for doubt and include no message text.
+
 One dated note for the run, where the project keeps such notes. If the project names no place, ask once, and until then keep `worker-log-<date>.md` in the root's own folder. Add a line when you dispatch, when a report arrives, when a decision is made and when a worker is closed:
 
 ```text

@@ -14,6 +14,7 @@ For the coordinator:
     coordinator look J3 "goes on" "why"   its look at a job that is due: split, lighter or goes on
 For both:
     coordinator status                 this project's live workers, and who hears from each
+    coordinator stats [week|today|all|YYYY-MM-DD]   local counts from run logs and identified sessions
     coordinator log "a line" ...       add lines to today's run log
 Run by the system itself:
     coordinator check TERMINAL         bin/launch asks whether this terminal may start as the role it was given
@@ -760,9 +761,10 @@ def log_folder(project: str, everything: dict[str, dict], asked: str | None = No
     return Path(holding[0] if holding else project)
 
 
-def append(folder: Path, lines: list[str]) -> None:
+def append(folder: Path, lines: list[str]) -> Path:
     """At the end of today's log. The root and the Catch Up panel write there too, so it takes the lock that the panel takes."""
-    with (folder / f"worker-log-{date.today()}.md").open("a+b", buffering=0) as log:
+    path = folder / f"worker-log-{date.today()}.md"
+    with path.open("a+b", buffering=0) as log:
         for _ in range(100):
             try:
                 fcntl.flock(log, fcntl.LOCK_EX | fcntl.LOCK_NB)
@@ -774,6 +776,7 @@ def append(folder: Path, lines: list[str]) -> None:
         size = os.fstat(log.fileno()).st_size
         whole = not size or os.pread(log.fileno(), 1, size - 1) == b"\n"
         log.write((("" if whole else "\n") + "".join(f"{line}\n" for line in lines)).encode())
+    return path
 
 
 def logged(folder: Path) -> list[str]:
@@ -802,19 +805,40 @@ def overridden(line: str, log: list[str]) -> str | None:
                  if release[1] in (job, source) and (not told or job in told) and not answered(number)), None)
 
 
+def log_destination(asked: str | None, everything: dict[str, dict]) -> tuple[str, Path]:
+    """A coordinator keeps its own log even when its shell changes directory."""
+    me = everything.get(ME)
+    if protocol(me) in ("worker", "blind"):
+        raise Refused("a worker writes nothing in the run log: say it in your handoff")
+    if protocol(me) == "coordinator":
+        project = project_of(me["cwd"]) or me["cwd"]
+        folder = label(me, "log")
+        if not os.path.isabs(folder) or me["name"] != name_for(project):
+            raise Refused("cannot identify this coordinator's project and log. Nothing was written")
+        if asked and (project_of(asked) or os.path.realpath(asked)) != project:
+            raise Refused("that is not this coordinator's project. Nothing was written")
+        return project, Path(folder)
+    here = os.path.realpath(asked or os.getcwd())
+    project = project_of(here)
+    chiefs = [t for t in live(everything).values() if ME and label(t, "root") == ME and protocol(t) == "coordinator"]
+    if not asked and chiefs and not any(t["name"] == name_for(project or here) for t in chiefs):
+        raise Refused("outside your coordinator's project. Say which project with --project DIR. Nothing was written")
+    if not project and not coordinator_of(here, live(everything)):
+        raise Refused("no project here. Give a project with --project DIR. Nothing was written")
+    return project or here, log_folder(project or here, everything)
+
+
 def write_log(args: argparse.Namespace) -> int:
     everything = terminals()
-    project = this_project(args, everything)
-    writer, folder = protocol(everything.get(ME)), log_folder(project, everything)
-    if writer in ("worker", "blind"):
-        raise Refused("a worker writes nothing in the run log: say it in your handoff")
+    project, folder = log_destination(args.project, everything)
+    writer = protocol(everything.get(ME))
     lines = [line.strip() for text in args.line for line in text.splitlines() if line.strip()]
     for number, line in enumerate(lines if writer == "coordinator" else []):
         if ROOTS_OWN.match(line):
             raise Refused(f"only the root writes \"{line[:60]}\": it says what the person was shown or what they said. Nothing was written")
         if hold := overridden(line, logged(folder) + lines[:number]):
             raise Refused(f"{hold}, and the log has no answer to that in the person's words, written by the root. Nothing was written")
-    append(folder, lines)
+    print(f"Wrote {append(folder, lines)}")
     if writer == "coordinator":
         start_clock(project)
     return 0
@@ -956,6 +980,50 @@ def to_root(args: argparse.Namespace) -> int:
     return 0
 
 
+def stats(args: argparse.Namespace) -> int:
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(SCRIPT.parent))
+    import hm_stats
+    home = Path.home().resolve()
+    profile = installed_profile()
+    if not profile.sections():
+        examples = list((INSTALLED / "profiles").glob("*.conf"))
+        if len(examples) == 1:
+            profile.read(examples[0])
+    parent = home / profile.get("settings", "stats_projects", fallback="personal")
+    account = profile.get("settings", "stats_account", fallback="")
+    if parent.parent != home or parent.name == ".." or parent.is_symlink():
+        raise Refused("stats_projects must name a direct folder of your home")
+    if args.project:
+        project = project_of(os.path.realpath(args.project))
+        if not project or Path(project).parent != parent:
+            raise Refused("give a checkout under the profile's stats_projects folder with --project DIR")
+        roots = [Path(project)]
+    else:
+        roots = sorted(p for p in parent.glob("*") if not p.is_symlink() and (p / ".git").is_dir())
+    roles = {f.stem for base in [INSTALLED, *(INSTALLED / "packs").glob("*")] for f in (base / "roles").glob("*")}
+    launchers = {s[9:] for s in profile.sections() if s.startswith("launcher:")}
+    everything = {}
+    if ME:
+        try:
+            everything = terminals()
+        except Refused:
+            pass  # saved records work offline
+    projects = []
+    for root in roots:
+        folder = log_folder(str(root), everything)
+        if folder.resolve() != folder or not folder.is_relative_to(root):
+            continue
+        p = hm_stats.Project(root, folder, name_for(str(root))[6:], roles, launchers)
+        if p.days or p.errors or args.project:
+            projects.append(p)
+    try:
+        hm_stats.report(projects, home, args, parent, account)
+    except ValueError:
+        raise Refused("give today, week, all or a date YYYY-MM-DD, with an optional --until on or after it")
+    return 0
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="coordinator", description="The one coordinator of a project.", allow_abbrev=False)
     verbs = parser.add_subparsers(dest="verb", required=True)
@@ -977,6 +1045,11 @@ def main(argv: list[str]) -> int:
     one.add_argument("what", nargs="+", help="J3 r1, J3, D5, P7 or Usage, one or more; with --asked, the answer")
     verb("usage", usage, "for the coordinator: how much of the week is used, and whether a new job may start", project=False)
     verb("status", status, "this project's live workers, and who hears from each")
+    one = verb("stats", stats, "local counts by project (default: today and the previous six days)", project=False)
+    one.add_argument("period", nargs="?", default="week", help="today, week (default), all or YYYY-MM-DD")
+    one.add_argument("--until", metavar="YYYY-MM-DD", help="last day to include")
+    one.add_argument("--project", metavar="DIR", help="only this project")
+    one.add_argument("--details", action="store_true", help="roles, launchers, job and decision references and session coverage")
     one = verb("wait", wait, "for the coordinator: hc wait for news from its workers, with the clock and the watch looked after")
     one.add_argument("--timeout", type=int, default=590, metavar="SECONDS", help="as for hc wait (default: 590)")
     one = verb("look", look, "for the coordinator: record its look at a job that has run four hours")

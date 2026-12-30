@@ -1050,6 +1050,29 @@ class TwoWritersTest(CoordinatorCase):
             self.assertEqual(self.tool(root, "log", line, cwd=project).returncode, 0, line)
             self.assertEqual(held(), still, line)
 
+    def test_log_names_the_file_and_never_starts_one_in_a_strangers_folder(self):
+        project, root, chief = self.coordinated("destinations")
+        work = self.worktree(project, "side")
+        stranger = self.project("unrelated")
+        target = self.log_of(project)
+        for cwd in (project, work, project.parent, stranger):
+            for who in (root, chief):
+                line = f"J3 subject · {who} {cwd.name}"
+                done = self.tool(who, "log", line, cwd=cwd)
+                if who == root and cwd in (project.parent, stranger):
+                    self.assertEqual(done.returncode, 1)
+                    self.assertIn("--project DIR", done.stderr)
+                    self.assertNotIn(line, target.read_text())
+                else:
+                    self.assertEqual(done.returncode, 0, done.stderr)
+                    self.assertIn(str(target), done.stdout)
+                    self.assertEqual(target.read_text().splitlines()[-1], line)
+            self.assertFalse((cwd / target.name).exists())
+        self.assertEqual(self.log_of(stranger).read_text(), "the run starts\n")
+        self.assertIn("no project", self.tool(None, "log", "J5 closed", cwd=project.parent).stderr)
+        self.assertIn(str(target), self.tool(root, "log", "--project", str(work), "J6 closed", cwd=stranger).stdout)
+        self.assertFalse((project.parent / target.name).exists())
+
     def test_lines_go_to_todays_log_beside_the_earlier_ones(self):
         project = self.project("days")
         yesterday = self.log_of(project).with_name("worker-log-2026-01-02.md")

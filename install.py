@@ -34,7 +34,7 @@ NAME = "hivemind"
 LEGACY = "gamedev-agent"  # this system's name before it held more than games
 MARK = f"managed_by: {NAME}"
 PASS_THROUGH = ("ready", "submit", "stop", "paste_gap_ms")
-PAGES = ("agent.md", "routing.md", "model-outcomes.md")
+PAGES = ("agent.md", "routing.md", "model-outcomes.md", "docs/stats.md")
 LESSON_LIMIT = 30  # entries in one lessons file. A worker reads every one before it starts, so the list stays short
 LESSON_WARN = 24   # from here install says so, to start pruning before the limit stops an install
 UNPROVEN = "not yet located"  # an entry whose evidence is someone's word: the first to go when a file is full
@@ -295,6 +295,8 @@ def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
         plan[data / "roles" / source.stem] = (f"{protocol}\n".encode(), 0o644)  # how bin/coordinator tells a worker from a root
     for script in ("launch", "coordinator"):
         plan[data / "bin" / script] = ((SRC / "bin" / script).read_bytes(), 0o755)
+    for module in ("hm_stats.py", "hm_sessions.py"):
+        plan[data / "bin" / module] = ((SRC / "bin" / module).read_bytes(), 0o644)
     for name, launcher in profile["launchers"].items():  # one word a line: what launch reads for a launcher label
         plan[data / "launchers" / name] = (("\n".join([launcher["wrapper"]] + launcher["args"]) + "\n").encode(), 0o644)
     for kept in [SRC / page for page in PAGES] + sorted((SRC / "examples").glob("*.md")):
