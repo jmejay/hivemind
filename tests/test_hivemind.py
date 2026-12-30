@@ -809,6 +809,17 @@ class PictureGateTest(Base):
         self.assertIn("the gate in `model-building`", self.skill("uv-and-paint"))
         self.assertIn("reference-match", self.skill("rendered-review"))
 
+    def test_a_painted_model_is_measured_for_the_drawings_wear_and_glass(self):
+        paint = self.skill("uv-and-paint")
+        measure = paint.split("## Measure the drawing's wear and glass")[1].split("\n## ")[0]
+        for needed in ("never how much", "as a share of the visible paint", "how dark", "its soft light",
+                       "side by side", "No wear where the drawing has none"):
+            self.assertIn(needed, measure)
+        for needed in ("materials the game replaces", "glass.gdshader"):
+            self.assertIn(needed, paint)
+        gate = self.skill("model-building").split("## The gate: the approved picture wins")[1].split("\n## ")[0]
+        self.assertIn("amount of wear and the glass", gate)
+
     def test_strangers_never_change_what_the_person_approved(self):
         rows = dict(re.findall(r"^\| `([a-z ]+)` \| .+? \| (.+?) \|$", self.skill("identification-check"), re.M))
         routing = next(l for l in self.page("routing.md").splitlines() if l.startswith("|") and "`converging`" in l)

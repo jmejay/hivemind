@@ -12,6 +12,15 @@ Lay out the approved picture beside the part list. Mark what is enamel, what is 
 
 Where the brief calls for **one body colour**, use one swatch for every painted panel, including door edges, returns, handles and the fuel flap where painted. Start with the clean model unlit. Sample each panel against that swatch. Resolve a different door now. Leave the sun and shade to the renderer.
 
+## Measure the drawing's wear and glass
+
+With an approved drawing, match its amount of wear and its glass the first time. Before painting, write down for each view:
+
+- **Wear:** each patch, where, and its size as a share of the visible paint.
+- **Glass:** its colour, how dark, and where its soft light lies.
+
+Measure the model the same way, in the same views, and hand both in side by side. No wear where the drawing has none. Another car shows how wear is painted, never how much. Banger Rally cars came back with too much rust or grey glass (`e44236f`, `69b61453`).
+
 ## Lay out the UV map
 
 1. **Size it from the view.** Measure a panel in metres and in screen pixels at the closest intended view. Start with that many texture pixels along the same edge. Divide by its length in metres to get texels per metre. Multiply by a mark's width in metres. At 300 texels/m a 10 mm chip gets three texels, a 1 mm scratch less than one. Give important marks room or group them into a shape that reads. Check both axes on a curve.
@@ -42,7 +51,7 @@ Choose how each point on the model finds its colour. Keep the model at rest and 
 
 ## Wear a panel at a time
 
-Start with a clean version at player size. Pick where water collects, what strikes the surface and what is sheltered. For a worn car try one front arch, the sill behind it and the door above. For a steel gate try the wet foot, the hinge and the latch. Leave most sound paint alone.
+Start with a clean version at player size. With a drawing, paint only its measured patches, at their size; the table says how each kind looks. Without one, pick where water collects, what strikes the surface and what is sheltered: on a worn car one front arch, the sill behind it and the door above, on a steel gate the wet foot, the hinge and the latch. Leave most sound paint alone.
 
 | Layer | Put it here | Look and measure |
 |---|---|---|
@@ -51,13 +60,15 @@ Start with a clean version at player size. Pick where water collects, what strik
 | Rust | Start on exposed ferrous metal at a chipped lip, drain, folded seam or fastener. Spread along it, creep out in short lobes and leave islands of intact paint. | Compare the largest connected patch and the share of exposed metal on each side. Follow each patch back to a cause. Check rubber, glass and plastic for leaks. |
 | Dirt | Lay a broken low band, then smaller flecks thrown back and up behind wheels. Let water carry fine streaks down from a seam. Keep sheltered faces quieter. | Compare height and coverage ahead of and behind the wheel, then after a wash. Separate permanent staining from dirt the game removes. |
 
-**If the rust reads as an orange sticker**, keep the broad outline as a limit. Cut holes through it at two scales, first ragged bites then pinholes. Let more primer show than bare steel at the fringe. Break the core into deep brown pits and dull red-brown flakes with a few ochre tips. Keep the oxide rough. Reserve shine for fresh scratches. Carry a patch across a UV cut using the same point in model space, then vary the opposite side. Check the same crop and the whole car before adding more. If it still reads as one solid stripe at distance, break up the large shape.
+**If the rust reads as an orange sticker**, keep the broad outline as a limit. Cut holes through it at two scales, first ragged bites then pinholes. Let more primer show than bare steel at the fringe. Break the core into deep brown pits and dull red-brown flakes with a few ochre tips. Keep the oxide rough. Reserve shine for fresh scratches. Carry a patch across a UV cut using the same point in model space, then vary the opposite side. Check the same crop and the whole car against the drawing before adding more. If it still reads as one solid stripe at distance, break up the large shape.
 
-On the Gorse the green line reads across a quiet middle. Rust breaks along the arch edges. Grey-brown splash gathers low and thins into separate flecks above. The top is faintly mottled. The bake mixes the selected roof marks with 45% base colour and the low side marks with 15%. Look at `art/gorse/views/side.png` and `top.png` beside the packed atlas at `2f0f6ae`. These are observations. The record gives no test of which detail the person liked best.
+The Gorse shows how wear is painted, never how much. Its green line reads across a quiet middle. Rust breaks along the arch edges. Grey-brown splash gathers low and thins into separate flecks above. The top is faintly mottled. The bake mixes the selected roof marks with 45% base colour and the low side marks with 15%. Look at `art/gorse/views/side.png` and `top.png` beside the packed atlas at `2f0f6ae`. These are observations. The record gives no test of which detail the person liked best.
 
 ## Materials
 
 Try swatches in the game's renderer under one moving light. Read back the imported shader and its settings. Compare highlight width, tint and surface relief dry and wet. Use colour data for albedo and linear data for masks, roughness and normals. Test a raised mark from both sides before trusting the normal map's green channel.
+
+**Find out which materials the game replaces before you promise a finish.** Banger Rally's new look draws all see-through glass with the one colour and alpha of `shaders/glass.gdshader` (`e44236f`), so a model's darker glass shows in the viewer and pictures, not there. Match the drawing and say so in the handoff.
 
 *Banger Rally's new look, dry, at `8ef50ae`.* `game/look/forest_look.gd`, `pixel_textures.gd` and `shaders/car.gdshader`, `glass.gdshader`. Roughness runs from dark to light in the texture recipe. Normal detail gives the shader multiplier on the two directions of surface tilt. A dash means no separate setting found in that branch. These are settings in use, not measured optima.
 
@@ -67,7 +78,7 @@ Try swatches in the game's renderer under one moving light. Read back the import
 | Full factory silver effect | 0.56 | 0.36 | As paint | Coat roughness rises from 0.1 to 0.5. Reflection moves. The same spray colour lacks this finish |
 | Rust layer | 1.0 to 0.85 | — | 1.0 | Dull pits beside sound enamel |
 | Bare steel | 0.50 to 0.28 | 0.75 | 0.5 | Edge catches light inside the rim |
-| Glass, clean to grimy | 0.04 to 0.8 | — | — | Alpha 0.45 to 0.5. Seats stay visible |
+| Glass, clean to grimy | 0.04 to 0.8 | — | — | Alpha 0.45 to 0.5. Seats stay visible. A model's glass goes by its drawing |
 | Lamp | 0.20 to 0.10, ribbed tail 0.24, twin bowls 0.23 | — | 0.1 | Ribs at rest, glow from inside when lit |
 | Rubber | 0.95 to 0.80 | — | 0.5 | Sidewall reads darker than rim |
 | Plastic trim | 0.75 to 0.55 | — | 0.5 | A softer reflection than polished metal |
@@ -87,4 +98,4 @@ No separate chrome recipe found in `game/look/reskin.gd`. For chrome try a smoot
 1. **Trace one face through import.** Find which field supplies colour and which selects the material. Check rounding of vertex colours and the UV channel the game reads. Show the actual paint mask in a loud colour. Count missed and extra faces per part against the list, including seats, glass, lights, wheels and detached copies.
 2. **Try the original, a pale coat, a dark one and a loud one.** Check what covers a stripe and what happens to each wear layer. Where wear must survive, apply it after changing the base or protect it with its own mask. A brown mark baked into a replaced colour disappears. Check cancel, save, reload and a second instance.
 3. **Compare the same export in the viewer and game.** Verify its version and settings. In the viewer inspect both sides, top, ends and joins at full size. In play repeat the same camera dry, wet, dirty, washed and at night with lamps on and off where supported. Check damage. Move past at player distance and speed. Record the width on screen and which marks disappear, repeat, shimmer or float.
-4. **Finish with `mesh-checks`, `reference-match` and `rendered-review`.** Give the root the atlas size, density, seam and mask faults, pictures of the worst joins and the player view. Pass the gate in `model-building` for colour and trim too: put each difference from the approved picture right, or stop and ask. Say which conditions remain unseen. The person judges the finish.
+4. **Finish with `mesh-checks`, `reference-match` and `rendered-review`.** Give the root the atlas size, density, seam and mask faults, pictures of the worst joins and the player view. Pass the gate in `model-building` for colour, trim, wear and glass too: put each difference from the approved picture right, or stop and ask. Say which conditions remain unseen. The person judges the finish.

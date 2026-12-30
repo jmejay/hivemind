@@ -17,7 +17,7 @@ A blockout is the simplest solid shape on which the person can judge the outline
 Do it at the first blockout, and again on the exact export before the handoff.
 
 1. **Lay the model over the approved picture** from every view it has, at one scale, through the cameras of `reference-match`. Open the overlays.
-2. **List every difference you can see,** whatever the numbers say. At the blockout, name what is not built yet.
+2. **List every difference you can see,** whatever the numbers say. At the blockout, name what is not built yet. Once painted, include the amount of wear and the glass (`uv-and-paint`).
 3. **Put each one right, or stop and ask.** Send the root the overlay with the place marked, and what each choice would look like. Only the person's yes to that difference lets it stay. Write their yes and its date beside it.
 
 Saying plainly in the handoff what leaves the picture is not a pass. Nor is a reason: a blind reader, the brief, an older model, a budget. Room that must be found is found out of sight.
