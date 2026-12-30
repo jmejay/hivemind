@@ -50,6 +50,107 @@ class StatsTest(unittest.TestCase):
         p.complete(self.home)
         return p
 
+    def test_a_span_accounts_for_every_job_once_even_without_a_dispatch(self):
+        self.log("J1 dispatched · maker", day=DAY - timedelta(days=1))
+        self.log("J1 r1 result · stage: branch", "J2 r1 result · stage: branch",
+                 "J3 dispatched · maker", "J3 r1 result · stage: branch", "J4 dispatched · maker")
+        s = stats.Summary([self.project()], DAY, DAY)
+        self.assertEqual([s.count[k] for k in ("jobs", "started", "from earlier", "start unknown", "done")],
+                         [4, 2, 1, 1, 3])
+        self.assertEqual(s.by["Role"]["maker"]["from earlier"], 1)
+        self.assertEqual(s.count["no ending in span"], 1)
+
+    def test_pending_questions_and_open_jobs_are_named_separately(self):
+        self.log("J1 dispatched · maker", "D1 asked · colour", "P1 asked · size")
+        done = subprocess.run([sys.executable, "-I", str(BIN / "coordinator"), "stats", DAY.isoformat()],
+                              env=dict(os.environ, HOME=str(self.home), HC_TERMINAL_ID=""), capture_output=True, text=True)
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.assertIn("Jobs open now", done.stdout)
+        self.assertIn("questions waiting 2", done.stdout)
+
+    def test_only_typed_messages_once_even_when_resumed(self):
+        p = self.project().sessions
+        for i, text in enumerate(["[task-notification] finished", "System reminder: look again",
+                                  "Session summary: earlier turns", "Hook output: done", "Local command stdout: text",
+                                  "Launch brief <hc from=\"t5\">a task</hc>", "pasted_content: sample",
+                                  "a new thought"]):
+            p.input(NOW, "root", text, i+1)
+        p.input(NOW, "root", "a new thought", 20)
+        p.input(NOW + timedelta(seconds=3), "root", "a new thought", 8)
+        self.assertEqual(p.events[DAY, "human"], 1)
+
+    def test_history_ids_and_hc_pastes(self):
+        self.log("J1 dispatched · maker")
+        store = self.home / ".claude-demo"
+        folder = store / "projects" / re.sub("[^A-Za-z0-9]", "-", str(self.root))
+        row = dict(project=str(self.root), sessionId="our-id", display=MSG, timestamp=NOW.timestamp()*1000)
+        thought = dict(row, display="one thought", promptId="one")
+        write(store / "history.jsonl", [row, thought, dict(thought, timestamp=row["timestamp"]+5000),
+                                        dict(row, display="other", pasted_content=MSG)])
+        write(folder / "our-id.jsonl", [])
+        p = self.project()
+        sessions.read_sessions(self.home, [p], self.root.parent, "demo")
+        self.assertEqual(p.sessions.events[DAY, "human"], 1)
+
+    def test_history_matches_suggestion_and_summary_flags_and_replayed_ids(self):
+        p = self.project().sessions
+        rows, transcript = [], []
+        for number, (body, uid, flags) in enumerate([
+                ("a suggestion", "a", {"promptSource": "suggestion_accepted"}),
+                ("a previous chat", "b", {"isCompactSummary": True}),
+                ("a real thought", "c", {}), ("a replay", "c", {})]):
+            t = NOW + timedelta(minutes=number)
+            rows.append(dict(timestamp=t.timestamp() * 1000, display=body))
+            transcript.append(dict(type="user", timestamp=t.isoformat(), promptId=uid,
+                                   message=dict(content=body), **flags))
+        sessions.claude(p, write(self.home / "root.jsonl", transcript), "root", rows, "one")
+        self.assertEqual(p.events[DAY, "human"], 1)
+
+    def test_a_codex_response_item_carries_the_id_across_continuations(self):
+        p = self.project().sessions
+        for i in (0, 1):
+            now = NOW + timedelta(minutes=i)
+            path = write(self.home / f"part-{i}.jsonl", [dict(timestamp=now.isoformat(),
+                         payload=dict(type="message", role="user", id="same", content=[dict(text="a thought")]))])
+            sessions.codex(p, path, "root", [dict(ts=now.timestamp(), text="a thought")])
+        self.assertEqual(p.events[DAY, "human"], 1)
+
+    def test_only_done_jobs_count_as_judged_and_small_samples_show_no_rate(self):
+        self.log("J20 r1 result · stage: partial", 'J20 r1 decision · "yes" (the person, 4 Feb)',
+                 "J21 r1 result · stage: branch",
+                 *(f'J{i} r1 result · stage: branch\nJ{i} r1 decision · "yes" (the person, 4 Feb)' for i in range(1, 10)))
+        s = stats.Summary([self.project()], DAY, DAY)
+        self.assertEqual(s.count["first"], 9)
+        self.assertNotIn("%", s.top("all"))
+        self.assertIn("9 judged of 10 done", s.top("all"))
+        self.log("J11 r1 result · stage: branch", 'J11 r1 decision · "no" (the person, 5 Feb)', day=DAY+timedelta(days=1))
+        s = stats.Summary([self.project()], DAY, DAY+timedelta(days=1))
+        self.assertIn("90% of 10 judged of 11 done", s.top("all"))
+
+    def test_token_parts_are_disjoint_and_codex_cache_writes_are_unknown(self):
+        p = self.project().sessions
+        now = NOW.isoformat()
+        reply = dict(type="assistant", timestamp=now, message=dict(id="a", usage=dict(
+            input_tokens=4, cache_read_input_tokens=8, cache_creation_input_tokens=3, output_tokens=7)))
+        path = write(self.home / "a.jsonl", [reply, reply])
+        sessions.claude_totals(p, path, "maker", [], "one", {})
+        sessions.claude_totals(p, path, "maker", [], "one", {})
+        self.assertEqual(p.parts[DAY, "maker"], {"fresh": 4, "written": 3, "read": 8, "output": 7})
+        records = [dict(timestamp=now, payload=dict(type="token_count", info=dict(total_token_usage=dict(
+            input_tokens=12, cached_input_tokens=8, output_tokens=n, total_tokens=12+n)))) for n in (2, 2, 5)]
+        sessions.codex(p, write(self.home / "b.jsonl", records), "worker", [])
+        self.assertEqual(p.parts[DAY, "worker"], {"fresh": 4, "read": 8, "output": 5})
+        self.assertNotIn("written", p.parts[DAY, "worker"])
+        cache = {}
+        for i in range(2):
+            other = self.project().sessions
+            sessions.codex(other, self.home / "b.jsonl", "worker", [], cache)
+            self.assertEqual(other.parts[DAY, "worker"], p.parts[DAY, "worker"])
+            self.assertEqual(other.tokens[DAY, "worker"], 17)
+        sessions.codex(p, write(self.home / "c.jsonl", []), "other", [], {}, (DAY, 100))
+        self.assertEqual(p.tokens[DAY, "other"], 100)
+        self.assertFalse(p.parts[DAY, "other"])
+
     def test_one_job_per_number_and_one_result_per_round(self):
         self.log("J1 dispatched · one (t1) · maker · launcher small",
                  "J1 dispatched · again (t2)", "J1 r1 result · stage: partial",

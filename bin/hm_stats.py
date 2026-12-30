@@ -16,6 +16,8 @@ MARK = re.compile(r"(\d\d:\d\d:\d\d) · (" + "|".join(KINDS) + r") · (sure|unsu
 ENTRY = re.compile(r"^([JDP]\d+)\s+(?:r(\d+)\s+)?(no result|same as|four hours|settled by the root|[a-z]+)\b", re.I)
 CLOCK = re.compile(r"(?<!\d)([01]?\d|2[0-3]):([0-5]\d)(?::([0-5]\d))?\b")
 PERSON = re.compile(r"\(the person,\s*[^)]*\d[^)]*\)", re.I)
+MIN_JUDGED = 10
+ORIGINS = ("started", "from earlier", "start unknown")
 STATES = ("started", "done", "failed", "dropped", "unclear")
 VERDICTS = ("first", "after changes", "changes asked", "turned down", "never judged", "unsure")
 
@@ -288,6 +290,7 @@ class Summary:
         self.jobs, self.questions = [], []
         self.times, self.waits, self.marks, self.tokens = [], [], Counter(), Counter()
         self.coverage, self.rounds = set(), Counter()
+        self.parts = defaultdict(Counter)
         self.errors = 0
 
         def includes(day):
@@ -307,17 +310,27 @@ class Summary:
                     continue
                 verdict, rounds = j.verdict(p.jobs)
                 self.jobs.append((j, verdict, rounds))
-                for state in (["started"] if began else []) + ([j.state] if ended else []):
+                states = []
+                if began or ended:
+                    origin = "started" if began else "from earlier" if j.start and j.start.day < start else "start unknown"
+                    states.extend(("jobs", origin))
+                if ended:
+                    states.append(j.state)
+                elif began:
+                    states.append("no ending in span")
+                for state in states:
                     self.count[state] += 1
                     self.by["Role"][j.role][state] += 1
                     self.by["Launcher"][j.launcher][state] += 1
                 if ended and j.results:
+                    self.count["results"] += 1
+                    if j.seconds is not None:
+                        self.times.append(j.seconds)
+                if ended and j.state == "done":
                     self.count[verdict] += 1
                     if verdict == "after changes":
                         self.rounds[rounds] += 1
                     self.coverage.add("results")
-                    if j.seconds is not None:
-                        self.times.append(j.seconds)
                 if ended or (j.open and began):
                     seconds = age(j.go or j.start) if j.open and not j.first else j.seconds
                     if j.four or (seconds is not None and seconds >= 14400):
@@ -348,6 +361,7 @@ class Summary:
             for (day, role), n in p.sessions.tokens.items():
                 if includes(day):
                     self.tokens[role] += n
+                    self.parts[role].update(p.sessions.parts[day, role])
 
     def known(self, key, source="log"):
         return self.count[key] if source in self.coverage else "?"
@@ -355,15 +369,23 @@ class Summary:
     def top(self, name):
         n = self.count
         judged = sum(n[x] for x in ("first", "after changes", "turned down"))
-        rate = f"{n['first']}/{judged} ({n['first']/judged:.0%})" if judged else "?"
+        rate = f"{judged} judged of {n['done']} done" if "log" in self.coverage else "?"
+        if judged >= MIN_JUDGED:
+            rate = f"{n['first']/judged:.0%} of " + rate
         corrections = "?"
         if self.marks:
             corrections = str(sum(self.marks.values()) - self.marks["unsure"])
             if "estimate marks" in self.coverage:
                 corrections += "*"
         wait = duration(median(self.waits)) if self.waits else "?"
-        return (f"{name:<18} {self.known('done'):>5} {rate:>13} {corrections:>11} {wait:>8} "
-                f"{self.known('open', 'current log'):>9}")
+        return (f"{name:<18} {rate:>32} {corrections:>11} {wait:>8} "
+                f"{self.known('open', 'current log'):>13}")
+
+
+def token_line(parts, total):
+    return "  ".join(f"{title} {parts.get(key, '?')}" for key, title in
+                     (("fresh", "fresh input"), ("written", "cache writes"), ("read", "cache reads"),
+                      ("output", "output"))) + f"  sum incl. reads {total}"
 
 
 def timed(values, total):
@@ -386,27 +408,32 @@ def report(projects, home, args, parent, account):
     a = Summary(projects, start, end)
     n = a.count
     print(f"{'All records' if start == date.min else start} through {end}   ·   ? unknown   ·   * ESTIMATE")
-    print(f"{'Project':<18} {'Done':>5} {'First time':>13} {'Corrections':>11} {'Wait':>8} {'Open now':>9}")
+    print(f"{'Project':<18} {'Accepted first time':>32} {'Corrections':>11} {'Wait':>8} {'Jobs open now':>13}")
     for p in projects:
         print(Summary([p], start, end).top(p.root.name))
     if len(projects) != 1:
         print(a.top("All projects"))
-    print("Run logs · first time among judged jobs (estimate) · median personal wait")
-    print("Jobs   " + "  ".join(f"{s} {a.known(s)}" for s in STATES))
+    print(f"Run logs · first-time estimate from {MIN_JUDGED}+ judged · median personal wait")
+    print(f"Jobs in span {a.known('jobs')}   " + "  ".join(f"{s} {a.known(s)}" for s in ORIGINS))
+    print("Outcomes   " + "  ".join(f"{s} {a.known(s)}" for s in (*STATES[1:], "no ending in span")))
     print("Judged " + "  ".join(f"{s} {a.known(s, 'results')}" for s in VERDICTS))
     if a.rounds:
         print("After changes   " + "  ".join(f"{r} rounds × {k}" for r, k in sorted(a.rounds.items())))
-    print(f"To first result   {timed(a.times, sum(n[k] for k in VERDICTS))}   "
+    print(f"To first result   {timed(a.times, n['results'])}   "
           f"4h or more {n['four'] if n['under'] or n['four'] else '?'}   unknown {a.known('untimed')}")
     print(f"Asked   D {a.known('D')}   P {a.known('P')}   settled by the root {a.known('root')}   "
-          f"waiting {a.known('waiting')}   person {a.known('person')}   {timed(a.waits, n['person'])}")
+          f"questions waiting {a.known('waiting')}   person {a.known('person')}   {timed(a.waits, n['person'])}")
     if n['skipped'] or n[UNKNOWN]:
         print(f"Other answers   skipped {n['skipped']}   unclear {n[UNKNOWN]}")
     print("Correction marks   " + ("  ".join(f"{k} {a.marks[k]}" for k in (*KINDS, "unsure")) if a.marks else "?"))
     print(f"Sessions · observed only   your messages ~{a.known('human', 'root session')}   "
           f"coordinator turns ~{a.known('turns', 'coordinator session')}")
     print(f"To root {a.known('sent', 'root session')}   needed you {n['needed'] if n['sent'] > n['uncertain'] else '?'}   "
-          f"unclear {a.known('uncertain', 'root session')}   recorded tokens {sum(a.tokens.values()) if a.tokens else '?'}")
+          f"unclear {a.known('uncertain', 'root session')}")
+    parts = Counter()
+    for counts in a.parts.values():
+        parts.update(counts)
+    print("Tokens observed   " + token_line(parts, sum(a.tokens.values()) if a.tokens else "?").replace("  cache reads", "\n                  cache reads"))
     if a.errors:
         print(f"Unreadable sources {a.errors}. Counts are partial.")
     if not args.details:
@@ -419,10 +446,12 @@ def report(projects, home, args, parent, account):
         print("Session counts   " + "  ".join(f"{k} {s.known(k, source + ' session')}"
               for k, source in (("human", "root"), ("turns", "coordinator"), ("sent", "root"), ("needed", "root"))))
         for label, table in s.by.items():
-            print(f"{label:<24}" + "".join(f"{k:>10}" for k in STATES))
+            columns = (*ORIGINS, *STATES[1:], "no ending in span")
+            print(f"{label:<24}" + "".join(f"{k:>{max(14, len(k)+2)}}" for k in columns))
             for key, counts in sorted(table.items()):
-                print(f"{key:<24}" + "".join(f"{counts[k]:>10}" for k in STATES))
-        print("Session tokens   " + ("  ".join(f"{k} {v}" for k, v in sorted(s.tokens.items())) or "?"))
+                print(f"{key:<24}" + "".join(f"{counts[k]:>{max(14, len(k)+2)}}" for k in columns))
+        for role, total in sorted(s.tokens.items()):
+            print(f"Tokens {role}   " + token_line(s.parts[role], total))
         for j, v, rounds in sorted(s.jobs, key=lambda x: int(x[0].key[1:])):
             vote = j.votes.get(max(j.results, default=0))
             fields = [j.key, j.role, j.launcher, j.state if j.end or j.open else UNKNOWN,

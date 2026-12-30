@@ -16,8 +16,12 @@ HC = re.compile(r'<hc\b[^>]*>.*?</hc>', re.S)
 NOTICE = re.compile(r"^(/|# AGENTS\.md|<|\[(?:Request interrupted|Pasted|Image #\d+\]$)|"
                     r"This session is being continued|.*?\bROOT-HANDOVER\.md\b|"
                     r"You are (?:the|a) .*\b(?:root|coordinator)\b)", re.I)
+CONTROL = re.compile(r"^(?:\[?task[-_ ]notification\b|system[-_ ](?:notice|reminder)\b|hook (?:output|text)\b|"
+                     r"local command (?:stdout|output)\b|session summary:|summary of the conversation\b|"
+                     r"(?:you are |--launcher ).{0,100}on this project\b)", re.I)
 JOB = re.compile(r"\bj(\d+)(?=-|\b)", re.I)
-TOKEN_FIELDS = ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens", "output_tokens")
+TOKEN_FIELDS = {"input_tokens": "fresh", "cache_read_input_tokens": "read",
+                "cache_creation_input_tokens": "written", "output_tokens": "output"}
 
 
 def records(path, select=lambda b: True):
@@ -42,12 +46,31 @@ def stamp(value):
     return datetime.fromisoformat(value.replace("Z", "+00:00")).astimezone().replace(tzinfo=None)
 
 
+def message_id(record):
+    return record.get("promptId") or record.get("uuid") or record.get("id")
+
+
+def signature(text):
+    return hashlib.sha256(text.strip().encode()).digest()
+
+
+def match(prompts, seconds, text):
+    # History time is submission time. The transcript can arrive seconds later.
+    candidates = prompts.get(signature(text), ())
+    if candidates:
+        when, ident, source = min(candidates, key=lambda item: abs(item[0] - seconds))
+        if abs(when - seconds) < 10:
+            return ident, source
+    return None, None
+
+
 class Sessions:
     def __init__(self, root, code):
         self.root, self.code = root, code
         self.paths, self.jobs = {}, {}
         self.events, self.tokens = Counter(), Counter()
         self.seen, self.days = set(), set()
+        self.parts = defaultdict(Counter)
         self.writes = defaultdict(list)
         self.errors = 0
 
@@ -67,11 +90,11 @@ class Sessions:
             if m := JOB.search(cwd.name):
                 return self.jobs.get("J" + m[1])
 
-    def input(self, t, role, text, uid=None, paste=False):
+    def input(self, t, role, text, uid=None, paste=False, source=None):
         text = text.strip()
         if not text:
             return
-        digest = hashlib.sha256(text.encode()).digest()
+        digest = signature(text)
         key = t, role, digest
         if key in self.seen or (uid and (role, uid) in self.seen):
             return
@@ -93,9 +116,9 @@ class Sessions:
                 self.events[day, "needed"] += 1
             elif "You asked:" not in msg:
                 self.events[day, "uncertain"] += 1
-        body = HC.sub("", text).strip()
-        if (not body or paste or NOTICE.search(body) or "[Pasted text" in body or "<hc" in body
-                or len(body) > 500 and body.count("\n") >= 5):
+        if (role != "root" or envelopes or paste or "<hc" in text or "pasted_content" in text
+                or source not in (None, "typed", "queued") or NOTICE.search(text) or CONTROL.search(text)
+                or "[Pasted text" in text or len(text) > 500 and text.count("\n") >= 5):
             return
         self.events[day, "human"] += 1
 
@@ -161,7 +184,8 @@ def transcript(path, manager, codex=False):
                 head = data[i:min(j, i+600)]
                 if codex:
                     take = b'"token_count"' in head or manager and (
-                        b'"function_call"' in head or b'"custom_tool_call"' in head or b'"user_message"' in head)
+                        b'"function_call"' in head or b'"custom_tool_call"' in head or b'"user_message"' in head
+                        or b'"user"' in head and b'"message"' in head)
                 else:
                     take = b'"assistant"' in head or manager and b'"user"' in head and b'"tool_result"' not in head
                 if take:
@@ -180,7 +204,7 @@ def transcript(path, manager, codex=False):
 def claude(p, path, role, rows, sid):
     responses = {}
     # A response can have several content blocks, each repeating its usage.
-    requests = {}
+    requests, prompts = {}, defaultdict(list)
     for x in transcript(path, role in ("root", "manager", "coordinator")):
         if x.get("isSidechain") or x.get("sessionId", sid) != sid or not x.get("timestamp"):
             continue
@@ -188,11 +212,13 @@ def claude(p, path, role, rows, sid):
         t = stamp(x["timestamp"])
         if x.get("type") == "user":
             body = message.get("content")
-            if x.get("isMeta") or x.get("isCompactSummary") or x.get("promptSource") == "system":
-                continue
+            internal = x.get("isMeta") or x.get("isCompactSummary") or x.get("promptSource") == "system"
             if isinstance(body, list):
                 body = " ".join(part.get("text", "") for part in body if part.get("type") == "text")
             if not isinstance(body, str) or not body:
+                continue
+            prompts[signature(body)].append((t.timestamp(), message_id(x), "system" if internal else x.get("promptSource")))
+            if internal:
                 continue
             if role == "manager":
                 role = "coordinator" if "You are the coordinator" in body else "root"
@@ -203,7 +229,8 @@ def claude(p, path, role, rows, sid):
         elif x.get("type") == "assistant":
             usage, ident = message.get("usage"), message.get("id")
             if ident and usage and any(k in usage for k in TOKEN_FIELDS):
-                responses[ident] = (t.date(), sum(usage.get(k, 0) or 0 for k in TOKEN_FIELDS))
+                parts = {name: usage[k] for k, name in TOKEN_FIELDS.items() if isinstance(usage.get(k), int)}
+                responses[ident] = t.date(), parts
             if role in ("root", "coordinator"):
                 for part in message.get("content") or []:
                     if isinstance(part, dict) and part.get("type") == "tool_use":
@@ -213,45 +240,49 @@ def claude(p, path, role, rows, sid):
         # Recover an hc envelope hidden by a paste placeholder only at its own time.
         for row in rows:
             secs, body = row["timestamp"]/1000, row.get("display", "")
-            pasted = bool(row.get("pastedContents"))
-            if pasted:
+            pasted = bool(row.get("pastedContents") or row.get("inlinePastes") or row.get("pasted_content"))
+            if row.get("pastedContents"):
                 for ref, value in row["pastedContents"].items():
                     if value.get("content"):
                         body = re.sub(r"\[Pasted text #" + re.escape(ref) + r"[^\]]*\]", lambda _: value["content"], body)
                 if "<hc" not in body:
                     body = next((v for k,v in requests.items() if abs(k - secs) < 1), body)
-            p.input(stamp(secs), role, body, paste=pasted)
-    totals = Counter()
-    for ident, (day, total) in responses.items():
+            uid, source = match(prompts, secs, body)
+            p.input(stamp(secs), role, body, message_id(row) or uid, pasted, source)
+    totals = defaultdict(Counter)
+    for ident, (day, parts) in responses.items():
         if ident not in p.seen:
-            totals[day] += total
+            totals[day].update(parts)
             p.seen.add(ident)
     return totals, role
 
 
-def claude_totals(p, path, role, rows, sid, cache):
-    # Only worker token totals are expensive and independent of the log.
-    # A replacement, append, truncation or change of parser invalidates the key.
+def cache_key(path):
     stat = path.stat()
-    key = hashlib.sha256(f"v1:{path}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()
+    return hashlib.sha256(f"v2:{path}:{stat.st_ino}:{stat.st_size}:{stat.st_mtime_ns}".encode()).hexdigest()
+
+
+def claude_totals(p, path, role, rows, sid, cache):
+    key = cache_key(path)
     worker = role not in ("root", "manager", "coordinator")
     if worker and key in cache:
-        totals = {date.fromisoformat(k): int(n) for k, n in cache[key].items()}
+        totals = {date.fromisoformat(k): parts for k, parts in cache[key].items()}
     else:
         totals, role = claude(p, path, role, rows, sid)
         if worker and totals:
             cache[key] = {day.isoformat(): n for day, n in totals.items()}
-    for day, total in totals.items():
-        p.tokens[day, role] += total
+    for day, parts in totals.items():
+        p.tokens[day, role] += sum(parts.values())
+        p.parts[day, role].update(parts)
 
 
-def token_cache():
+def token_cache(name="tokens.json"):
     folder = Path(tempfile.gettempdir()).resolve() / f"hm-stats-{os.getuid()}"
     try:
         folder.mkdir(mode=0o700, exist_ok=True)
         if folder.is_symlink() or folder.stat().st_uid != os.getuid() or folder.stat().st_mode & 0o077:
             return None, {}
-        path = folder / "tokens.json"
+        path = folder / name
         if not path.exists():
             return path, {}
         if inside(path, folder):
@@ -299,7 +330,12 @@ def read_claude(store, projects):
             except (OSError, ValueError, TypeError, AttributeError, OverflowError):
                 p.errors += 1
 
-    if saved and size != len(cache):
+    if size != len(cache):
+        save_cache(saved, cache)
+
+
+def save_cache(saved, cache):
+    if saved:
         try:
             with tempfile.NamedTemporaryFile("w", dir=saved.parent, delete=False) as target:
                 json.dump(cache, target)
@@ -308,13 +344,19 @@ def read_claude(store, projects):
             pass  # caching is optional
 
 
-def codex(p, path, role, history):
-    last = 0
+def codex(p, path, role, history, cache=None, indexed=None):
+    last, prior = 0, Counter()
+    totals, split = Counter(), defaultdict(Counter)
+    key = cache_key(path) if cache is not None else None
+    if key and key in cache:
+        for day, (total, parts) in cache[key].items():
+            p.tokens[date.fromisoformat(day), role] += total
+            p.parts[date.fromisoformat(day), role].update(parts)
+        return
     manager = role in ("manager", "root", "coordinator")
     if role == "manager":
         role = "coordinator" if any("You are the coordinator" in x["text"] for x in history[:1]) else "root"
-    for x in history if manager else ():
-        p.input(stamp(x["ts"]), role, x["text"])
+    prompts = defaultdict(list)
     for x in transcript(path, manager, codex=True):
         payload = x.get("payload") or {}
         t = stamp(x["timestamp"])
@@ -323,12 +365,34 @@ def codex(p, path, role, history):
             usage = (payload.get("info") or {}).get("total_token_usage") or {}
             value = usage.get("total_tokens")
             if isinstance(value, int) and value >= last:
-                p.tokens[t.date(), role] += value - last
+                totals[t.date()] += value - last
                 last = value
-        elif kind == "user_message" and not history:
-            p.input(t, role, payload.get("message", ""))
+                fresh, read, out = (usage.get(k) for k in ("input_tokens", "cached_input_tokens", "output_tokens"))
+                current = {"read": read, "output": out}
+                if isinstance(fresh, int) and isinstance(read, int) and fresh >= read:
+                    current["fresh"] = fresh - read
+                for name, amount in current.items():
+                    if isinstance(amount, int) and amount >= prior[name]:
+                        split[t.date()][name] += amount - prior[name]
+                        prior[name] = amount
+        elif kind == "message" and payload.get("role") == "user" and manager:
+            text = " ".join(c.get("text", "") for c in payload.get("content", []) if isinstance(c, dict))
+            prompts[signature(text)].append((t.timestamp(), message_id(payload), None))
+        elif kind == "user_message" and not history and manager:
+            p.input(t, role, payload.get("message", ""), message_id(payload))
         elif kind in ("function_call", "custom_tool_call"):
             p.write(t, payload.get("arguments") or payload.get("input") or "")
+    if not totals and indexed:
+        day, total = indexed
+        p.tokens[day, role] += total
+    for day, total in totals.items():
+        p.tokens[day, role] += total
+        p.parts[day, role].update(split[day])
+    if key and totals:
+        cache[key] = {day.isoformat(): (total, split[day]) for day, total in totals.items()}
+    for x in history if manager else ():
+        uid, _ = match(prompts, x["ts"], x["text"])
+        p.input(stamp(x["ts"]), role, x["text"], message_id(x) or uid, bool(x.get("pasted_content")))
 
 
 def read_codex(store, projects):
@@ -351,17 +415,21 @@ def read_codex(store, projects):
             sid = row.get("session_id")
             if sid in selected and not selected[sid][1]:
                 history[sid].append(row)
+    saved, cache = token_cache("codex-tokens.json")
+    size = len(cache)
     for sid, (p, worker, path, first, start, end, total) in selected.items():
         role = identify(p, worker, [first, *(x["text"] for x in history[sid])])
         if not role or not inside(path, store / "sessions"):
             continue
         try:
+            indexed = None
             if worker and total and stamp(start).date() == stamp(end).date():
-                p.tokens[stamp(start).date(), role] += total
-            else:
-                codex(p, path, role, history[sid])
+                indexed = stamp(start).date(), total
+            codex(p, path, role, history[sid], cache if worker else None, indexed)
         except (OSError, ValueError, TypeError, AttributeError, OverflowError):
             p.errors += 1
+    if size != len(cache):
+        save_cache(saved, cache)
 
 
 def read_sessions(home, projects, parent, account):
