@@ -9,7 +9,7 @@ One file, one message, then wait.
 1. **Commit.** `git status --short` is empty, or every leftover file is listed below with the reason it is left.
 2. **Write the handoff** where the project's rules say handoffs go. If they say nothing, write `handoff-<your branch>.md` at the top of your folder, leave it uncommitted and name it in your message, so the root decides where it is kept.
 3. **Send it:** `hc send <root> "handoff: <done | partly done | blocked>. <branch> at <full commit>. Details: <absolute path>"`.
-4. **Wait.** Do not close your terminal or start anything else.
+4. **Wait.** Do not close your terminal or start anything else. If hc refused the message, keep it for them as your rules say (`report`), and wait all the same.
 
 ## What the file says
 

@@ -192,9 +192,12 @@ It says how much of the week is used, or `unknown`, and what follows. A new job 
 - **Unknown** holds nothing. Log `Usage unknown · <the reason>`, once in the log and not at each job, and carry on. A figure that is old, or from a week that is over, is unknown.
 - **It is the figure of the account that the coordinator runs on.** Another account or another agent program has another limit. The command for each is in the profile, under `[usage:<wrapper>]` (section 4).
 
-### 7.6 Reports come straight to the root. No inbox
+### 7.6 Reports come straight to the root. No inbox to poll
 
-Workers report with `hc send <root> "…"`, and the message arrives as the root's next input, tagged with the sender. There is no inbox file, no shared folder to poll and no relay through another worker. With a coordinator they go to it, because it dispatched the worker, and the root hears none of them (7.17). A long report is a file in the worker's worktree, and the message carries its path. A report is the worker's word: read the actual file, diff or picture before repeating any of it. "Done" in `hc ls` means the worker's turn ended. It says nothing about whether the work is right.
+Workers report with `hc send <root> "…"`, and the message arrives as the root's next input, tagged with the sender. There is no inbox file, no shared folder to poll and no relay through another worker. With a coordinator they go to it, because it dispatched the worker, and the root hears none of them (7.17). A long report is a file in the worker's worktree, and the message carries its path.
+
+**A report that hc cannot type is kept.** While a permission question is on the reader's screen, hc refuses every message to it and keeps none. The worker then runs `coordinator report <root> "…"`, which puts the report in that terminal's letter box, in `~/.local/state/hivemind/mail/`. `coordinator wait` prints what is in the box before it waits, `status` and `board` say when something is there, and `coordinator inbox` reads it. A coordinator's box goes by its name, so the next coordinator of the project finds what the one before never read. A root without a coordinator runs `coordinator inbox` after every question the person answered on its screen.
+ A report is the worker's word: read the actual file, diff or picture before repeating any of it. "Done" in `hc ls` means the worker's turn ended. It says nothing about whether the work is right.
 
 ### 7.7 Several questions at once
 
@@ -609,7 +612,7 @@ Edit the source folder, never the installed copies, then run `install` again. If
 - **A lesson:** section 10.
 - **A pack:** a folder under `packs/` with any of `roles/`, `skills/` and `lessons/`. Put there what only one kind of project uses, and leave here what every project uses. Every pack is installed. A name already used here or in another pack stops the install.
 - **This guide:** after a real miss, add one short rule where it would have prevented the problem. Keep project-specific decisions in the project.
-- **Tests:** `python3 tests/test_hivemind.py`, `python3 tests/test_coordinator.py`, `python3 tests/test_jobs.py`, `python3 tests/test_guided_review.py` and `python3 tests/test_heavy.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
+- **Tests:** `python3 tests/test_hivemind.py`, `python3 tests/test_coordinator.py`, `python3 tests/test_jobs.py`, `python3 tests/test_mail.py`, `python3 tests/test_guided_review.py` and `python3 tests/test_heavy.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
 
 ## 12. What install touches, and limits
 
