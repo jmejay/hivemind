@@ -148,6 +148,7 @@ Make build and scratch copies slim the same way; whoever made one removes it onc
 - **Each job gets an ID that never changes or gets reused:** J1, J2, J3. Put it in the terminal name, the branch and the worktree folder (`j3-nettle-lamps`), on the terminal as a label, and at the start of every log line about it.
 - **Each running job owns its paths.** Give scope as folders and files, not as kinds of thing. No two running jobs own the same path. A file that several jobs need (a settings file, a changelog, a shared scene) gets one owner, and the others ask that owner through the root.
 - **Say what is out of scope** as plainly as what is in.
+- **The scope is checked at each commit.** `coordinator job open` writes the job's paths into its worktree's git folder and a pre-commit hook into the repository, if it has none. A commit with a file outside them, or one that changes or deletes what `--protect` names, is refused with the reason. A project's own hook is left alone, and the helper prints the one line it needs. It is a fence and not a lock: `--no-verify` goes round it, and the rules forbid that.
 - **Say what waits.** A job that builds on an open decision or on another job's result gets a line that says what it may do now, what it holds, and what releases it (`routing.md`, section 6). Everything else runs side by side.
 - Decisions are numbered D1, D2 and things for the person to try P1, P2, on the same never-reused rule (7.8).
 
@@ -612,7 +613,7 @@ Edit the source folder, never the installed copies, then run `install` again. If
 - **A lesson:** section 10.
 - **A pack:** a folder under `packs/` with any of `roles/`, `skills/` and `lessons/`. Put there what only one kind of project uses, and leave here what every project uses. Every pack is installed. A name already used here or in another pack stops the install.
 - **This guide:** after a real miss, add one short rule where it would have prevented the problem. Keep project-specific decisions in the project.
-- **Tests:** `python3 tests/test_hivemind.py`, `python3 tests/test_coordinator.py`, `python3 tests/test_jobs.py`, `python3 tests/test_mail.py`, `python3 tests/test_guided_review.py` and `python3 tests/test_heavy.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
+- **Tests:** `python3 tests/test_hivemind.py`, `python3 tests/test_coordinator.py`, `python3 tests/test_jobs.py`, `python3 tests/test_mail.py`, `python3 tests/test_scope.py`, `python3 tests/test_guided_review.py` and `python3 tests/test_heavy.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
 
 ## 12. What install touches, and limits
 

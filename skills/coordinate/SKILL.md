@@ -50,6 +50,8 @@ description: Use when you are a project's coordinator, at the start, after every
 
     - **`--scope` is paths,** from the top of the checkout, a folder with `/` at its end. It refuses a path that another running job owns (7.4). If two really must share one, say why: `--shared "J2 asked for one line in it"`.
     - **`--needs`** is what the job waits for, by number. The `waits for` line, with what is free now and what is held, is still yours to write (`routing.md`, section 6).
+    - **`--protect`** names what the job may add to but never change or delete: tests, baselines, reference pictures.
+    - **Commits in that worktree are then checked** against the scope, by a pre-commit hook that this writes. It says so, or says which line the project's own hook needs. When a job needs one more path: `coordinator job scope J3 --add game/strings/ --why "the menu needs its strings"`.
     - A blind reviewer has no record: log its line as before.
 
 A blind reviewer's command has the picture and the question and nothing else (the blind-review skill, and 7.5). Log its job's `subject` before you start it: the launcher checks that Herdr's label `where` names neither the project nor that subject (7.17). If you hear that one "is not blind, and was ended", do not use what it said.

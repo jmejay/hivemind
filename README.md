@@ -124,6 +124,7 @@ how to read the estimates and what remains unknown.
     python3 tests/test_coordinator.py
     python3 tests/test_jobs.py
     python3 tests/test_mail.py
+    python3 tests/test_scope.py
     python3 tests/test_guided_review.py
     python3 tests/test_heavy.py
     python3 tests/test_stats.py
