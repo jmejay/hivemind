@@ -39,6 +39,8 @@ the set of roles, rules and checks that keeps that team honest, and the loop tha
   it asks them one by one, with the proof, the choices and a recommendation, and writes down your words with the date
   and what they cover. A clear answer starts the next trial or fix at once. Merging, releasing and pushing are asked
   for one by one. Stop when you like and carry on in another session. [An example](examples/guided-review.md).
+- **The coordinator stays light.** Every step of an agent reads its whole conversation again. The coordinator weighs its own, and from 200,000 tokens
+  a step it empties it and takes its role again in the same terminal, from the job board, its letter box and the log.
 - **It stops before your limit does.** Before each new job the coordinator reads how much of the week is used, if your
   profile says how. From 85% new jobs wait, the running ones finish, and you are told.
 - **Parallel work without collisions.** One worktree for each worker, scope stated as paths, and work that
@@ -125,6 +127,7 @@ how to read the estimates and what remains unknown.
     python3 tests/test_mail.py
     python3 tests/test_scope.py
     python3 tests/test_lessons.py
+    python3 tests/test_refresh.py
     python3 tests/test_guided_review.py
     python3 tests/test_stats.py
 
