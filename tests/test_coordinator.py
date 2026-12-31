@@ -107,10 +107,11 @@ class PagesTest(Base):
 
     def test_every_command_shown_is_one_the_helper_has(self):
         shown = [shlex.split(line)[1:] for page in self.pages for line in fenced("sh", page) if re.match(r"(\S+/)?coordinator ", line)]
-        self.assertEqual({words[0] for words in shown}, {"start", "status", "log", "to-root", "discussed", "usage"})
+        self.assertEqual({words[0] for words in shown}, {"start", "status", "log", "to-root", "discussed", "usage", "job"})
         for words in shown:
-            usage = subprocess.run([sys.executable, "-B", str(SRC / "bin" / "coordinator"), words[0], "--help"], capture_output=True, text=True).stdout
-            self.assertIn(f"usage: coordinator {words[0]}", usage)
+            verb = words[:2] if words[0] == "job" else words[:1]  # `job open` has options of its own
+            usage = subprocess.run([sys.executable, "-B", str(SRC / "bin" / "coordinator"), *verb, "--help"], capture_output=True, text=True).stdout
+            self.assertIn(f"usage: coordinator {' '.join(verb)}", usage)
             for option in [word for word in words if word.startswith("--")]:
                 self.assertIn(option, usage, words)
 

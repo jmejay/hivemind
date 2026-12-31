@@ -73,7 +73,7 @@ It is built on Herdr and its `hc` command, which gives each worker its terminal.
 | `packs/gamedev/` | what a game uses: vehicle and environment artists who use `model-building` and `uv-and-paint` for vehicles and props, a track builder, gameplay, simulation and audio engineers, a game designer, a playtester, and their skills and lessons |
 | `protocol/` | the rules every worker gets with its role, and the coordinator's |
 | `profiles/` | which account, model and options each role starts with |
-| `install.py`, `bin/launch`, `bin/coordinator` | the installer, and the launcher and the coordinator's helper that it installs |
+| `install.py`, `bin/launch`, `bin/coordinator` | the installer, and the launcher and the coordinator's helper that it installs. The helper keeps a job store: one record for each job, and `coordinator board` for the open ones |
 | [`model-outcomes.md`](model-outcomes.md), [`examples/`](examples/project-context.md) | how well each model did on which job, a project context index to copy, how "what finished since I was away?" is answered, and [an evening with a coordinator](examples/coordinator.md) |
 
 A **pack** holds the roles, skills and lessons for one kind of project. `gamedev` is the only one so far.
@@ -121,6 +121,7 @@ how to read the estimates and what remains unknown.
 
     python3 tests/test_hivemind.py
     python3 tests/test_coordinator.py
+    python3 tests/test_jobs.py
     python3 tests/test_guided_review.py
     python3 tests/test_stats.py
 

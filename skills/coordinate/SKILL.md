@@ -8,7 +8,7 @@ description: Use when you are a project's coordinator, at the start, after every
 
 ## When you start, and after every loss
 
-1. Read the project's instructions, its context index and its decision list. Then read the dated run logs, the newest first, until you know every open job.
+1. Read the project's instructions, its context index and its decision list. Then `coordinator board`: every open job in a line each, from the job store, with what it waits for. Read the dated run logs, the newest first, only for what the board does not say: the jobs from before the store, and what was asked and answered.
 2. `coordinator status` says which workers are live, and who hears from each one.
 3. Compare the two. For each job that is open in the log: is its worker live, is its handoff there, is its commit on its branch (7.12)? hc is right about what runs, git about what is committed. Correct the log by adding a line, never by changing one.
 4. **What waits for the person:** `python3 ../guided-review/outstanding.py --logs <the folder of the logs>`, from this file's folder, lists it with what they put off. Send none of it up a second time.
@@ -42,7 +42,15 @@ description: Use when you are a project's coordinator, at the start, after every
     - **`--outlive-parent`** keeps the worker at work if you are lost.
     - **`--label job=J3`** is what the launcher goes by to find a second worker for the same job. Without it nothing starts.
 5. **Read what `run` printed.** `first_message` with `sent: false` means that the task did not arrive (7.10). A terminal that finished at once was refused: `hc read` it for the reason.
-6. **Log it:** the `dispatched` line, `J3 subject · Nettle`, and a `waits for` line for whatever is held (`routing.md`, section 6).
+6. **Put it in the job store,** which writes the `dispatched` line and `J3 subject · Nettle` in the log from the same record, so do not write those two yourself:
+
+    ```sh
+    coordinator job open J3 --role vehicle-artist --name j3-nettle-lamps --worktree /path/to/worktrees/j3-nettle-lamps --branch j3-nettle-lamps --base 1a2b3c4 --scope art/nettle/ docs/pictures/nettle/ --subject Nettle --needs D5
+    ```
+
+    - **`--scope` is paths,** from the top of the checkout, a folder with `/` at its end. It refuses a path that another running job owns (7.4). If two really must share one, say why: `--shared "J2 asked for one line in it"`.
+    - **`--needs`** is what the job waits for, by number. The `waits for` line, with what is free now and what is held, is still yours to write (`routing.md`, section 6).
+    - A blind reviewer has no record: log its line as before.
 
 A blind reviewer's command has the picture and the question and nothing else (the blind-review skill, and 7.5). Log its job's `subject` before you start it: the launcher checks that Herdr's label `where` names neither the project nor that subject (7.17). If you hear that one "is not blind, and was ended", do not use what it said.
 
@@ -68,7 +76,7 @@ In this order, each with its line in the log:
 4. **The dashboard file,** if the project has one: the job's entry, with its `subject`, its `kind` and what to `open` first. It goes in before the result line, because the panel shows a result as soon as that is in the log. Then run the two checks that `integrations/herdr-catchup/README.md` gives, in the source checkout that `manifest.json` names (section 10). Never fill in `decided`: that is the person's answer.
 5. **The outcome** (`routing.md`, section 5) and **the `result` line** (7.9), with its `subject` and the right word for `tell`. This is what puts it on the person's card. For `ready` and `decide`, `see` is the one full command or path from the handoff: check first that the path exists (7.14).
 6. **Release what waited for it,** if every condition in its `waits for` line is now met: a line in the log, and `hc send` to the worker with the version and commit. The helper refuses a `released` line while the person has not answered the decision it waits for. Then the worker stays held.
-7. **Close it** (7.16).
+7. **Close it** (7.16), and then in the store, which writes the `closed` line: `coordinator job close J3 "t4d killed and removed · branch kept, not merged"`. With `--dropped` for a job that was given up.
 8. **Send it up only if it is `decide` or `blocked`.** `ready`, `issue` and `history` are on the card, and the root finds them in the log.
 
 ## What goes up

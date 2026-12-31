@@ -227,6 +227,8 @@ J3 r1 read · "read J3" (the person, 28 Dec 18:20)
 J3 r1 decision · "yes, good in rain, join it" (the person, 28 Dec 18:40)
 ```
 
+**The job store.** With a coordinator, each job is also a small record outside the project: who works on it, where, its scope as paths, what it waits for and whether it is open. `coordinator job open` writes the record and the `dispatched` and `subject` lines from it, `coordinator job close` the `closed` line, and `coordinator board` lists the open jobs in a line each. Programs read the record, and people the log. The store is in `~/.local/state/hivemind/` (or under `XDG_STATE_HOME`), one folder for each project.
+
 The log is what lets a fresh root carry on (7.12). If it is not in the log, the next root does not know it. Every job is in it in full, routine ones too: dispatch, handoff, lessons, result and closing. What the person is shown is a choice made on top of it, and never a reason to leave a line out.
 
 #### Results: what the person is told
@@ -595,11 +597,11 @@ Edit the source folder, never the installed copies, then run `install` again. If
 - **A lesson:** section 10.
 - **A pack:** a folder under `packs/` with any of `roles/`, `skills/` and `lessons/`. Put there what only one kind of project uses, and leave here what every project uses. Every pack is installed. A name already used here or in another pack stops the install.
 - **This guide:** after a real miss, add one short rule where it would have prevented the problem. Keep project-specific decisions in the project.
-- **Tests:** `python3 tests/test_hivemind.py`, `python3 tests/test_coordinator.py` and `python3 tests/test_guided_review.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
+- **Tests:** `python3 tests/test_hivemind.py`, `python3 tests/test_coordinator.py`, `python3 tests/test_jobs.py` and `python3 tests/test_guided_review.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
 
 ## 12. What install touches, and limits
 
-`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/hivemind/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the examples, the skills with the files their headers name, the lessons, the launcher script, the coordinator's helper, one small file for each launcher and each role, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
+`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/hivemind/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the examples, the skills with the files their headers name, the lessons, the launcher script, the coordinator's helper, one small file for each launcher and each role, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. What the coordinator's helper keeps while it works, the job store, is not installed and not removed: it is in `~/.local/state/hivemind/`. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
 
 `python3 install.py uninstall` removes exactly the files in the manifest that are unchanged since install, leaves anything you edited where it is and tells you, and removes only folders that are then empty. Add `--dry-run` to see the list first.
 
