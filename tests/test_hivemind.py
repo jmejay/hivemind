@@ -572,8 +572,8 @@ class LessonPruningTest(Base):
         shutil.copytree(SRC, copy)
         path = copy / "lessons" / "all.md"
         have = sum(1 for line in path.read_text().splitlines() if line.startswith("- **"))
-        path.write_text(path.read_text() + "".join(
-            f"- **Made-up rule {n}.** Why. *Evidence:* nowhere, not yet located.\n" for n in range(30 + extra - have)))
+        path.write_text(re.sub(r"(?m)^Next number: \d+\.$", "Next number: 1000.", path.read_text()) + "".join(
+            f"- **all-{100 + n} · Made-up rule {n}.** Why. *Evidence:* nowhere, not yet located.\n" for n in range(30 + extra - have)))
         return copy
 
     def test_every_lessons_file_is_read_by_a_role_and_is_a_scope_that_the_pages_name(self):

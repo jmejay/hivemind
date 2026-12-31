@@ -15,11 +15,14 @@ For the coordinator:
     coordinator job open J3 --role R --name T --worktree DIR --branch B --base C --scope PATH ... [--needs J2 D5]
                                        put a job in the job store, and its `dispatched` line in the log
     coordinator job close J3 "what became of its terminal and its branch" [--dropped]
+    coordinator job lessons J3 --used all-4 engineering-2 [--wrong audio-3 --why "what happened"]
+                                       what a handoff says of the lessons it was given, by their numbers
     coordinator job scope J3 --add PATH ... [--protect PATH ...] --why "…"   give a running job more paths
 For both:
     coordinator status                 this project's live workers, and who hears from each
     coordinator board                  every open job in a few lines, from the job store: what a fresh coordinator reads first
     coordinator job show J3            one job's record
+    coordinator lessons [FILE ...]     how often each lesson was named as used or as wrong, in every project: what to prune first
     coordinator stats [week|today|all|YYYY-MM-DD]   local counts from run logs and identified sessions
     coordinator log "a line" ...       add lines to today's run log
     coordinator inbox [--keep]         the reports that hc could not type here, kept in this terminal's letter box
@@ -581,6 +584,54 @@ def job_scope(args: argparse.Namespace) -> int:
     record = store_of(project).widen(args.job, args.add, args.protect, " ".join((args.shared or "").split()))
     print(f"Wrote {append(folder, [f'{args.job} scope · now ' + ', '.join(record['scope']) + f' · {why}'])}")
     print(guarded(record))
+    return 0
+
+
+# --- lessons: counted from what the handoffs say, so that pruning goes by more than memory
+
+def known_lessons() -> dict[str, str]:
+    return jobs_module().lessons_in([INSTALLED / "lessons", *sorted(INSTALLED.glob("packs/*/lessons"))])
+
+
+def job_lessons(args: argparse.Namespace) -> int:
+    everything = terminals()
+    project, folder = log_destination(args.project, everything)
+    hm, known, why = jobs_module(), known_lessons(), " ".join((args.why or "").split())
+    if not (args.used or args.wrong):
+        raise Refused(f"say which, by their numbers: {SCRIPT} job lessons {args.job} --used all-4. A handoff that used none needs no line")
+    if strange := [number for number in (*args.used, *args.wrong) if number not in known]:
+        raise Refused(f"no lesson has the number {', '.join(strange)}. `{SCRIPT} lessons` lists them. Nothing was written")
+    if args.wrong and not why:
+        raise Refused("a lesson that was wrong needs one line on what happened: --why \"…\". Nothing was written")
+    used, wrong = (list(dict.fromkeys(numbers)) for numbers in (args.used, args.wrong))
+    store = store_of(project)
+    record = store.need(args.job)
+    noted = [*(record.get("lessons") or []), {"at": hm.now(), "used": used, "wrong": wrong, "why": why}]
+    store.change(args.job, "lessons noted", lessons=noted)
+    lines = [f'lesson used · {number} "{hm.short(known[number])}" · {args.job}' for number in used]
+    lines += [f'lesson wrong · {number} "{hm.short(known[number])}" · {args.job}: {why}' for number in wrong]
+    print(f"Wrote {append(folder, lines)}")
+    if wrong:
+        print("A lesson reported wrong is reviewed now, like a proposed one: correct it, remove it, or keep it and log why (section 10).")
+    return 0
+
+
+def lessons(args: argparse.Namespace) -> int:
+    """Every project's jobs count, because a lesson is read in all of them. It counts what was said, and proves nothing."""
+    hm, known = jobs_module(), known_lessons()
+    counts = hm.tally()
+    files = sorted({number.rpartition("-")[0] for number in known})
+    if strange := [name for name in args.file if name not in files]:
+        raise Refused(f"there is no lessons file {', '.join(strange)}. There are: {', '.join(files)}")
+    for name in args.file or files:
+        mine = {number: rule for number, rule in known.items() if number.rpartition("-")[0] == name}
+        print(f"{name}: {len(mine)} lessons, what to look at first when it is full at the top")
+        for number in hm.pruning_order(mine, counts):
+            one = counts.get(number)
+            said = f"used {one['used']}, wrong {one['wrong']}, last {one['last']}" if one else "never named"
+            print(f"  {number} · {said} · {hm.short(mine[number], 10)}")
+    if gone := sorted(number for number in counts if number not in known and (not args.file or number.rpartition("-")[0] in args.file)):
+        print("Named by a handoff, and no longer in any file: " + ", ".join(gone))
     return 0
 
 
@@ -1354,6 +1405,10 @@ def main(argv: list[str]) -> int:
     sub.add_argument("--launcher", help="its launcher, if not the role's usual one")
     sub.add_argument("--shared", metavar="WHY", help="why it may own a path that another running job owns")
     sub.add_argument("--protect", nargs="+", default=[], metavar="PATH", help="what it may add to but never change or delete: tests, baselines, reference pictures")
+    sub = kind("lessons", job_lessons, "for the coordinator: what a handoff says of the lessons it was given")
+    sub.add_argument("--used", nargs="+", default=[], metavar="NUMBER", help="each lesson that changed what the worker did: all-4")
+    sub.add_argument("--wrong", nargs="+", default=[], metavar="NUMBER", help="each one that was wrong, out of date or in its way")
+    sub.add_argument("--why", help="with --wrong: what happened, in one line")
     sub = kind("scope", job_scope, "for the coordinator: give a running job more paths")
     sub.add_argument("--add", nargs="+", default=[], metavar="PATH", help="more paths that it owns")
     sub.add_argument("--protect", nargs="+", default=[], metavar="PATH", help="more paths that it may add to but never change or delete")
@@ -1364,6 +1419,8 @@ def main(argv: list[str]) -> int:
     sub.add_argument("--dropped", action="store_true", help="it was given up, and not finished")
     kind("show", job_show, "one job's record")
     verb("board", board, "every open job in a few lines, from the job store")
+    one = verb("lessons", lessons, "how often each lesson was named as used or as wrong, in every project", project=False)
+    one.add_argument("file", nargs="*", help="only these lessons files: engineering, all")
     one = verb("report", report, "for a worker: send a report, or keep it in that terminal's letter box if hc refuses it", project=False)
     one.add_argument("to", help="the name or the address your task gives for reports")
     one.add_argument("message", nargs="+", help="the report, in quotes")

@@ -240,3 +240,44 @@ def refusal(rules: dict, outside: list[str], harmed: list[str]) -> str:
     lines.append("Take them out of the commit (git restore --staged <path>) and commit the rest. If the job needs them, say so to whoever "
                  "gave you the job, and wait: the scope is theirs to widen. Do not go round this with --no-verify.")
     return "\n".join(lines)
+
+
+# --- lessons: which ones the jobs' handoffs named as used, and which as wrong
+
+LESSON = re.compile(r"^- \*\*((?:[a-z][a-z0-9]*-)+[1-9]\d*) · (.+?)\*\*", re.M)
+
+
+def lessons_in(folders: list[Path]) -> dict[str, str]:
+    """Every lesson by its number, with its rule: from the installed lessons files, or the source's and its packs'."""
+    return {number: rule.strip() for folder in folders for path in sorted(folder.glob("*.md")) if path.stem != "README"
+            for number, rule in LESSON.findall(path.read_text())}
+
+
+def short(rule: str, words: int = 6) -> str:
+    said = rule.split()
+    return " ".join(said[:words]).rstrip(".,:;") if len(said) > words else rule.rstrip(".")
+
+
+def tally(home: Path | None = None) -> dict[str, dict]:
+    """For each lesson that any job of any project named: how often as used, how often as wrong, and when last."""
+    counts: dict[str, dict] = {}
+    for path in sorted((home or state_home()).glob("*/jobs/J*.json")):
+        try:
+            said = json.loads(path.read_text()).get("lessons") or []
+        except (OSError, ValueError):
+            continue
+        for note in said:
+            for kind in ("used", "wrong"):
+                for number in note.get(kind, []):
+                    one = counts.setdefault(number, {"used": 0, "wrong": 0, "last": ""})
+                    one[kind] += 1
+                    one["last"] = max(one["last"], note.get("at", "")[:10])
+    return counts
+
+
+def pruning_order(known: dict[str, str], counts: dict[str, dict]) -> list[str]:
+    """What goes first when a file is full, as far as counting can say: most often wrong, then never used, then longest unused."""
+    def place(number: str):
+        one = counts.get(number, {"used": 0, "wrong": 0, "last": ""})
+        return -one["wrong"], one["used"] > 0, one["last"], number
+    return sorted(known, key=place)

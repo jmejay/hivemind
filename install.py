@@ -23,6 +23,7 @@ import configparser
 import hashlib
 import json
 import os
+import re
 import shlex
 import shutil
 import subprocess
@@ -173,12 +174,31 @@ def load_profile(path: Path, home: Path) -> dict:
 
 
 def lesson_entries(path: Path) -> list[str]:
-    """The rule of each entry in a lessons file, with ' (unproven)' after one whose evidence was never found."""
+    """The rule of each entry in a lessons file, its number first, with ' (unproven)' after one whose evidence was never found."""
     out = []
     for line in path.read_text().splitlines():
         if line.startswith("- **"):
             rule = line[4:].partition("**")[0].strip()
             out.append(rule + (" (unproven)" if UNPROVEN in line else ""))
+    return out
+
+
+def lesson_numbers(path: Path) -> list[str]:
+    """What is wrong with the numbers of a lessons file. An entry is `- **<file>-<n> · The rule.**`, and a number is given once:
+    the file says which comes next, so that one is not used again after its entry has gone, and counts of the two do not mix."""
+    said = re.search(r"^Next number: (\d+)\.$", path.read_text(), re.M)
+    if not said:
+        return [f"{path.relative_to(SRC)} has no line 'Next number: <n>.' under its title"]
+    out, seen = [], set()
+    for rule in lesson_entries(path):
+        number = re.match(rf"{re.escape(path.stem)}-([1-9]\d*) · \S", rule)
+        if not number:
+            out.append(f"{path.relative_to(SRC)}: \"{rule[:40]}\" has no number. Start it with '{path.stem}-{said[1]} · ' and raise 'Next number'")
+        elif number[1] in seen:
+            out.append(f"{path.relative_to(SRC)}: {path.stem}-{number[1]} is there twice")
+        elif int(number[1]) >= int(said[1]):
+            out.append(f"{path.relative_to(SRC)}: {path.stem}-{number[1]} is not below 'Next number: {said[1]}.'. Raise that line")
+        seen.add(number[1] if number else None)
     return out
 
 
@@ -194,6 +214,8 @@ def check_lessons() -> None:
         raise Problem(f"a lessons file holds at most {LESSON_LIMIT} entries: " + "; ".join(over)
                       + f". Merge two entries or remove one in the same commit ('{Path(__file__).name} lessons' "
                         "lists them; the guide, section 10, says which goes first)")
+    if unnumbered := [fault for path in lesson_files().values() for fault in lesson_numbers(path)]:
+        raise Problem("every lesson has a number of its own, by which handoffs name it: " + "; ".join(unnumbered))
 
 
 def lesson_warnings() -> list[str]:
@@ -540,8 +562,9 @@ def lessons(args, env: dict) -> int:
         full = ("  FULL: the next lesson needs one merged or removed" if len(entries) >= LESSON_LIMIT
                 else "  NEARLY FULL: prune it now" if len(entries) >= LESSON_WARN else "")
         print(f"{name}: {len(entries)} of {LESSON_LIMIT} ({path.relative_to(SRC)}){full}")
-        for number, rule in enumerate(entries, 1):
-            print(f"  {number}. {rule}")
+        for rule in entries:
+            print(f"  {rule}")
+        print("  " + next((line for line in path.read_text().splitlines() if line.startswith("Next number:")), "Next number: missing"))
     return 0
 
 
