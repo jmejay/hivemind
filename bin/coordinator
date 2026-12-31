@@ -15,6 +15,7 @@ For the coordinator:
     coordinator job open J3 --role R --name T --worktree DIR --branch B --base C --scope PATH ... [--needs J2 D5]
                                        put a job in the job store, and its `dispatched` line in the log
     coordinator job close J3 "what became of its terminal and its branch" [--dropped]
+    coordinator job scope J3 --add PATH ... [--protect PATH ...] --why "…"   give a running job more paths
 For both:
     coordinator status                 this project's live workers, and who hears from each
     coordinator board                  every open job in a few lines, from the job store: what a fresh coordinator reads first
@@ -28,6 +29,7 @@ Run by the system itself:
     coordinator check TERMINAL         bin/launch asks whether this terminal may start as the role it was given
     coordinator watch                  tell whoever took a lost parent's place what hc would have told the parent
     coordinator clock                  tell the coordinator when a job has run four hours
+    coordinator scope-check            git's pre-commit hook asks whether this commit stays inside its job's paths
 
 hc decides who hears that a terminal is blocked or has ended: its parent, by address, set once when it starts. And the first
 message names whoever ran `hc run`, not `--parent`. So a worker reports to the coordinator only if the coordinator itself
@@ -542,9 +544,10 @@ def job_open(args: argparse.Namespace) -> int:
     hm = jobs_module()
     facts = {"subject": args.subject, "role": args.role, "launcher": args.launcher, "terminal": args.name, "worktree": worktree,
              "branch": args.branch, "base": args.base}
-    record = store_of(project).open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()))
+    record = store_of(project).open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()), args.protect)
     lines = [hm.dispatched_line(record)] + ([f"{args.job} subject · {args.subject}"] if args.subject else [])
     print(f"Wrote {append(folder, lines)}")
+    print(guarded(record))
     if record["needs"]:
         print(f"{args.job} waits for {', '.join(record['needs'])}. The `waits for` line, with what is free now and what is held, is yours to write.")
     return 0
@@ -560,8 +563,87 @@ def job_close(args: argparse.Namespace) -> int:
                       "Nothing was written")
     if store.need(args.job)["status"] != hm.OPEN:
         raise Refused(f"{args.job} is {store.need(args.job)['status']} already. Nothing was written")
-    store.change(args.job, "dropped" if args.dropped else "closed", status=hm.DROPPED if args.dropped else hm.CLOSED, closed=hm.now())
+    record = store.change(args.job, "dropped" if args.dropped else "closed", status=hm.DROPPED if args.dropped else hm.CLOSED, closed=hm.now())
+    try:  # its worktree is anybody's again, for the merge or the next job
+        (git_folder(record["worktree"]) / hm.GUARD).unlink()
+    except (OSError, Refused):
+        pass
     print(f"Wrote {append(folder, [f'{args.job} closed · ' + ('dropped: ' if args.dropped else '') + note])}")
+    return 0
+
+
+def job_scope(args: argparse.Namespace) -> int:
+    everything = terminals()
+    project, folder = log_destination(args.project, everything)
+    why = " ".join(args.why.split())
+    if not why or not (args.add or args.protect):
+        raise Refused(f"say which paths, and in one line why: {SCRIPT} job scope {args.job} --add PATH --why \"…\". Nothing was written")
+    record = store_of(project).widen(args.job, args.add, args.protect, " ".join((args.shared or "").split()))
+    print(f"Wrote {append(folder, [f'{args.job} scope · now ' + ', '.join(record['scope']) + f' · {why}'])}")
+    print(guarded(record))
+    return 0
+
+
+# --- the scope guard: a commit in a job's worktree holds only that job's paths
+
+def git_in(folder: str, *args: str) -> str:
+    env = {name: value for name, value in os.environ.items() if not name.startswith("GIT_")}
+    done = run("git", "-C", folder, *args, env={**env, "LC_ALL": "C"})
+    if done.returncode:
+        raise Refused(f"git {' '.join(args)} failed in {folder}: {done.stderr.strip()}")
+    return done.stdout.strip()
+
+
+def git_folder(worktree: str) -> Path:
+    """The worktree's own git folder: what is written there is that worktree's, and is in no commit."""
+    return Path(git_in(worktree, "rev-parse", "--absolute-git-dir"))
+
+
+def guarded(record: dict) -> str:
+    """Writes the job's paths where the hook finds them, and the hook if the project has none. Says what it did, or what is left to do."""
+    hm, worktree = jobs_module(), record["worktree"]
+    try:
+        (git_folder(worktree) / hm.GUARD).write_text(hm.guard_text(record))
+        if git_in(worktree, "config", "--get", "--default", "", "core.hooksPath"):
+            return (f"The scope is written, but nothing checks it: this project keeps its hooks in a folder of its own (core.hooksPath). "
+                    f"For commits to be checked, its pre-commit hook needs this line: {SCRIPT} scope-check || exit 1")
+        hook = Path(worktree, git_in(worktree, "rev-parse", "--git-path", "hooks/pre-commit"))
+        if hook.exists() and hm.HOOK_MARK not in hook.read_text(errors="replace"):
+            return (f"The scope is written, but nothing checks it: {hook} is the project's own, and was left alone. "
+                    f"For commits to be checked, it needs this line: {SCRIPT} scope-check || exit 1")
+        hook.parent.mkdir(parents=True, exist_ok=True)
+        hook.write_text(hm.hook_text(str(SCRIPT)))
+        hook.chmod(0o755)
+    except (OSError, Refused) as why:
+        return f"The scope guard could not be set up, and commits in {worktree} are not checked: {why}"
+    return f"Commits in {worktree} are checked against the scope of {record['id']}."
+
+
+def scope_check(args: argparse.Namespace) -> int:
+    """Asked by git, in the worktree and with git's own variables. No hc: a commit must not wait for it. Where no job has
+    written its paths, and in the middle of a merge or a rebase, everything is let through."""
+    def git(*words: str) -> str:
+        done = run("git", *words)
+        if done.returncode:
+            raise Refused(done.stderr.strip())
+        return done.stdout
+
+    hm = jobs_module()
+    try:
+        folder = Path(git("rev-parse", "--absolute-git-dir").strip())
+        rules = json.loads((folder / hm.GUARD).read_text())
+        if any((folder / name).exists() for name in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")):
+            return 0
+        words = git("diff", "--cached", "--name-status", "--no-renames", "-z").split("\0")
+    except FileNotFoundError:
+        return 0
+    except (Refused, OSError, ValueError, subprocess.SubprocessError) as why:
+        print(f"hivemind scope guard: the commit could not be checked ({why}). It was let through: tell whoever gave you the job.", file=sys.stderr)
+        return 0
+    outside, harmed = hm.judge(rules, list(zip(words[0::2], words[1::2])))
+    if outside or harmed:
+        print(hm.refusal(rules, outside, harmed), file=sys.stderr)
+        return 1
     return 0
 
 
@@ -1271,6 +1353,12 @@ def main(argv: list[str]) -> int:
     sub.add_argument("--subject", help="the card it is on")
     sub.add_argument("--launcher", help="its launcher, if not the role's usual one")
     sub.add_argument("--shared", metavar="WHY", help="why it may own a path that another running job owns")
+    sub.add_argument("--protect", nargs="+", default=[], metavar="PATH", help="what it may add to but never change or delete: tests, baselines, reference pictures")
+    sub = kind("scope", job_scope, "for the coordinator: give a running job more paths")
+    sub.add_argument("--add", nargs="+", default=[], metavar="PATH", help="more paths that it owns")
+    sub.add_argument("--protect", nargs="+", default=[], metavar="PATH", help="more paths that it may add to but never change or delete")
+    sub.add_argument("--shared", metavar="WHY", help="why it may own a path that another running job owns")
+    sub.add_argument("--why", required=True, help="one line why, in quotes")
     sub = kind("close", job_close, "for the coordinator: close a job in the job store, and write its `closed` line")
     sub.add_argument("note", nargs="*", help="what became of its terminal and its branch, in quotes")
     sub.add_argument("--dropped", action="store_true", help="it was given up, and not finished")
@@ -1287,12 +1375,13 @@ def main(argv: list[str]) -> int:
     verb("check", check, "asked by bin/launch", project=False).add_argument("terminal")
     verb("guard", guard, "started by `check`, for as long as a blind reviewer lives", project=False).add_argument("terminal")
     verb("watch", watch, "started by `start`, for workers whose parent is gone")
+    verb("scope-check", scope_check, "asked by git's pre-commit hook in a job's worktree", project=False)
     verb("clock", clock, "started by itself, for as long as the project has a job: says when one has run four hours")
     args = parser.parse_args(argv)
     try:
         return args.does(args)
     except (Refused, OSError, subprocess.SubprocessError, *wrong()) as why:
-        print(why if args.verb == "check" else f"hivemind coordinator: {why}", file=sys.stderr)
+        print(why if args.verb in ("check", "scope-check") else f"hivemind coordinator: {why}", file=sys.stderr)
         return 1
 
 

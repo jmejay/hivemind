@@ -119,8 +119,8 @@ class Store:
             draft.write("\n")
         os.replace(draft.name, self.path(record["id"]))
 
-    def open(self, job: str, facts: dict, scope: list[str], needs: list[str], shared: str = "") -> dict:
-        scope = list(dict.fromkeys(clean(path) for path in scope))
+    def open(self, job: str, facts: dict, scope: list[str], needs: list[str], shared: str = "", protect: list[str] = ()) -> dict:
+        scope, protect = (list(dict.fromkeys(clean(path) for path in paths)) for paths in (scope, protect))
         for need in needs:
             if not NEED.fullmatch(need) or need == job:
                 raise Wrong(f"a job waits for other jobs, decisions or trials by their numbers (J2, D5, P1), and not for {need!r}")
@@ -133,9 +133,28 @@ class Store:
                 said = "; ".join(f"{owner} owns {theirs}" for owner, theirs, _ in taken[:3])
                 raise Wrong(f"no two running jobs own the same path, and {said}. Give {job} other paths, close that job first, "
                             "or say why they may share with --shared \"…\". Nothing was written")
-            record = {"id": job, "status": OPEN, **{name: facts.get(name) or "" for name in FIELDS}, "scope": scope,
+            record = {"id": job, "status": OPEN, **{name: facts.get(name) or "" for name in FIELDS}, "scope": scope, "protect": protect,
                       "needs": list(dict.fromkeys(needs)), "shared": shared, "opened": now(), "closed": "", "events": []}
             self.note(record, "opened")
+            self.put(record)
+        return record
+
+    def widen(self, job: str, scope: list[str], protect: list[str], shared: str = "") -> dict:
+        """More paths for a job that runs. What it has is never taken away here: a worker may have built on it."""
+        scope, protect = (list(dict.fromkeys(clean(path) for path in paths)) for paths in (scope, protect))
+        with self.locked():
+            record = self.need(job)
+            if record["status"] != OPEN:
+                raise Wrong(f"{job} is {record['status']}, and only a running job has a scope. Nothing was written")
+            taken = [(other["id"], theirs) for other in self.all() if other["status"] == OPEN and other["id"] != job
+                     for theirs in other["scope"] for mine in scope if overlap(theirs, mine)]
+            if taken and not shared:
+                said = "; ".join(f"{owner} owns {theirs}" for owner, theirs in taken[:3])
+                raise Wrong(f"no two running jobs own the same path, and {said}. Say why they may share with --shared \"…\". Nothing was written")
+            record["scope"] = list(dict.fromkeys(record["scope"] + scope))
+            record["protect"] = list(dict.fromkeys(record.get("protect", []) + protect))
+            record["shared"] = shared or record["shared"]
+            self.note(record, "scope widened")
             self.put(record)
         return record
 
@@ -183,3 +202,41 @@ def board_line(record: dict, waits: list[str], runs: str) -> str:
         parts.append("waits for " + ", ".join(waits))
     parts.append("scope " + ", ".join(record["scope"]))
     return " · ".join(parts)
+
+
+# --- the scope guard: what a commit in a job's worktree may hold (bin/coordinator scope-check, run by git's pre-commit hook)
+
+GUARD = "hivemind-scope.json"  # in the worktree's own git folder: beside its HEAD, never in a commit, and of that worktree only
+HOOK_MARK = "# hivemind scope guard"
+
+
+def guard_text(record: dict) -> str:
+    return json.dumps({"job": record["id"], "allow": record["scope"], "protect": record.get("protect", [])}, indent=1) + "\n"
+
+
+def hook_text(helper: str) -> str:
+    """Lets every commit through when the helper is gone, so that an uninstall never stops a project's commits."""
+    import shlex
+    return (f"#!/bin/sh\n{HOOK_MARK}: a job's commit stays inside the paths it was given. Written by hivemind's coordinator.\n"
+            f"helper={shlex.quote(helper)}\n"
+            '[ -f "$helper" ] && command -v python3 >/dev/null 2>&1 || exit 0\n'
+            'exec python3 -I -B "$helper" scope-check\n')
+
+
+def judge(rules: dict, staged: list[tuple[str, str]]) -> tuple[list[str], list[str]]:
+    """Of what a commit holds, as (status, path): the paths outside the job's scope, and the protected ones it changes or deletes.
+    A new file among the protected ones is new evidence, and is let through if it is in scope."""
+    outside = [path for _status, path in staged if not any(covers(pattern, path) for pattern in rules["allow"])]
+    harmed = [path for status, path in staged if status[:1] != "A" and any(covers(pattern, path) for pattern in rules.get("protect", []))]
+    return outside, harmed
+
+
+def refusal(rules: dict, outside: list[str], harmed: list[str]) -> str:
+    lines = [f"hivemind scope guard: {rules['job']} may not commit this, and nothing was committed."]
+    if outside:
+        lines.append(f"  outside its scope ({', '.join(rules['allow'])}): {', '.join(outside)}")
+    if harmed:
+        lines.append(f"  protected, and not to be changed or deleted: {', '.join(harmed)}")
+    lines.append("Take them out of the commit (git restore --staged <path>) and commit the rest. If the job needs them, say so to whoever "
+                 "gave you the job, and wait: the scope is theirs to widen. Do not go round this with --no-verify.")
+    return "\n".join(lines)
