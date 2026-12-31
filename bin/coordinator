@@ -12,6 +12,8 @@ For the coordinator:
     coordinator usage                  before each new job: how much of the week is used, and whether to hold it
     coordinator wait                   `hc wait` for news from the workers, with the clock and the watch put back if they were lost
     coordinator look J3 "goes on" "why"   its look at a job that is due: split, lighter or goes on
+    coordinator weight                 how many tokens it reads at each step now, and from where it should start afresh
+    coordinator refresh "what is half done"   empty its own conversation and take its role again, in the same terminal
     coordinator job open J3 --role R --name T --worktree DIR --branch B --base C --scope PATH ... [--needs J2 D5]
                                        put a job in the job store, and its `dispatched` line in the log
     coordinator job close J3 "what became of its terminal and its branch" [--dropped]
@@ -32,6 +34,7 @@ Run by the system itself:
     coordinator check TERMINAL         bin/launch asks whether this terminal may start as the role it was given
     coordinator watch                  tell whoever took a lost parent's place what hc would have told the parent
     coordinator clock                  tell the coordinator when a job has run four hours
+    coordinator refreshing TERMINAL    started by `refresh`: empties that terminal once its turn has ended, and gives it its role again
     coordinator scope-check            git's pre-commit hook asks whether this commit stays inside its job's paths
 
 hc decides who hears that a terminal is blocked or has ended: its parent, by address, set once when it starts. And the first
@@ -74,6 +77,13 @@ LINES, WIDTH = 2, 120  # how much of the root's conversation a summary may take.
 FOUR_HOURS = 4 * 3600 * 1000  # in thousandths of a second, as hc counts
 CHOICES = ("split", "lighter", "goes on")  # what a look at a job can come to
 TICK = 30  # seconds between the clock's questions to hc. Four hours need no haste, and the computer has other work
+FRESH_AT = 200_000  # tokens read at each step from which a coordinator is asked to start afresh, unless the profile says another figure
+REMIND = 30 * 60 * 1000  # thousandths of a second between two reminders of that
+REFRESHED = ("Your conversation was emptied to keep it small, because you ran `refresh`. Nothing new is authorised with this message. "
+             "You are the same coordinator in the same terminal, and your workers report to you as before. Do not read the guide, the "
+             "routing page or the dated logs through again: open a section when a step names it. Read, in this order: the coordinate "
+             "skill, `{script} board`, `{script} inbox`, what waits for the person (the skill's step 4), and the run log from its last "
+             "`Coordinator refreshed` line on. Then carry on from the first unfinished step.")
 
 
 class Refused(Exception):
@@ -439,6 +449,12 @@ def found(chief: dict, args: argparse.Namespace, project: str, text: str, alive:
         relabel(chief, f"root={ME}")
     if args.log:
         relabel(chief, f"log={log_folder(project, {}, args.log)}")
+    if label(chief, "fresh") == "pending" and state(chief) in ("idle", "done"):  # emptied, and the helper could not give it its role
+        if why := send(chief["address"], f"{role_text()}\n\n{text}"):
+            raise Refused(f"it was emptied and its role could not be sent: {why}")
+        relabel(chief, f"fresh={now_ms()}")
+        print(f"{named(chief)}, the coordinator of {project}, has its role and your text again.")
+        return 0
     if (chief.get("first_message") or {}).get("sent") is False and not chief["turn"] and not label(chief, "briefed"):
         if state(chief) == "blocked":
             return still_asking(chief)
@@ -819,6 +835,168 @@ def inbox(args: argparse.Namespace) -> int:
     return 0
 
 
+# --- weight: every step reads the whole conversation again, so a coordinator that has grown heavy starts afresh from the record
+
+def fresh_rules(me: dict) -> dict:
+    """What the profile says for the account this coordinator runs on: where its sessions are kept and what empties one."""
+    profile = installed_profile()
+    try:
+        wrapper = (INSTALLED / "launchers" / (label(me, "launcher") or profile["roles"]["coordinator"])).read_text().splitlines()[0]
+    except (OSError, KeyError, IndexError):
+        raise Unknown("the installed profile does not say which launcher this coordinator has")
+    if not profile.has_section(f"fresh:{wrapper}"):
+        raise Unknown(f"the profile has no [fresh:{wrapper}], so it is not known where that program keeps its sessions")
+    rules = dict(profile[f"fresh:{wrapper}"])
+    try:
+        rules["at"] = int(rules.get("at") or FRESH_AT)
+    except ValueError:
+        raise Unknown(f"[fresh:{wrapper}] at is not a number of tokens")
+    return rules
+
+
+def session_of(me: dict, rules: dict) -> Path:
+    """The record of this coordinator's conversation: the newest one in its folder that opens with its own first message. A
+    conversation that was emptied has a new record, which opens with the message it got then."""
+    if not rules.get("sessions"):
+        raise Unknown("the profile's [fresh:…] names no sessions folder")
+    store = Path(os.path.expanduser(rules["sessions"])) / "projects"
+    folder = Path(os.path.realpath(store)) / re.sub("[^A-Za-z0-9]", "-", os.path.realpath(me["cwd"]))
+    marker = f"You are {me['name']}. The root is".encode()
+    try:
+        records = sorted(folder.glob("*.jsonl"), key=lambda path: path.stat().st_mtime, reverse=True)[:30]
+    except OSError:
+        records = []
+    for path in records:
+        try:
+            with path.open("rb") as record:
+                opening = record.read(2**22)
+        except OSError:
+            continue
+        if any(marker in line and b'"tool_result"' not in line[:600] for line in opening.split(b"\n")):
+            return path
+    raise Unknown(f"no session record in {folder} opens with this coordinator's first message")
+
+
+def weight_of(me: dict, rules: dict) -> int:
+    """The tokens that the last step read: what it was sent, with what came from the cache. Read from the end of the record,
+    which can be hundreds of megabytes."""
+    path = session_of(me, rules)
+    try:
+        with path.open("rb") as record:
+            end, rest = record.seek(0, os.SEEK_END), b""
+            while end > 0 and path.stat().st_size - end < 2**26:
+                start = max(0, end - 2**20)
+                record.seek(start)
+                lines = (record.read(end - start) + rest).split(b"\n")
+                rest, end = (lines[0], start) if start else (b"", 0)
+                for line in reversed(lines[1:] if start else lines):
+                    if b'"usage"' in line and b'"assistant"' in line[:600]:
+                        said = json.loads(line)
+                        usage = (said.get("message") or {}).get("usage") or {}
+                        if not said.get("isSidechain") and usage:
+                            return sum(int(usage.get(name) or 0) for name in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens"))
+    except (OSError, ValueError, TypeError, AttributeError):
+        pass
+    raise Unknown(f"{path} has no step with its tokens yet")
+
+
+def heavy(me: dict) -> str | None:
+    """What to tell a coordinator whose conversation has reached the figure, or None. Unknown is no reason to say anything."""
+    try:
+        rules = fresh_rules(me)
+        tokens = weight_of(me, rules)
+    except Unknown:
+        return None
+    if tokens < rules["at"] or not rules.get("clear"):
+        return None
+    return (f"Your conversation is {tokens // 1000}k tokens now, and every step of yours reads all of it again. From {rules['at'] // 1000}k "
+            f"you start afresh. When no review or dispatch is half done: write in the log what it does not have yet, then run\n"
+            f"{SCRIPT} refresh \"<what is half done, in a line or two, or: nothing half done>\"\nand end your turn. "
+            "This terminal is then emptied and gets its role again. Your workers, your name and your letter box stay as they are.")
+
+
+def weight(args: argparse.Namespace) -> int:
+    me = terminals().get(ME)
+    if protocol(me) != "coordinator":
+        raise Refused("only a coordinator's terminal is weighed: of any other it is not known which session is its own")
+    try:
+        rules = fresh_rules(me)
+        tokens = weight_of(me, rules)
+    except Unknown as why:
+        print(f"unknown: {why}. Nothing is asked of you.")
+        return 0
+    print(f"{tokens // 1000}k tokens are read at each step of this conversation. " + (
+        f"From {rules['at'] // 1000}k you start afresh: {SCRIPT} refresh \"<what is half done>\"" if tokens >= rules["at"]
+        else f"Below {rules['at'] // 1000}k: carry on."))
+    return 0
+
+
+def refresh(args: argparse.Namespace) -> int:
+    everything = terminals()
+    me = live(everything).get(ME)
+    if protocol(me) != "coordinator":
+        raise Refused("only a coordinator empties its own conversation with this. A root is the person's to start anew")
+    notes = " ".join(" ".join(args.notes).split())
+    if not notes:
+        raise Refused(f"say what is half done, in a line or two, or that nothing is: {SCRIPT} refresh \"…\". The next you reads it first. "
+                      "Nothing was done")
+    try:
+        rules = fresh_rules(me)
+    except Unknown as why:
+        raise Refused(f"{why}. Nothing was done. If you must start afresh, ask the root to replace you (7.17)")
+    if not rules.get("clear"):
+        raise Refused("the profile's [fresh:…] does not say what empties a conversation (clear = /clear). Nothing was done")
+    project = project_of(me["cwd"]) or me["cwd"]
+    try:
+        was = f"{weight_of(me, rules) // 1000}k tokens a step"
+    except Unknown:
+        was = "weight unknown"
+    subprocess.Popen([sys.executable, "-I", "-B", str(SCRIPT), "refreshing", me["address"], "--clear", rules["clear"], "--notes", notes,
+                      "--was", was, "--project", project], start_new_session=True, cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                     stderr=subprocess.DEVNULL)
+    print("End your turn now, and run nothing more: when this terminal is quiet it is emptied, and you get your role and your own note "
+          "again. The log gets a line when that is done.")
+    return 0
+
+
+def quiet(address: str, after: int, seconds: int) -> dict | None:
+    """The terminal, once its turn `after` is over and nothing is asked on its screen. None if that does not come in time, or it ended."""
+    until = time.time() + seconds
+    while time.time() < until:
+        try:
+            terminal = terminals().get(address)
+        except Refused:
+            terminal = {"state": "live", "turn": -1}
+        if not terminal or terminal["state"] != "live":
+            return None
+        if (terminal.get("turn") or 0) >= after and state(terminal) in ("idle", "done"):
+            return terminal
+        time.sleep(1)
+    return None
+
+
+def refreshing(args: argparse.Namespace) -> int:
+    """No terminal of its own, so that it outlasts the turn that asked for it. What it types comes from nobody."""
+    os.environ.pop("HC_TERMINAL_ID", None)
+    me = quiet(args.terminal, 0, 600)
+    if not me or protocol(me) != "coordinator":
+        return 1  # it went on working, or asks the person something: it is reminded at a later wait
+    name, root, logs, turn = me["name"], label(me, "root"), label(me, "log"), me.get("turn") or 0
+    relabel(me, "fresh=pending")
+    why = send(me["address"], args.clear)
+    if why is None:
+        time.sleep(2)  # the program empties itself before it takes the next line
+        text = (f"Project: {args.project}. You are {name}. The root is {root}. Run log: {logs}/worker-log-<date>.md. "
+                f"{REFRESHED.format(script=SCRIPT)} Your own note from before: {args.notes}")
+        why = "it did not come to rest" if not quiet(me["address"], turn + 1, 60) else send(me["address"], f"{role_text()}\n\n{text}")
+    if why is None:
+        relabel(me, f"fresh={now_ms()}")
+        append(Path(logs), [f"Coordinator refreshed · {name} · {args.was} · half done: {args.notes}"])
+        return 0
+    send(root, f"{me['address']} {name} was to start afresh and has not got its role back ({why}). Give it back: {SCRIPT} start")
+    return 1
+
+
 # --- usage: asked before each new job
 
 def installed_profile() -> configparser.ConfigParser:
@@ -1062,6 +1240,10 @@ def wait(args: argparse.Namespace) -> int:
         look_after(project, everything)
     if said := letters(everything):  # what came while a question was on this screen: there is news already
         print("\n".join([f"{len(said)} kept report(s), which hc could not type here when they were sent:", *said]))
+        return 0
+    if chief and chief["address"] == ME and now_ms() - int(label(chief, "weighed") or 0) >= REMIND and (said := heavy(chief)):
+        relabel(chief, f"weighed={now_ms()}")  # said once in a while and not at every wait, which would itself be steps
+        print(said)
         return 0
     os.execvp("hc", ["hc", "wait", "--children", "any", "--timeout", str(args.timeout)])
 
@@ -1432,6 +1614,14 @@ def main(argv: list[str]) -> int:
     verb("check", check, "asked by bin/launch", project=False).add_argument("terminal")
     verb("guard", guard, "started by `check`, for as long as a blind reviewer lives", project=False).add_argument("terminal")
     verb("watch", watch, "started by `start`, for workers whose parent is gone")
+    verb("weight", weight, "for the coordinator: how many tokens it reads at each step, and from where it starts afresh", project=False)
+    one = verb("refresh", refresh, "for the coordinator: empty its own conversation and take its role again, in the same terminal", project=False)
+    one.add_argument("notes", nargs="*", help="what is half done, in a line or two, in quotes")
+    one = verb("refreshing", refreshing, "started by `refresh`")
+    one.add_argument("terminal")
+    one.add_argument("--clear", required=True)
+    one.add_argument("--notes", required=True)
+    one.add_argument("--was", default="weight unknown")
     verb("scope-check", scope_check, "asked by git's pre-commit hook in a job's worktree", project=False)
     verb("clock", clock, "started by itself, for as long as the project has a job: says when one has run four hours")
     args = parser.parse_args(argv)

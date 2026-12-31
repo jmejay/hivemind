@@ -157,6 +157,16 @@ def load_profile(path: Path, home: Path) -> dict:
             raise Problem(f"{path}: [{section}]: no launcher has the wrapper '{wrapper}'")
         if section.startswith("usage:") and not conf[section].get("command", "").strip():
             raise Problem(f"{path}: [{section}] needs command = <what prints how much of the week is used>")
+    for section in conf.sections():
+        wrapper = section.partition("fresh:")[2]
+        if not section.startswith("fresh:"):
+            continue
+        if wrapper not in {launcher["wrapper"] for launcher in launchers.values()}:
+            raise Problem(f"{path}: [{section}]: no launcher has the wrapper '{wrapper}'")
+        if not conf[section].get("clear", "").strip() or not conf[section].get("sessions", "").strip():
+            raise Problem(f"{path}: [{section}] needs clear = <what is typed to empty a conversation> and sessions = <that program's folder>")
+        if not conf[section].get("at", "100000").strip().isdigit() or int(conf[section].get("at", "100000")) < 100000:
+            raise Problem(f"{path}: [{section}]: at is a number of tokens, 100000 or more")
     forbid = []
     for entry in conf.get("settings", "forbid_cwd", fallback="").split(":"):
         entry = entry.strip()
