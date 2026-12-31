@@ -13,8 +13,8 @@ the set of roles, rules and checks that keeps that team honest, and the loop tha
   installed again, on your computer and without waiting for you, so the next worker in that role reads them before
   it starts. A mistake made once is a rule the whole team has from then on.
 - **The lessons prune themselves.** A lessons file holds at most 30 entries, and the installer enforces
-  it, with a warning from 24. Every handoff says which lessons the worker used and which were wrong, so when a file is full the
-  weakest entry goes to make room for the new one.
+  it, with a warning from 24. Every handoff says which lessons the worker used and which were wrong, by their numbers, and
+  `coordinator lessons` counts that across your projects, so when a file is full the weakest entry goes to make room for the new one.
 - **It learns which model is enough.** Each job's outcome is logged as `passed`, `insufficient`,
   `excessive` or `no result`. The coordinator takes the lightest model and effort that fit each job, going by those
   outcomes and, without any, by the kind of job, instead of running everything on the most expensive one.
@@ -124,6 +124,7 @@ how to read the estimates and what remains unknown.
     python3 tests/test_jobs.py
     python3 tests/test_mail.py
     python3 tests/test_scope.py
+    python3 tests/test_lessons.py
     python3 tests/test_guided_review.py
     python3 tests/test_stats.py
 
