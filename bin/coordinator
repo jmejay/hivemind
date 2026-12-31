@@ -12,8 +12,13 @@ For the coordinator:
     coordinator usage                  before each new job: how much of the week is used, and whether to hold it
     coordinator wait                   `hc wait` for news from the workers, with the clock and the watch put back if they were lost
     coordinator look J3 "goes on" "why"   its look at a job that is due: split, lighter or goes on
+    coordinator job open J3 --role R --name T --worktree DIR --branch B --base C --scope PATH ... [--needs J2 D5]
+                                       put a job in the job store, and its `dispatched` line in the log
+    coordinator job close J3 "what became of its terminal and its branch" [--dropped]
 For both:
     coordinator status                 this project's live workers, and who hears from each
+    coordinator board                  every open job in a few lines, from the job store: what a fresh coordinator reads first
+    coordinator job show J3            one job's record
     coordinator stats [week|today|all|YYYY-MM-DD]   local counts from run logs and identified sessions
     coordinator log "a line" ...       add lines to today's run log
 Run by the system itself:
@@ -496,6 +501,102 @@ def status(args: argparse.Namespace) -> int:
     workers, now = workers_of(project, everything), now_ms()
     late = {w["address"]: job for job, its in jobs_of(project, everything).items() if chief and due(its, now) for w in its}
     print("\n".join(line_for(w, everything, late.get(w["address"])) for w in workers) or "  no live workers")
+    return 0
+
+
+# --- the job store: what is known of each job, kept as a record and not as sentences (bin/hm_jobs.py)
+
+def jobs_module():
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(SCRIPT.parent))
+    import hm_jobs
+    return hm_jobs
+
+
+def store_of(project: str):
+    return jobs_module().Store(name_for(project)[6:])
+
+
+def answered(log: list[str]) -> set[str]:
+    """The decisions and trials whose last word in the log is the person's answer."""
+    last = {}
+    for text in log:
+        if word := re.match(r"([DP]\d+) (asked|decided|tried|skipped|deferred|reopened|waits|open|still open)\b(.*)", text):
+            last[word[1]] = word[2] in ("decided", "tried") and bool(re.match(r' · ".+" \(the person, .+\)', word[3]))
+    return {number for number, theirs in last.items() if theirs}
+
+
+def job_open(args: argparse.Namespace) -> int:
+    """The record first and the log's line from it, so that the two cannot differ."""
+    everything = terminals()
+    project, folder = log_destination(args.project, everything)
+    worktree = os.path.realpath(args.worktree)
+    if not os.path.isdir(worktree) or project_of(worktree) != project:
+        raise Refused(f"{args.worktree} is not a worktree of {project}. Nothing was written")
+    if worktree == project:
+        raise Refused(f"a job gets a worktree of its own, and {worktree} is the main checkout. Nothing was written")
+    hm = jobs_module()
+    facts = {"subject": args.subject, "role": args.role, "launcher": args.launcher, "terminal": args.name, "worktree": worktree,
+             "branch": args.branch, "base": args.base}
+    record = store_of(project).open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()))
+    lines = [hm.dispatched_line(record)] + ([f"{args.job} subject · {args.subject}"] if args.subject else [])
+    print(f"Wrote {append(folder, lines)}")
+    if record["needs"]:
+        print(f"{args.job} waits for {', '.join(record['needs'])}. The `waits for` line, with what is free now and what is held, is yours to write.")
+    return 0
+
+
+def job_close(args: argparse.Namespace) -> int:
+    everything = terminals()
+    project, folder = log_destination(args.project, everything)
+    hm, store = jobs_module(), store_of(project)
+    note = " ".join(" ".join(args.note).split())
+    if not note:
+        raise Refused(f"say what became of its terminal and its branch: {SCRIPT} job close {args.job} \"t4d killed and removed · branch kept\". "
+                      "Nothing was written")
+    if store.need(args.job)["status"] != hm.OPEN:
+        raise Refused(f"{args.job} is {store.need(args.job)['status']} already. Nothing was written")
+    store.change(args.job, "dropped" if args.dropped else "closed", status=hm.DROPPED if args.dropped else hm.CLOSED, closed=hm.now())
+    print(f"Wrote {append(folder, [f'{args.job} closed · ' + ('dropped: ' if args.dropped else '') + note])}")
+    return 0
+
+
+def job_show(args: argparse.Namespace) -> int:
+    everything = known_terminals()
+    print(json.dumps(store_of(this_project(args, everything)).need(args.job), indent=1, ensure_ascii=False))
+    return 0
+
+
+def known_terminals() -> dict[str, dict]:
+    """What hc says, or nothing when it does not answer: the job store can be read without it."""
+    try:
+        return terminals() if ME else {}
+    except Refused:
+        return {}
+
+
+def board(args: argparse.Namespace) -> int:
+    """Short on purpose: it is what a coordinator reads after a restart, in place of every dated log."""
+    everything = known_terminals()
+    project = this_project(args, everything)
+    hm, store = jobs_module(), store_of(project)
+    records = store.all()
+    if not records:
+        print(f"The job store has no job of {project} yet. A job gets there with: {SCRIPT} job open …")
+        return 0
+    try:
+        settled = answered(logged(log_folder(project, everything)))
+    except Refused:
+        settled = set()
+    by_name = {t["name"]: t for t in live(everything).values() if t.get("name")}
+    for record in records:
+        if record["status"] != hm.OPEN:
+            continue
+        terminal = by_name.get(record["terminal"])
+        runs = (state(terminal) or "live") if terminal else "not live" if everything else ""
+        print(hm.board_line(record, store.waiting(record, settled), runs))
+    count = {status: sum(record["status"] == status for record in records) for status in (hm.OPEN, hm.CLOSED, hm.DROPPED)}
+    print(f"{count[hm.OPEN]} open, {count[hm.CLOSED]} closed, {count[hm.DROPPED]} dropped. One job in full: {SCRIPT} job show J3")
     return 0
 
 
@@ -1024,6 +1125,12 @@ def stats(args: argparse.Namespace) -> int:
     return 0
 
 
+def wrong() -> tuple:
+    """The job store's own refusals, if it was asked anything."""
+    module = sys.modules.get("hm_jobs")
+    return (module.Wrong,) if module else ()
+
+
 def main(argv: list[str]) -> int:
     parser = argparse.ArgumentParser(prog="coordinator", description="The one coordinator of a project.", allow_abbrev=False)
     verbs = parser.add_subparsers(dest="verb", required=True)
@@ -1057,6 +1164,29 @@ def main(argv: list[str]) -> int:
     one.add_argument("choice", choices=CHOICES, help="what the look came to")
     one.add_argument("why", nargs="*", help="one line why, in quotes")
     verb("log", write_log, "add lines to today's run log").add_argument("line", nargs="+")
+    one = verb("job", None, "the job store: open, close or show one job")
+    kinds = one.add_subparsers(dest="kind", required=True)
+
+    def kind(name: str, does, about: str) -> argparse.ArgumentParser:
+        sub = kinds.add_parser(name, help=about, description=about, allow_abbrev=False)
+        sub.set_defaults(does=does)
+        sub.add_argument("job", help="J3")
+        return sub
+
+    sub = kind("open", job_open, "for the coordinator: put a job in the job store, and its `dispatched` line in the log")
+    for option, about in (("role", "the role it is started as"), ("name", "its terminal's name"), ("worktree", "its own worktree"),
+                          ("branch", "its branch"), ("base", "the commit that branch starts from")):
+        sub.add_argument(f"--{option}", required=True, help=about)
+    sub.add_argument("--scope", nargs="+", required=True, metavar="PATH", help="the paths it owns, from the top of the checkout: a folder ends in /")
+    sub.add_argument("--needs", nargs="+", default=[], metavar="NUMBER", help="what it waits for: J2, D5, P1")
+    sub.add_argument("--subject", help="the card it is on")
+    sub.add_argument("--launcher", help="its launcher, if not the role's usual one")
+    sub.add_argument("--shared", metavar="WHY", help="why it may own a path that another running job owns")
+    sub = kind("close", job_close, "for the coordinator: close a job in the job store, and write its `closed` line")
+    sub.add_argument("note", nargs="*", help="what became of its terminal and its branch, in quotes")
+    sub.add_argument("--dropped", action="store_true", help="it was given up, and not finished")
+    kind("show", job_show, "one job's record")
+    verb("board", board, "every open job in a few lines, from the job store")
     one = verb("discussed", discussed, "for the root: take results that the person talked through off the Catch Up list")
     one.add_argument("what", nargs="+", help="J3 r2, one or more, and then the person's own words, in quotes")
     one.add_argument("--replaced", nargs="+", default=[], metavar="RESULT", help="the older results that these replaced")
@@ -1067,7 +1197,7 @@ def main(argv: list[str]) -> int:
     args = parser.parse_args(argv)
     try:
         return args.does(args)
-    except (Refused, OSError, subprocess.SubprocessError) as why:
+    except (Refused, OSError, subprocess.SubprocessError, *wrong()) as why:
         print(why if args.verb == "check" else f"hivemind coordinator: {why}", file=sys.stderr)
         return 1
 

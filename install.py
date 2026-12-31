@@ -296,7 +296,7 @@ def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
         plan[data / "roles" / source.stem] = (f"{protocol}\n".encode(), 0o644)  # how bin/coordinator tells a worker from a root
     for script in ("launch", "coordinator", "heavy"):
         plan[data / "bin" / script] = ((SRC / "bin" / script).read_bytes(), 0o755)
-    for module in ("hm_stats.py", "hm_sessions.py"):
+    for module in ("hm_stats.py", "hm_sessions.py", "hm_jobs.py"):
         plan[data / "bin" / module] = ((SRC / "bin" / module).read_bytes(), 0o644)
     for name, launcher in profile["launchers"].items():  # one word a line: what launch reads for a launcher label
         plan[data / "launchers" / name] = (("\n".join([launcher["wrapper"]] + launcher["args"]) + "\n").encode(), 0o644)
