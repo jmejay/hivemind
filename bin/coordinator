@@ -21,6 +21,9 @@ For both:
     coordinator job show J3            one job's record
     coordinator stats [week|today|all|YYYY-MM-DD]   local counts from run logs and identified sessions
     coordinator log "a line" ...       add lines to today's run log
+    coordinator inbox [--keep]         the reports that hc could not type here, kept in this terminal's letter box
+For a worker:
+    coordinator report coord-1a2b3c "handoff: done. …"   send a report, or keep it in that terminal's letter box if hc refuses it
 Run by the system itself:
     coordinator check TERMINAL         bin/launch asks whether this terminal may start as the role it was given
     coordinator watch                  tell whoever took a lost parent's place what hc would have told the parent
@@ -501,6 +504,7 @@ def status(args: argparse.Namespace) -> int:
     workers, now = workers_of(project, everything), now_ms()
     late = {w["address"]: job for job, its in jobs_of(project, everything).items() if chief and due(its, now) for w in its}
     print("\n".join(line_for(w, everything, late.get(w["address"])) for w in workers) or "  no live workers")
+    waiting(everything)
     return 0
 
 
@@ -583,6 +587,7 @@ def board(args: argparse.Namespace) -> int:
     records = store.all()
     if not records:
         print(f"The job store has no job of {project} yet. A job gets there with: {SCRIPT} job open …")
+        waiting(everything)
         return 0
     try:
         settled = answered(logged(log_folder(project, everything)))
@@ -597,6 +602,87 @@ def board(args: argparse.Namespace) -> int:
         print(hm.board_line(record, store.waiting(record, settled), runs))
     count = {status: sum(record["status"] == status for record in records) for status in (hm.OPEN, hm.CLOSED, hm.DROPPED)}
     print(f"{count[hm.OPEN]} open, {count[hm.CLOSED]} closed, {count[hm.DROPPED]} dropped. One job in full: {SCRIPT} job show J3")
+    waiting(everything)
+    return 0
+
+
+# --- the letter box: a report that hc could not type is kept, and read at the next check
+
+def boxes() -> Path:
+    return jobs_module().state_home() / "mail"
+
+
+def box_of(terminal: dict | None, asked: str = "") -> str:
+    """A name before an address: a coordinator that takes another's place has its name, and so its letters."""
+    word = (terminal or {}).get("name") or (terminal or {}).get("address") or asked
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_.-]*", word):
+        raise Refused(f"{word!r} is no terminal's name or address. Nothing was sent or kept")
+    return word
+
+
+def kept(everything: dict[str, dict]) -> list[Path]:
+    """The letters that wait for this terminal, the oldest first: under its name, and under its address."""
+    me = everything.get(ME)
+    if not me:
+        return []
+    names = dict.fromkeys(word for word in (me.get("name"), me["address"]) if word)
+    return sorted((path for name in names for path in (boxes() / name / "new").glob("*.json")), key=lambda path: path.name)
+
+
+def report(args: argparse.Namespace) -> int:
+    """Kept first and sent second, so that nothing is lost between the two. What was typed is moved out of the way."""
+    everything = terminals()
+    me = live(everything).get(ME)
+    if not me:
+        raise Refused("report from your own Herdr terminal: the one who reads it has to know who wrote it")
+    text = " ".join(args.message).strip()
+    if not text:
+        raise Refused(f"say what you report: {SCRIPT} report {args.to} \"…\". Nothing was sent or kept")
+    reader = next((t for t in live(everything).values() if args.to in (t["address"], t.get("name"))), None)
+    folder = boxes() / box_of(reader, args.to)
+    (folder / "new").mkdir(parents=True, exist_ok=True)
+    letter = folder / "new" / f"{now_ms()}-{me['address']}.json"
+    letter.write_text(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "from": named(me), "job": label(me, "job"),
+                                  "to": args.to, "text": text}, ensure_ascii=False) + "\n")
+    why = send(reader["address"], text) if reader else "no live terminal has that name or address"
+    if why is None:
+        (folder / "seen").mkdir(exist_ok=True)
+        letter.rename(folder / "seen" / letter.name)
+        print(f"sent to {named(reader)}.")
+    else:
+        print(f"hc did not type it ({why}). It is kept in the letter box of {args.to}, and is read there at that terminal's next check. "
+              "Do not force it and do not send it again. Stop here.")
+    return 0
+
+
+def letters(everything: dict[str, dict], keep: bool = False) -> list[str]:
+    """What waits in this terminal's letter box, as lines to read. Once read it is moved out of the way."""
+    said = []
+    for path in kept(everything):
+        try:
+            letter = json.loads(path.read_text())
+            said.append(f"{letter['from']}{' (' + letter['job'] + ')' if letter['job'] else ''}, {letter['at'].replace('T', ' ')}: {letter['text']}")
+        except (OSError, ValueError, KeyError, TypeError):
+            said.append(f"a letter that cannot be read: {path}")
+            continue
+        if not keep:
+            (path.parents[1] / "seen").mkdir(exist_ok=True)
+            path.rename(path.parents[1] / "seen" / path.name)
+    return said
+
+
+def waiting(everything: dict[str, dict]) -> None:
+    if count := len(kept(everything)):
+        print(f"{count} kept report(s) wait in your letter box. Read them: {SCRIPT} inbox")
+
+
+def inbox(args: argparse.Namespace) -> int:
+    everything = terminals()
+    if protocol(everything.get(ME)) in ("worker", "blind"):
+        raise Refused("a worker has no letter box: what is for you is typed in your terminal")
+    said = letters(everything, args.keep)
+    print("\n".join([f"{len(said)} kept report(s), which hc could not type here when they were sent. Each is a worker's report like any other:", *said])
+          if said else "No kept reports.")
     return 0
 
 
@@ -841,6 +927,9 @@ def wait(args: argparse.Namespace) -> int:
     chief = coordinator_of(project, live(everything))
     if chief and chief["address"] == ME:
         look_after(project, everything)
+    if said := letters(everything):  # what came while a question was on this screen: there is news already
+        print("\n".join([f"{len(said)} kept report(s), which hc could not type here when they were sent:", *said]))
+        return 0
     os.execvp("hc", ["hc", "wait", "--children", "any", "--timeout", str(args.timeout)])
 
 
@@ -1187,6 +1276,11 @@ def main(argv: list[str]) -> int:
     sub.add_argument("--dropped", action="store_true", help="it was given up, and not finished")
     kind("show", job_show, "one job's record")
     verb("board", board, "every open job in a few lines, from the job store")
+    one = verb("report", report, "for a worker: send a report, or keep it in that terminal's letter box if hc refuses it", project=False)
+    one.add_argument("to", help="the name or the address your task gives for reports")
+    one.add_argument("message", nargs="+", help="the report, in quotes")
+    one = verb("inbox", inbox, "the reports that hc could not type here, kept in this terminal's letter box", project=False)
+    one.add_argument("--keep", action="store_true", help="show them, and leave them in the box")
     one = verb("discussed", discussed, "for the root: take results that the person talked through off the Catch Up list")
     one.add_argument("what", nargs="+", help="J3 r2, one or more, and then the person's own words, in quotes")
     one.add_argument("--replaced", nargs="+", default=[], metavar="RESULT", help="the older results that these replaced")

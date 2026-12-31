@@ -1296,7 +1296,7 @@ class LostTest(CoordinatorCase):
         self.until(lambda: self.status(second) == "blocked", "the coordinator has a question of its own")
         self.until(lambda: any(f"{second} {self.got(second)['name']} is blocked (permission)" in m for m in self.inbox(root)), "the root hears of it")
         report = self.by(own, "send", second, "handoff: done")
-        self.assertEqual(report.returncode, 9)  # refused, and not kept: the coordinate skill says what to do afterwards
+        self.assertEqual(report.returncode, 9)  # refused, and hc keeps nothing: the worker keeps it with `report` (test_mail.py)
         self.hc("keys", old, "b")
         self.hc("keys", own, "b")
         count = len(self.inbox(second))

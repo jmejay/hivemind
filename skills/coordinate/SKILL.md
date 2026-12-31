@@ -9,7 +9,7 @@ description: Use when you are a project's coordinator, at the start, after every
 ## When you start, and after every loss
 
 1. Read the project's instructions, its context index and its decision list. Then `coordinator board`: every open job in a line each, from the job store, with what it waits for. Read the dated run logs, the newest first, only for what the board does not say: the jobs from before the store, and what was asked and answered.
-2. `coordinator status` says which workers are live, and who hears from each one.
+2. `coordinator status` says which workers are live, and who hears from each one. `coordinator inbox` shows the reports that hc could not type here, which the workers kept for you: each is a report like any other.
 3. Compare the two. For each job that is open in the log: is its worker live, is its handoff there, is its commit on its branch (7.12)? hc is right about what runs, git about what is committed. Correct the log by adding a line, never by changing one.
 4. **What waits for the person:** `python3 ../guided-review/outstanding.py --logs <the folder of the logs>`, from this file's folder, lists it with what they put off. Send none of it up a second time.
 5. Carry on from the first unfinished step of what the log says was authorised. Before you dispatch a job that the log already knows, look for its worker, its worktree and its commits. A `Usage held` line with no `Usage goes on` after it still holds new jobs (7.5).
@@ -63,6 +63,7 @@ A blind reviewer's command has the picture and the question and nothing else (th
 | `… is blocked (permission)` | Read its screen. Log `J3 blocked · asks to delete art/nettle/old/ · needs: the person's yes or no; I would say no, it is not in scope`, and send it up at once. Touch nothing on that screen. When the root says it is answered, check that the worker carried on (7.10) and log `J3 resumed` |
 | `… exited`, or a worker in `error` | Look at its worktree, then 7.13 |
 | A handoff | The next section |
+| `coordinator wait` prints kept reports and ends at once | hc could not type them when they were sent, because a question was on your screen. Take each as the report it is, and wait again |
 | A lost, stuck or wandering worker | 7.13. It is yours to settle. It goes up only when you cannot |
 | The person writes to you here, on your own screen | Their words count. A go: log it as `authorised`, with their words, and do it. The answer to a question that went up: ask them to give it to the root, which writes it down |
 
