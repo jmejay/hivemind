@@ -38,6 +38,8 @@ SONNET_HIGH = "claudejj --model sonnet --effort high --permission-mode auto"
 BY_LABEL = {  # lighter launchers no role starts on: a dispatch asks for one (routing.md, section 5)
     "haiku-high": "claudejj --model haiku --effort high --permission-mode auto",
     "sonnet-medium": "claudejj --model sonnet --effort medium --permission-mode auto",
+    "opus-low": "claudejj --model opus --effort low --permission-mode auto",
+    "astra-low": "codexjj --approve-for-me --no-daemon --model gpt-6.3-astra -c model_reasoning_effort=low",
     "astra-medium": "codexjj --approve-for-me --no-daemon --model gpt-6.3-astra -c model_reasoning_effort=medium",
     "sol-medium": "codexjj --approve-for-me --no-daemon --model gpt-6.2-sol -c model_reasoning_effort=medium",
 }
@@ -356,8 +358,8 @@ class InstallTest(Base):
         for page in ("routing.md", "model-outcomes.md", "examples/project-context.md"):
             self.assertEqual((self.box.data / page).read_bytes(), (SRC / page).read_bytes(), page)
         self.assertEqual(sorted(p.name for p in (self.box.data / "launchers").iterdir()),
-                         ["astra-high", "astra-medium", "fable-high", "fable-max", "haiku-high", "opus-high", "opus-max",
-                          "sol-medium", "sonnet-high", "sonnet-medium"])
+                         ["astra-high", "astra-low", "astra-medium", "fable-high", "fable-max", "haiku-high",
+                          "opus-high", "opus-low", "opus-max", "sol-medium", "sonnet-high", "sonnet-medium"])
         for name, command in {"opus-high": OPUS_HIGH, **BY_LABEL}.items():
             self.assertEqual((self.box.data / "launchers" / name).read_text().split("\n"), command.split() + [""], name)
 
@@ -1033,6 +1035,15 @@ class LaunchTest(Base):
 class LauncherLabelTest(Base):
     """One dispatch asks for another launcher with an hc label. Nothing installed changes, and nothing falls back."""
 
+    def test_each_lighter_label_runs_its_wrapper_with_the_requested_model_and_effort(self):
+        self.installed()
+        for name, command in BY_LABEL.items():
+            with self.subTest(launcher=name):
+                fake_hc(self.box, {"launcher": name})
+                done = self.box.launch("audio-engineer", terminal="t9")
+                self.assertEqual(done.returncode, 0, done.stderr)
+                self.assertEqual(self.box.log()[-1], command.replace(" ", f"|{self.box.work}|", 1))
+
     def test_a_label_picks_the_launcher_for_that_terminal_only_and_rewrites_nothing(self):
         self.installed()
         before = self.box.files()
@@ -1177,6 +1188,18 @@ class GuideTest(unittest.TestCase):
         for needed in ("binds the root as much as its workers", "one plain purpose each", "session files"):
             self.assertIn(needed, rules)
 
+    def test_lighter_launchers_and_the_next_step_are_in_the_choosing_rule(self):
+        choosing = (SRC / "routing.md").read_text().split("### Choosing")[1].split("### Launching")[0]
+        for needed in (
+                "knowledge or judgement but little thought",
+                "`astra-low` for wording, names, renames, small edits and simple pictures",
+                "`opus-low` for a review of a small change, a choice between options or a brief",
+                "Skip low for handling, causes nobody knows and long work in many steps",
+                "go one step up, and the log says so",
+                "Claude: `haiku-high`, `sonnet-medium`, `sonnet-high`, `opus-low`, `opus-high`, `opus-max`",
+                "GPT: `sol-medium`, `astra-low`, `astra-medium`, `astra-high`"):
+            self.assertIn(needed, choosing)
+
     def test_the_routing_page_covers_each_decision_the_root_makes(self):
         routing = (SRC / "routing.md").read_text()
         for needed in (
@@ -1187,7 +1210,7 @@ class GuideTest(unittest.TestCase):
                 "## 4. The directory", "## 5. Model and effort for this task", "The person said",
                 "simplest model **and** the lowest effort", "lightest launcher that fits the job",
                 "No evidence: the kind of job", "objective check starts on the smallest launcher that fits it",
-                "go one step up, and the log says so", "`haiku-high`: checks, lists, links, running tests",
+                "`haiku-high`: checks, lists, links, running tests",
                 "`sonnet-medium`: small changes with a known answer", "`sol-medium`", "`astra-medium`",
                 "causes nobody knows", "judges by trying it: `opus-high`",
                 "only after `opus-high` was `insufficient` for the job, or for unusually hard work",

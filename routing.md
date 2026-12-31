@@ -117,18 +117,18 @@ Take these in order and stop at the first that settles it.
     - One that was `excessive`: use the simpler launcher that was shown to do.
 4. **No evidence: the kind of job.** A clear job with an objective check starts on the smallest launcher that fits it. If the result is not good enough, go one step up, and the log says so.
     - **`haiku-high`: checks, lists, links, running tests and reporting them.**
-    - **`sonnet-medium`: small changes with a known answer.** Text and wording, small measured follow-ups, fixes with a known cause.
-    - **`sonnet-high`: other clear work that can be checked.** Joins, pages of results.
-    - **On the GPT plan, by the same measure:** `sol-medium` stands where `sonnet-medium` does, and `astra-medium` is the step above it. It has nothing as light as `haiku-high`.
+    - **`sonnet-medium`: small changes with a known answer.** Measured follow-ups, fixes with a known cause. On the GPT plan use `sol-medium`.
+    - **A strong model on low** suits work that needs knowledge or judgement but little thought. Use `astra-low` for wording, names, renames, small edits and simple pictures. Use `opus-low` for a review of a small change, a choice between options or a brief. Skip low for handling, causes nobody knows and long work in many steps.
+    - **`sonnet-high` or `astra-medium`: other clear work that can be checked.** Joins, pages of results.
     - **Finding causes nobody knows, design (a stage's too), handling and whatever else the person judges by trying it: `opus-high`.**
     - **`opus-max`, or a stronger model: only after `opus-high` was `insufficient` for the job, or for unusually hard work.** The dispatch line gives the reason.
 
 These are the names in `profiles/jme.conf`. In another profile, take its launcher of the same weight. A name that yours does not have starts nothing, so where one launcher is all you have, add no label.
 
-**One step up** is the next launcher to the right, on the same plan:
+**One step up** is the next launcher to the right that fits the job, on the same plan:
 
-- Claude: `haiku-high`, `sonnet-medium`, `sonnet-high`, `opus-high`, `opus-max`.
-- GPT: `sol-medium`, `astra-medium`, `astra-high`.
+- Claude: `haiku-high`, `sonnet-medium`, `sonnet-high`, `opus-low`, `opus-high`, `opus-max`.
+- GPT: `sol-medium`, `astra-low`, `astra-medium`, `astra-high`.
 
 Where you choose what to change, as in a trial, change one thing at a time, effort before model, so that the outcome says what made the difference.
 
