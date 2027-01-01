@@ -559,6 +559,17 @@ class HoldTest(HeavyCase):
         self.end("new")
         self.assertIn("no hold", self.run_it("resume").stdout.lower())
 
+    def test_a_hold_says_which_jobs_still_run_and_in_which_order_to_end_them_and_leaves_them_running(self):
+        running = self.start("--", "sleep", "60")
+        self.until(lambda: "Runs (1)" in self.run_it("status").stdout, "it runs")
+        said = self.run_it("hold", "playing").stdout
+        self.assertIn(f"  process {running.pid}: sleep 60  (in ", said)
+        self.assertIn("the script first and then the program it runs", said)
+        self.assertIsNone(running.poll())
+        running.kill()
+        running.wait(20)
+        self.assertNotIn("process", self.run_it("hold", "playing").stdout)
+
     def test_a_hold_outlives_the_command_that_set_it_and_an_unreadable_one_still_holds(self):
         self.run_it("hold")
         (self.folder / "hold").write_text("{")

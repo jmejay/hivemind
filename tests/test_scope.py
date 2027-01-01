@@ -213,6 +213,8 @@ class GuardTest(CoordinatorCase):
         self.addCleanup(broken.write_bytes, whole)
         broken.write_text("#!/usr/bin/env python3\nthis is no program\n")
         self.assertEqual(self.commit(folder, "b/script").returncode, 0)
+        broken.write_text("#!/usr/bin/env python3\nimport argparse\nargparse.ArgumentParser().parse_args()\n")  # a version from before the guard, put back
+        self.assertEqual(self.commit(folder, "b/older").returncode, 0)
 
     def test_a_hook_that_somebody_added_to_is_theirs(self):
         project, root, coordinator = self.coordinated("added")

@@ -464,8 +464,14 @@ def set_hold(why: str) -> int:
             raise Problem("another heavy command keeps the queue to itself. No hold was set. Try again")
         with open(f"{FOLDER}/hold", "w") as file:
             json.dump({"why": why or "no reason given"}, file)
-        running = sum(bool(job["started"]) for job in read_jobs())
-    print(f"On hold: no heavy job starts until `heavy resume`. {counted(running, 'job')} already running: left to finish.")
+        running = [job for job in read_jobs() if job["started"]]
+    # Not paused: a job is in the process group of whoever started it, and its own time limit goes on and ends it meanwhile
+    print(f"On hold: no heavy job starts until `heavy resume`. {counted(len(running), 'job')} already running: left to finish.")
+    for job in running:
+        print(f"  process {job['pid']}: {job['words'][:100]}  (in {job['cwd']})")
+    if running:
+        print("A program with a window takes the processor at normal priority, hidden or not. To have the computer at once, let whoever "
+              "started a job end it: the script first and then the program it runs, or the script starts the next one.")
     return 0
 
 
