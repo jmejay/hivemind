@@ -6,15 +6,21 @@ writes them: one JSON object a line, and a step's tokens under `message.usage`.
 """
 from __future__ import annotations
 
+import importlib.machinery
+import importlib.util
 import json
 import os
 import re
+import signal
+import subprocess
 import sys
 import unittest
+from datetime import datetime, timezone
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_hivemind import JME, Base  # noqa: E402
+from test_hivemind import JME, SRC, Base  # noqa: E402
 from test_coordinator import CoordinatorCase  # noqa: E402
 
 
@@ -103,7 +109,8 @@ class RefreshTest(WeightCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertIn("End your turn now, and run nothing more", done.stdout)
         self.never(lambda: len(self.inbox(coordinator)) > got, "something typed into a turn that still runs")
-        self.assertEqual(self.log_of(project).read_text(), before)  # and nothing is claimed before it is done
+        asked = f"Coordinator refresh asked · {name} · 212k tokens a step · half done: J3's handoff is read, its blind review is not started\n"
+        self.assertEqual(self.log_of(project).read_text(), before + asked)  # its note is safe first, and nothing is claimed before it is done
         self.turn_ends(coordinator)
         self.until(lambda: self.inbox(coordinator)[-1] == "/clear", "what empties it")
         self.turn_ends(coordinator)
@@ -115,8 +122,8 @@ class RefreshTest(WeightCase):
                        "Your own note from before: J3's handoff is read, its blind review is not started"):
             self.assertIn(needed, told)
         self.until(lambda: self.got(coordinator)["labels"].get("fresh", "").isdigit(), "the label says that it is done")
-        self.until(lambda: self.log_of(project).read_text() != before, "the log's line")
-        self.assertEqual(self.log_of(project).read_text(), before + f"Coordinator refreshed · {name} · 212k tokens a step · half done: "
+        self.until(lambda: self.log_of(project).read_text() != before + asked, "the log's line")
+        self.assertEqual(self.log_of(project).read_text(), before + asked + f"Coordinator refreshed · {name} · 212k tokens a step · half done: "
                          "J3's handoff is read, its blind review is not started\n")
         self.assertEqual((self.got(coordinator)["address"], self.got(coordinator)["name"], self.got(worker)["parent"]), (coordinator, name, coordinator))
         self.by(worker, "send", coordinator, "handoff: done")  # the same terminal, so the worker's report still lands
@@ -152,6 +159,127 @@ class RefreshTest(WeightCase):
         self.assertIn("You are the coordinator of this project", self.inbox(coordinator)[-1])
         self.assertTrue(self.got(coordinator)["labels"]["fresh"].isdigit())
         self.assertIn("already live", self.tool(root, "start", cwd=project).stdout)  # and not a second time
+
+    # --- never in the middle of a job, and nothing forgotten
+
+    def heavy(self, name: str) -> tuple[Path, str, str, int]:
+        project, root, coordinator = self.coordinated(name)
+        self.record(project, self.got(coordinator)["name"], 250_000)
+        return project, root, coordinator, len(self.inbox(coordinator))
+
+    def asked(self, coordinator: str, *words: str) -> None:
+        done = self.tool(coordinator, "refresh", *words)
+        self.assertEqual(done.returncode, 0, done.stderr)
+
+    def not_emptied(self, coordinator: str, why: str) -> None:
+        self.until(lambda: any("Your conversation was not emptied" in m for m in self.inbox(coordinator)), "word that it was not emptied")
+        self.assertIn(why, next(m for m in self.inbox(coordinator) if "Your conversation was not emptied" in m))
+        self.assertNotIn("/clear", self.inbox(coordinator))
+        self.assertEqual(self.got(coordinator)["labels"]["fresh"], "lapsed")
+
+    def refused(self, coordinator: str, needed: str, *words: str) -> None:
+        done = self.tool(coordinator, "refresh", *words)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn(needed, done.stderr)
+        self.assertNotIn("fresh", self.got(coordinator)["labels"])
+
+    def test_it_is_refused_while_a_job_is_half_dispatched_or_stands_still_and_the_note_does_not_say_so(self):
+        project, root, coordinator, _ = self.heavy("half")
+        worker = self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        before = self.log_of(project).read_text()
+        self.refused(coordinator, "the log has no `dispatched` line", "nothing half done")
+        self.assertEqual(self.log_of(project).read_text(), before)
+        self.assertEqual(self.tool(coordinator, "log", "J3 dispatched · j3-lamps · gameplay-engineer").returncode, 0)
+        self.turn_ends(worker)  # it asked something, or handed off: nobody has written down which
+        self.refused(coordinator, "J3: ", "nothing half done")
+        self.hc("kill", worker)
+        done = self.tool(coordinator, "job", "open", "J4", "--role", "gameplay-engineer", "--name", "j4-lamps", "--worktree", str(self.worktree(project, "j4")),
+                         "--branch", "j4", "--base", "1a2b3c4", "--scope", "a/")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.refused(coordinator, "J4: open in the job store, and j4-lamps is not live", "J3 is closed")
+        self.asked(coordinator, "J4 is not started yet")
+
+    def test_it_is_refused_while_a_report_waits_in_its_letter_box(self):
+        project, root, coordinator, _ = self.heavy("post")
+        letter = self.box.root / "state" / "hivemind" / "mail" / self.got(coordinator)["name"] / "new" / "1-t9.json"
+        letter.parent.mkdir(parents=True)
+        letter.write_text("{}")
+        self.refused(coordinator, "there are reports in your letter box", "nothing half done")
+
+    def test_a_log_that_cannot_take_the_note_empties_nothing(self):
+        project, root, coordinator, _ = self.heavy("nolog")
+        log = self.log_of(project)
+        log.chmod(0o400)
+        self.addCleanup(log.chmod, 0o600)
+        self.refused(coordinator, "ermission denied", "nothing half done")
+
+    def test_a_turn_that_ran_since_it_was_asked_keeps_the_conversation(self):
+        project, root, coordinator, got = self.heavy("again")
+        self.asked(coordinator, "nothing half done")
+        stop = next(line.split()[0] for line in subprocess.run(["ps", "-axo", "pid=,command="], capture_output=True, text=True).stdout.splitlines()
+                    if f"refreshing {coordinator} " in line and str(project) in line)
+        os.kill(int(stop), signal.SIGSTOP)  # a busy computer: the helper comes to look only later
+        self.turn_ends(coordinator)
+        self.assertEqual(self.by(root, "send", coordinator, "one more thing").returncode, 0)
+        self.until(lambda: self.status(coordinator) == "working", "a turn about that")
+        self.turn_ends(coordinator)
+        os.kill(int(stop), signal.SIGCONT)
+        self.not_emptied(coordinator, "another turn has run")
+
+    def test_a_message_within_the_last_turn_keeps_the_conversation(self):
+        project, root, coordinator, got = self.heavy("within")
+        self.asked(coordinator, "nothing half done")
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        line = json.dumps({"type": "user", "timestamp": now, "message": {"role": "user", "content": '<hc from="t9 j9-doors">which of the two?</hc>'}})
+        self.record(project, self.got(coordinator)["name"], 250_000, after=line + "\n")
+        self.turn_ends(coordinator)
+        self.not_emptied(coordinator, "1 message(s) came in after you asked for it")
+
+    def test_a_worker_that_stops_meanwhile_keeps_the_conversation(self):
+        project, root, coordinator, got = self.heavy("stops")
+        worker = self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        self.assertEqual(self.tool(coordinator, "log", "J3 dispatched · j3-lamps · gameplay-engineer").returncode, 0)
+        self.asked(coordinator, "nothing half done")
+        self.turn_ends(worker)
+        self.turn_ends(coordinator)
+        self.not_emptied(coordinator, "J3: ")
+
+    def test_asked_twice_it_is_emptied_once(self):
+        project, root, coordinator, got = self.heavy("double")
+        self.asked(coordinator, "the first note")
+        self.asked(coordinator, "the second note")
+        self.turn_ends(coordinator)
+        self.until(lambda: "/clear" in self.inbox(coordinator), "what empties it")
+        self.turn_ends(coordinator)
+        self.until(lambda: len(self.inbox(coordinator)) == got + 2, "its role again")
+        self.assertIn("the second note", self.inbox(coordinator)[-1])
+        self.never(lambda: self.inbox(coordinator).count("/clear") > 1, "a second emptying")
+
+    def test_a_message_in_the_very_moment_of_emptying_is_given_back(self):
+        project, root, coordinator, got = self.heavy("moment")
+        self.asked(coordinator, "nothing half done")
+        self.turn_ends(coordinator)
+        self.until(lambda: self.inbox(coordinator)[-1] == "/clear", "what empties it")
+        now = datetime.now(timezone.utc).isoformat().replace("+00:00", "Z")
+        line = json.dumps({"type": "user", "timestamp": now, "message": {"role": "user", "content": '<hc from="t9 j9-doors">handoff: done</hc>'}})
+        self.record(project, self.got(coordinator)["name"], 250_000, after=line + "\n")
+        self.turn_ends(coordinator)
+        self.until(lambda: len(self.inbox(coordinator)) == got + 2, "its role again")
+        self.assertIn('your note does not know them:\n<hc from="t9 j9-doors">handoff: done</hc>', self.inbox(coordinator)[-1])
+
+    def test_a_program_that_empties_itself_without_a_turn_gets_its_role_too(self):
+        hm = coordinator_module()
+        live = {"state": "live", "turn": 4, "status": {"state": "idle"}, "status_ms": 20}
+        with mock.patch.object(hm, "terminals", return_value={"t1": live}):
+            self.assertEqual(hm.quiet("t1", 5, 3, was=10), live)  # it changed since, and hc counted no turn
+            self.assertIsNone(hm.quiet("t1", 5, 2))
+
+
+def coordinator_module():
+    loader = importlib.machinery.SourceFileLoader("hm_coordinator", str(SRC / "bin" / "coordinator"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader("hm_coordinator", loader))
+    loader.exec_module(module)
+    return module
 
 
 class ProfileTest(Base):

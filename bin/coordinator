@@ -45,6 +45,7 @@ from __future__ import annotations
 
 import argparse
 import configparser
+import contextlib
 import fcntl
 import functools
 import glob
@@ -84,8 +85,9 @@ REMIND = 30 * 60 * 1000  # thousandths of a second between two reminders of that
 REFRESHED = ("Your conversation was emptied to keep it small, because you ran `refresh`. Nothing new is authorised with this message. "
              "You are the same coordinator in the same terminal, and your workers report to you as before. Do not read the guide, the "
              "routing page or the dated logs through again: open a section when a step names it. Read, in this order: the coordinate "
-             "skill, `{script} board`, `{script} inbox`, what waits for the person (the skill's step 4), and the run log from its last "
-             "`Coordinator refreshed` line on. Then carry on from the first unfinished step.")
+             "skill, `{script} board`, `{script} status`, `{script} inbox`, what waits for the person (the skill's step 4), and the run log from its last "
+             "`Coordinator refreshed` line on. If that line is the one of this very refresh, from the one before it. Look at each worker that stands still: "
+             "it may have reported or asked something that you do not know any more. Then carry on from the first unfinished step.")
 
 
 class Refused(Exception):
@@ -1071,7 +1073,7 @@ def heavy(me: dict) -> str | None:
     return (f"Your conversation is {tokens // 1000}k tokens now, and every step of yours reads all of it again. From {rules['at'] // 1000}k "
             f"you start afresh. When no review or dispatch is half done: write in the log what it does not have yet, then run\n"
             f"{SCRIPT} refresh \"<what is half done, in a line or two, or: nothing half done>\"\nand end your turn. "
-            "This terminal is then emptied and gets its role again. Your workers, your name and your letter box stay as they are.")
+            "Name in the note every job that stands still, with what is next. This terminal is then emptied and gets its role again. Your workers, your name and your letter box stay as they are.")
 
 
 def weight(args: argparse.Namespace) -> int:
@@ -1090,6 +1092,54 @@ def weight(args: argparse.Namespace) -> int:
     return 0
 
 
+def unsaid(project: str, folder: Path, me: dict, everything: dict[str, dict], notes: str) -> list[str]:
+    """What a coordinator that forgets everything now would not find again: each job that stands still or is half dispatched, and
+    that its own note does not name. What only the conversation knows is in no record, so it is asked for and not guessed."""
+    log, alive, left = logged(folder), live(everything), []
+    said = set(re.findall(r"J[1-9]\d*", notes))
+    for worker in workers_of(project, everything):
+        job, parent = label(worker, "job"), alive.get(worker["parent"] or "")
+        if not job or job in said or parent and protocol(parent) != "coordinator":  # the root's own workers are the root's
+            continue
+        if state(worker) in ("idle", "done", "blocked", "error"):
+            left.append(f"{job}: {called(worker)} stands still, so it may have reported or asked something")
+        elif not any(re.match(rf"{job} dispatched\b", line) for line in log):
+            left.append(f"{job}: {named(worker)} is at work, and the log has no `dispatched` line")
+    hm, names = jobs_module(), {t["name"] for t in alive.values()}
+    left += [f"{record['id']}: open in the job store, and {record['terminal']} is not live" for record in store_of(project).all()
+             if record["status"] == hm.OPEN and record["id"] not in said and record["terminal"] not in names]
+    return left
+
+
+def came(path: Path | None, since: int) -> list[str]:
+    """The messages from other terminals, and hc's own notes, that the session's record has from that moment on. hc keeps no list of them. Nothing if
+    the record cannot be read: then the other looks have to do."""
+    def texts(value) -> list[str]:
+        if isinstance(value, str):
+            return [value] if re.search(r"<hc[ >]", value) else []
+        if isinstance(value, dict):
+            return [] if value.get("type") in ("tool_result", "tool_use") else [text for one in value.values() for text in texts(one)]
+        return [text for one in value for text in texts(one)] if isinstance(value, list) else []
+    found = []
+    try:
+        with path.open("rb") as record:
+            record.seek(max(0, record.seek(0, os.SEEK_END) - 2**23))
+            lines = record.read().split(b"\n")
+    except (OSError, AttributeError):
+        return []
+    for line in lines:
+        if b"<hc" not in line:
+            continue
+        try:
+            said = json.loads(line)
+            when = datetime.fromisoformat(said["timestamp"].replace("Z", "+00:00")).timestamp() * 1000
+        except (ValueError, KeyError, TypeError, AttributeError):
+            continue
+        if when >= since and said.get("type") != "assistant" and "toolUseResult" not in said:
+            found += [text[:4000] for text in texts(said)]
+    return list(dict.fromkeys(found))
+
+
 def refresh(args: argparse.Namespace) -> int:
     everything = terminals()
     me = live(everything).get(ME)
@@ -1105,54 +1155,120 @@ def refresh(args: argparse.Namespace) -> int:
         raise Refused(f"{why}. Nothing was done. If you must start afresh, ask the root to replace you (7.17)")
     if not rules.get("clear"):
         raise Refused("the profile's [fresh:…] does not say what empties a conversation (clear = /clear). Nothing was done")
-    project = project_of(me["cwd"]) or me["cwd"]
+    project, folder = log_destination(None, everything)
+    if kept(everything):
+        raise Refused(f"there are reports in your letter box. Read them and deal with them first: {SCRIPT} inbox. Nothing was done")
+    if left := unsaid(project, folder, me, everything, notes):
+        raise Refused("you would forget what these jobs wait for, and your note does not name them. For each, write in the log what you know "
+                      "and name it in the note, with what is next. Nothing was done\n  " + "\n  ".join(left))
     try:
         was = f"{weight_of(me, rules) // 1000}k tokens a step"
     except Unknown:
         was = "weight unknown"
+    append(folder, [f"Coordinator refresh asked · {me['name']} · {was} · half done: {notes}"])  # first of all: from here on nothing is only in its head
+    asked, turn = now_ms(), (me.get("turn") or 0) + (state(me) == "working")  # hc counts a turn when it ends
+    relabel(me, f"fresh=asked-{asked}")
     subprocess.Popen([sys.executable, "-I", "-B", str(SCRIPT), "refreshing", me["address"], "--clear", rules["clear"], "--notes", notes,
-                      "--was", was, "--project", project], start_new_session=True, cwd="/", stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                     stderr=subprocess.DEVNULL)
+                      "--was", was, "--project", project, "--asked", str(asked), "--turn", str(turn)], start_new_session=True, cwd="/",
+                     stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
     print("End your turn now, and run nothing more: when this terminal is quiet it is emptied, and you get your role and your own note "
-          "again. The log gets a line when that is done.")
+          "again. Your note is in the log. If something comes in before that, it is not emptied, and you are told.")
     return 0
 
 
-def quiet(address: str, after: int, seconds: int) -> dict | None:
-    """The terminal, once its turn `after` is over and nothing is asked on its screen. None if that does not come in time, or it ended."""
-    until = time.time() + seconds
-    while time.time() < until:
+def quiet(address: str, after: int, seconds: int, was: int | None = None) -> dict | None:
+    """The terminal, once its turn `after` is over and nothing is asked on its screen. None if that does not come in time, or it
+    ended. With `was`, the time of its last change, any later change will do, or a while without one: some programs empty
+    themselves without a turn that hc could count."""
+    begun = time.time()
+    while time.time() < begun + seconds:
         try:
             terminal = terminals().get(address)
         except Refused:
             terminal = {"state": "live", "turn": -1}
         if not terminal or terminal["state"] != "live":
             return None
-        if (terminal.get("turn") or 0) >= after and state(terminal) in ("idle", "done"):
+        over = (terminal.get("turn") or 0) >= after or was is not None and (terminal.get("status_ms") != was or time.time() - begun > 15)
+        if over and state(terminal) in ("idle", "done"):
             return terminal
         time.sleep(1)
+    return None
+
+
+def not_now(args: argparse.Namespace, me: dict | None, record: Path | None) -> str | None:
+    """Why the conversation may not be emptied after all, or None. Asked straight before it is."""
+    if not me:
+        return "your turn did not end within ten minutes"
+    if (me.get("turn") or 0) > args.turn:
+        return "another turn has run since you asked for it"
+    everything = terminals()
+    if kept(everything):
+        return f"a report has come into your letter box: {SCRIPT} inbox"
+    if messages := came(record, args.asked):
+        return f"{len(messages)} message(s) came in after you asked for it, and your note does not know them"
+    if left := unsaid(args.project, log_folder(args.project, everything), me, everything, args.notes):
+        return "; ".join(left)
     return None
 
 
 def refreshing(args: argparse.Namespace) -> int:
     """No terminal of its own, so that it outlasts the turn that asked for it. What it types comes from nobody."""
     os.environ.pop("HC_TERMINAL_ID", None)
-    me = quiet(args.terminal, 0, 600)
-    if not me or protocol(me) != "coordinator":
-        return 1  # it went on working, or asks the person something: it is reminded at a later wait
-    name, root, logs, turn = me["name"], label(me, "root"), label(me, "log"), me.get("turn") or 0
-    relabel(me, "fresh=pending")
-    why = send(me["address"], args.clear)
-    if why is None:
-        time.sleep(2)  # the program empties itself before it takes the next line
-        text = (f"Project: {args.project}. You are {name}. The root is {root}. Run log: {logs}/worker-log-<date>.md. "
-                f"{REFRESHED.format(script=SCRIPT)} Your own note from before: {args.notes}")
-        why = "it did not come to rest" if not quiet(me["address"], turn + 1, 60) else send(me["address"], f"{role_text()}\n\n{text}")
+    me = quiet(args.terminal, args.turn, 600)
+    now = me or live(terminals()).get(args.terminal)
+    if protocol(now) != "coordinator" or label(now, "fresh") != f"asked-{args.asked}":
+        return 1  # it ended, or asked again, and then the later one counts
+    try:
+        record = session_of(now, fresh_rules(now))
+    except Unknown:
+        record = None
+    try:
+        why = not_now(args, me, record)
+    except (Refused, OSError, subprocess.SubprocessError, *wrong()) as doubt:
+        why = f"it could not be looked up whether anything is half done ({doubt})"
+    if not why:
+        relabel(me, "fresh=pending")
+        try:
+            why = send(me["address"], args.clear)  # refused: nothing was typed, so nothing is forgotten
+        except (OSError, subprocess.SubprocessError):  # nobody knows whether it was typed. Its role a second time does no harm
+            why = None
+    if why:
+        relabel(now, "fresh=lapsed")
+        send(now["address"], f"Your conversation was not emptied, and you have lost nothing: {why}. Carry on. When nothing is half done, run refresh again.")
+        return 1
+    return give_role(args, me, record)
+
+
+def give_role(args: argparse.Namespace, me: dict, record: Path | None) -> int:
+    """From here on it knows nothing, until this has come to an end."""
+    name, root, logs = me["name"], label(me, "root"), log_folder(args.project, terminals())
+    time.sleep(2)  # the program empties itself before it takes the next line
+    try:
+        why = "it did not come to rest"
+        if quiet(me["address"], args.turn + 1, 60, me.get("status_ms")):
+            late = came(record, args.asked)  # typed in the moment between the last look and the emptying
+            text = (f"Project: {args.project}. You are {name}. The root is {root}. Run log: {logs}/worker-log-<date>.md. "
+                    f"{REFRESHED.format(script=SCRIPT)} Your own note from before: {args.notes}"
+                    + ("\nThese came in while you were being emptied, and your note does not know them:\n" + "\n".join(late) if late else ""))
+            why = send(me["address"], f"{role_text()}\n\n{text}")
+    except (Refused, OSError, subprocess.SubprocessError, ValueError, KeyError, StopIteration) as doubt:
+        why = f"{type(doubt).__name__}: {doubt}"
     if why is None:
         relabel(me, f"fresh={now_ms()}")
-        append(Path(logs), [f"Coordinator refreshed · {name} · {args.was} · half done: {args.notes}"])
+        append(logs, [f"Coordinator refreshed · {name} · {args.was} · half done: {args.notes}"])
         return 0
-    send(root, f"{me['address']} {name} was to start afresh and has not got its role back ({why}). Give it back: {SCRIPT} start")
+    with contextlib.suppress(Refused, OSError):
+        append(logs, [f"Coordinator without its role · {name} · {why} · its root gives it back: coordinator start"])
+    text = f"{me['address']} {name} was to start afresh and has not got its role back ({why}). Give it back: {SCRIPT} start"
+    until = time.time() + 3600
+    while time.time() < until:  # the root may have a question on its screen too
+        try:
+            now = live(terminals())
+            if label(now.get(me["address"]) or {}, "fresh") != "pending" or root not in now or not send(root, text):
+                break
+        except (Refused, OSError, subprocess.SubprocessError):
+            pass
+        time.sleep(5)
     return 1
 
 
@@ -1785,6 +1901,8 @@ def main(argv: list[str]) -> int:
     one.add_argument("--clear", required=True)
     one.add_argument("--notes", required=True)
     one.add_argument("--was", default="weight unknown")
+    one.add_argument("--asked", type=int, required=True)
+    one.add_argument("--turn", type=int, required=True)
     verb("scope-check", scope_check, "asked by git's pre-commit hook in a job's worktree", project=False)
     verb("clock", clock, "started by itself, for as long as the project has a job: says when one has run four hours")
     args = parser.parse_args(argv)
