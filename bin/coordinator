@@ -78,6 +78,7 @@ LINES, WIDTH = 2, 120  # how much of the root's conversation a summary may take.
 FOUR_HOURS = 4 * 3600 * 1000  # in thousandths of a second, as hc counts
 CHOICES = ("split", "lighter", "goes on")  # what a look at a job can come to
 TICK = 30  # seconds between the clock's questions to hc. Four hours need no haste, and the computer has other work
+LATE = 5 * 60 * 1000  # thousandths of a second after which a letter in `sending` has nobody who sends it. hc is given three minutes
 FRESH_AT = 200_000  # tokens read at each step from which a coordinator is asked to start afresh, unless the profile says another figure
 REMIND = 30 * 60 * 1000  # thousandths of a second between two reminders of that
 REFRESHED = ("Your conversation was emptied to keep it small, because you ran `refresh`. Nothing new is authorised with this message. "
@@ -830,16 +831,44 @@ def box_of(terminal: dict | None, asked: str = "") -> str:
 
 
 def kept(everything: dict[str, dict]) -> list[Path]:
-    """The letters that wait for this terminal, the oldest first: under its name, and under its address."""
+    """The letters that wait for this terminal, the oldest first: under its name, and under its address. One that is still in
+    `sending` after so long had a sender that died or got no answer, and it waits too."""
     me = everything.get(ME)
     if not me:
         return []
     names = dict.fromkeys(word for word in (me.get("name"), me["address"]) if word)
-    return sorted((path for name in names for path in (boxes() / name / "new").glob("*.json")), key=lambda path: path.name)
+    found = [path for name in names for path in (boxes() / name / "new").glob("*.json")]
+    found += [path for name in names for path in (boxes() / name / "sending").glob("[1-9]*-*.json") if now_ms() - int(path.name.partition("-")[0]) > LATE]
+    return sorted(found, key=lambda path: path.name)
+
+
+def keep(folder: Path, name: str, letter: dict) -> Path:
+    """On the disk before hc is asked. In `sending`, where the reader does not look yet: else it could read there what hc types too."""
+    (folder / "sending").mkdir(parents=True, exist_ok=True)
+    path = folder / "sending" / name
+    try:
+        with path.open("w", encoding="utf-8") as draft:
+            draft.write(json.dumps(letter) + "\n")
+            draft.flush()
+            os.fsync(draft.fileno())
+    except OSError:
+        path.unlink(missing_ok=True)  # half a letter is none
+        raise
+    return path
+
+
+def put_in(path: Path, place: str) -> bool:
+    """Moves a letter to `new` or `seen` of its box. Whole or not at all, and never over another."""
+    try:
+        (path.parents[1] / place).mkdir(exist_ok=True)
+        path.rename(path.parents[1] / place / path.name)
+        return True
+    except OSError:
+        return False
 
 
 def report(args: argparse.Namespace) -> int:
-    """Kept first and sent second, so that nothing is lost between the two. What was typed is moved out of the way."""
+    """Kept first and sent second, so that nothing is lost between the two. If it cannot be kept it is sent all the same."""
     everything = terminals()
     me = live(everything).get(ME)
     if not me:
@@ -847,41 +876,77 @@ def report(args: argparse.Namespace) -> int:
     text = " ".join(args.message).strip()
     if not text:
         raise Refused(f"say what you report: {SCRIPT} report {args.to} \"…\". Nothing was sent or kept")
-    reader = next((t for t in live(everything).values() if args.to in (t["address"], t.get("name"))), None)
-    folder = boxes() / box_of(reader, args.to)
-    (folder / "new").mkdir(parents=True, exist_ok=True)
-    letter = folder / "new" / f"{now_ms()}-{me['address']}.json"
-    letter.write_text(json.dumps({"at": datetime.now().isoformat(timespec="seconds"), "from": named(me), "job": label(me, "job"),
-                                  "to": args.to, "text": text}, ensure_ascii=False) + "\n")
-    why = send(reader["address"], text) if reader else "no live terminal has that name or address"
+    known = [t for t in everything.values() if args.to in (t["address"], t.get("name"))]
+    reader = next((t for t in known if t["state"] == "live"), None)
+    whose = reader or max(known, key=began, default=None)  # the address of one that has ended still says whose place it had
+    name, letter, fault = box_of(whose, args.to), None, "a worker has no letter box"
+    if protocol(whose) not in ("worker", "blind"):
+        try:
+            letter = keep(boxes() / name, f"{now_ms()}-{me['address']}.json",
+                          {"at": datetime.now().isoformat(timespec="seconds"), "from": named(me), "job": label(me, "job"), "to": args.to, "text": text})
+        except (OSError, Refused, *wrong()) as why:
+            fault = str(why)
+    try:
+        why = send(reader["address"], text) if reader else "no live terminal has that name or address"
+    except (OSError, subprocess.SubprocessError) as doubt:
+        why = f"hc gave no answer: {type(doubt).__name__}"
     if why is None:
-        (folder / "seen").mkdir(exist_ok=True)
-        letter.rename(folder / "seen" / letter.name)
+        if letter:
+            put_in(letter, "seen")
         print(f"sent to {named(reader)}.")
-    else:
-        print(f"hc did not type it ({why}). It is kept in the letter box of {args.to}, and is read there at that terminal's next check. "
-              "Do not force it and do not send it again. Stop here.")
+        return 0
+    if not letter:
+        raise Refused(f"hc did not type it ({why}), and it is not kept either ({fault}). Write the report to a file in your folder, "
+                      "say on your screen where it is, and stop. It will be read there")
+    put_in(letter, "new")  # if even that fails it is read from `sending`, a little later
+    print(f"hc did not type it ({why}). It is kept in the letter box of {args.to}, and is read there at that terminal's next check. "
+          "Do not force it and do not send it again. Stop here.")
     return 0
 
 
-def letters(everything: dict[str, dict], keep: bool = False) -> list[str]:
-    """What waits in this terminal's letter box, as lines to read. Once read it is moved out of the way."""
-    said = []
-    for path in kept(everything):
-        try:
-            letter = json.loads(path.read_text())
-            said.append(f"{letter['from']}{' (' + letter['job'] + ')' if letter['job'] else ''}, {letter['at'].replace('T', ' ')}: {letter['text']}")
-        except (OSError, ValueError, KeyError, TypeError):
-            said.append(f"a letter that cannot be read: {path}")
-            continue
-        if not keep:
-            (path.parents[1] / "seen").mkdir(exist_ok=True)
-            path.rename(path.parents[1] / "seen" / path.name)
-    return said
+def letter_line(path: Path) -> str:
+    """A letter as a line to read. One that is damaged is shown as it is: it may still say what was meant."""
+    try:
+        raw = path.read_text(encoding="utf-8", errors="replace")
+    except OSError as why:
+        return f"a letter that cannot be read ({why})"
+    try:
+        letter = json.loads(raw)
+        said = f"{letter['from']}{' (' + letter['job'] + ')' if letter['job'] else ''}, {letter['at'].replace('T', ' ')}: {letter['text']}"
+    except (ValueError, KeyError, TypeError, AttributeError):
+        said = f"a damaged letter, {path.name}: {raw.strip() or 'nothing is in it'}"
+    return said + (" (hc may have typed this one here already)" if path.parent.name == "sending" else "")
+
+
+def read_box(everything: dict[str, dict], keep: bool = False) -> tuple[int, int]:
+    """Prints what waits in this terminal's letter box, and only then moves it out of the way: a reader that dies in between has
+    lost nothing. One reader at a time, so that two checks at once do not both show it. How many there were, and how many are
+    still there because they could not be moved."""
+    hm, me = jobs_module(), everything.get(ME) or {}
+    held = []
+    try:
+        for name in sorted({word for word in (me.get("name"), me.get("address")) if word}):
+            if (boxes() / name).is_dir():
+                held.append(os.open(boxes() / name, os.O_RDONLY))
+                hm.take(held[-1], "the letter box")
+        paths = kept(everything)
+        if paths:
+            print("\n".join([f"{len(paths)} kept report(s), which hc could not type here when they were sent. Each is a worker's report like any other:",
+                             *map(letter_line, paths)]))
+            sys.stdout.flush()
+        return len(paths), 0 if keep else sum(not put_in(path, "seen") for path in paths)
+    finally:
+        for file in held:
+            os.close(file)
 
 
 def waiting(everything: dict[str, dict]) -> None:
-    if count := len(kept(everything)):
+    try:
+        count = len(kept(everything))
+    except (OSError, ValueError, Refused, *wrong()) as why:
+        print(f"Your letter box cannot be read: {why}")
+        return
+    if count:
         print(f"{count} kept report(s) wait in your letter box. Read them: {SCRIPT} inbox")
 
 
@@ -889,9 +954,8 @@ def inbox(args: argparse.Namespace) -> int:
     everything = terminals()
     if protocol(everything.get(ME)) in ("worker", "blind"):
         raise Refused("a worker has no letter box: what is for you is typed in your terminal")
-    said = letters(everything, args.keep)
-    print("\n".join([f"{len(said)} kept report(s), which hc could not type here when they were sent. Each is a worker's report like any other:", *said])
-          if said else "No kept reports.")
+    if not read_box(everything, args.keep)[0]:
+        print("No kept reports.")
     return 0
 
 
@@ -1298,13 +1362,17 @@ def wait(args: argparse.Namespace) -> int:
     chief = coordinator_of(project, live(everything))
     if chief and chief["address"] == ME:
         look_after(project, everything)
-    if said := letters(everything):  # what came while a question was on this screen: there is news already
-        print("\n".join([f"{len(said)} kept report(s), which hc could not type here when they were sent:", *said]))
-        return 0
-    if chief and chief["address"] == ME and now_ms() - int(label(chief, "weighed") or 0) >= REMIND and (said := heavy(chief)):
-        relabel(chief, f"weighed={now_ms()}")  # said once in a while and not at every wait, which would itself be steps
-        print(said)
-        return 0
+    try:
+        shown, stuck = read_box(everything)  # what came while a question was on this screen: there is news already
+        if shown and not stuck:
+            return 0
+        if chief and chief["address"] == ME and now_ms() - int(label(chief, "weighed") or 0) >= REMIND and (said := heavy(chief)):
+            relabel(chief, f"weighed={now_ms()}")  # said once in a while and not at every wait, which would itself be steps
+            print(said)
+            return 0
+    except Exception as why:  # whatever it is, what the workers send from now on must still be heard
+        print(f"hivemind coordinator: {why}. Waiting all the same.", file=sys.stderr)
+    sys.stdout.flush()
     os.execvp("hc", ["hc", "wait", "--children", "any", "--timeout", str(args.timeout)])
 
 

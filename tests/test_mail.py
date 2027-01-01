@@ -5,7 +5,11 @@ is the person's hand at the keyboard.
 """
 from __future__ import annotations
 
+import json
+import subprocess
 import sys
+import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -99,6 +103,106 @@ class LetterBoxTest(CoordinatorCase):
             self.assertIn(needed, text)
         self.assertNotIn("letter box", (self.box.templates / "visual-reviewer.md").read_text())
         self.assertIn(f"{helper} inbox", (self.box.templates / "coordinator.md").read_text())
+
+
+class LostAndTwiceTest(CoordinatorCase):
+    """What goes wrong on the way: nothing is lost, and nothing is given twice without saying so."""
+
+    def box_of(self, terminal: str) -> Path:
+        return self.box.root / "state" / "hivemind" / "mail" / self.got(terminal)["name"]
+
+    def worker(self, project: Path, coordinator: str) -> str:
+        return self.dispatch(coordinator, f"{project.name}-lamps", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+
+    def blocked(self, terminal: str) -> None:
+        self.hc("keys", terminal, "b")
+        self.until(lambda: self.status(terminal) == "blocked", "a question on its screen")
+
+    def letter(self, terminal: str, place: str, text: str, minutes: float = 0) -> Path:
+        path = self.box_of(terminal) / place / f"{int((time.time() - 60 * minutes) * 1000)}-t9.json"
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_text(json.dumps({"at": "2026-12-31T10:00:00", "from": "t9 j9", "job": "J9", "to": "x", "text": text}))
+        return path
+
+    def test_a_report_is_sent_also_when_it_cannot_be_kept(self):
+        project, root, coordinator = self.coordinated("nobox")
+        worker = self.worker(project, coordinator)
+        box = self.box_of(coordinator)
+        box.parent.mkdir(parents=True, exist_ok=True)
+        box.write_text("a file where the folder should be")  # as good as a full disk: nothing can be written there
+        done = self.tool(worker, "report", coordinator, "handoff: done.")
+        self.assertEqual(done.returncode, 0, done.stderr)
+        self.until(lambda: any("handoff: done." in m for m in self.inbox(coordinator)), "the report")
+        self.blocked(coordinator)
+        done = self.tool(worker, "report", coordinator, "a second one")
+        self.assertEqual(done.returncode, 1)  # and it is never said to be kept when it is not
+        for needed in ("it is not kept either", "to a file in your folder", "say on your screen where it is"):
+            self.assertIn(needed, done.stderr)
+        self.hc("keys", coordinator, "y")
+        waited = self.tool(coordinator, "wait", "--timeout", "1")  # a box that cannot be read does not stop the wait
+        self.assertIn("\"ended\":", waited.stdout, waited.stderr)  # the answer of hc itself
+        self.assertEqual(self.tool(coordinator, "status").returncode, 0)
+
+    def test_two_checks_at_once_show_each_letter_once(self):
+        project, root, coordinator = self.coordinated("both")
+        sent = [f"letter number {n}." for n in range(40)]
+        for n, text in enumerate(sent):
+            self.letter(coordinator, "new", text, minutes=n)
+        said = []
+        threads = [threading.Thread(target=lambda: said.append(self.tool(coordinator, "inbox"))) for _ in range(4)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual([done.returncode for done in said], [0] * 4, [done.stderr for done in said])
+        shown = "\n".join(done.stdout for done in said)
+        self.assertEqual([shown.count(text) for text in sent], [1] * 40)
+
+    def test_a_reader_that_dies_before_it_has_shown_them_has_lost_nothing(self):
+        project, root, coordinator = self.coordinated("dies")
+        letter = self.letter(coordinator, "new", "handoff: done.")
+        env = dict(self.box.env, HC_TERMINAL_ID=coordinator)
+        gone = subprocess.Popen([self.script, "inbox"], env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+        gone.stdout.close()  # nobody is there any more to read what it prints
+        gone.stderr.close()
+        self.assertNotEqual(gone.wait(60), 0)
+        self.assertTrue(letter.exists())
+        self.assertIn("handoff: done.", self.tool(coordinator, "inbox").stdout)
+
+    def test_a_letter_is_not_shown_while_hc_may_still_type_it_and_not_forgotten_if_its_sender_died(self):
+        project, root, coordinator = self.coordinated("between")
+        self.letter(coordinator, "sending", "just now")
+        self.letter(coordinator, "sending", "its sender died", minutes=6)
+        said = self.tool(coordinator, "inbox").stdout
+        self.assertNotIn("just now", said)
+        self.assertIn("its sender died (hc may have typed this one here already)", said)
+        self.assertEqual(self.tool(coordinator, "inbox").stdout.strip(), "No kept reports.")
+
+    def test_a_damaged_letter_is_shown_once_as_it_is_and_the_wait_goes_on(self):
+        project, root, coordinator = self.coordinated("torn")
+        path = self.letter(coordinator, "new", "x")
+        path.write_text('{"at": "2026-12-31T10:00:00", "from": "t9 j9", "text": "the lamps are do')
+        self.letter(coordinator, "new", "a whole one", minutes=-1)
+        said = self.tool(coordinator, "wait", "--timeout", "1").stdout
+        self.assertIn("a damaged letter", said)
+        self.assertIn("the lamps are do", said)
+        self.assertIn("a whole one", said)
+        self.assertNotIn("letter", self.tool(coordinator, "wait", "--timeout", "1").stdout)
+
+    def test_a_report_to_the_address_of_a_coordinator_that_has_gone_reaches_the_next_one(self):
+        project, root, first = self.coordinated("moved")
+        worker = self.worker(project, first)
+        self.hc("kill", first)
+        self.until(lambda: self.got(first)["state"] == "finished", "its end")
+        self.assertEqual(self.tool(worker, "report", first, "handoff: done.").returncode, 0)
+        self.assertEqual(self.tool(root, "start", cwd=project).returncode, 0)
+        self.assertIn("handoff: done.", self.tool(self.coordinators(project)[0], "inbox").stdout)
+        refused = self.tool(root, "report", worker, "x")  # typed, because nothing is asked there
+        self.assertEqual(refused.returncode, 0, refused.stderr)
+        self.blocked(worker)
+        refused = self.tool(root, "report", worker, "x")
+        self.assertEqual(refused.returncode, 1)
+        self.assertIn("a worker has no letter box", refused.stderr)
 
 
 if __name__ == "__main__":
