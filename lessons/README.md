@@ -8,7 +8,7 @@ One entry per rule, newest first:
 
     - **engineering-15 · The rule, in one line.** Why, in a sentence or two. *Evidence:* project, date, and the commit, picture or document that shows it.
 
-The number is the entry's own, for good: handoffs name a lesson by it, and its uses are counted under it. A new entry takes the number in the file's `Next number:` line and raises that line by one, in the same commit. A number is never given twice, also after its entry has gone, and better wording keeps the number. `install` stops at an entry without one.
+The number is the entry's own, for good: handoffs name a lesson by it, and its uses are counted under it. A new entry takes the number in the file's `Next number:` line and raises that line by one, in the same commit. A number is never given twice, also after its entry has gone, and better wording keeps the number. `install` stops at an entry without one, and at a number that is there twice: when two branches have each added one, the later one to be merged takes the next free number.
 
 The file an entry lives in is its scope. Here, for every project: `all.md` (every worker), `engineering.md`, `release.md`. In a pack, for one kind of project: `packs/gamedev/lessons/` has `art.md` (anything seen), `vehicle-art.md`, `audio.md`, `track.md` (roads to be driven) and `game-design.md` (players and rules). Use the narrowest file that fits. A new scope is a new file, listed on the `lessons:` line of each role that should read it.
 

@@ -347,15 +347,14 @@ def tally(home: Path | None = None) -> dict[str, dict]:
     counts: dict[str, dict] = {}
     for path in sorted((home or state_home()).glob("*/jobs/J*.json")):
         try:
-            said = json.loads(path.read_text()).get("lessons") or []
-        except (OSError, ValueError):
+            said = [(kind, number, str(note.get("at", ""))[:10]) for note in json.loads(path.read_text()).get("lessons") or []
+                    for kind in ("used", "wrong") for number in note.get(kind, []) if isinstance(number, str)]
+        except (OSError, ValueError, AttributeError, TypeError):  # a record that cannot be read counts nothing, and stops nothing
             continue
-        for note in said:
-            for kind in ("used", "wrong"):
-                for number in note.get(kind, []):
-                    one = counts.setdefault(number, {"used": 0, "wrong": 0, "last": ""})
-                    one[kind] += 1
-                    one["last"] = max(one["last"], note.get("at", "")[:10])
+        for kind, number, day in said:
+            one = counts.setdefault(number, {"used": 0, "wrong": 0, "last": ""})
+            one[kind] += 1
+            one["last"] = max(one["last"], day)
     return counts
 
 

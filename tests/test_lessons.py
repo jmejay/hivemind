@@ -8,6 +8,7 @@ from __future__ import annotations
 import json
 import re
 import shutil
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -69,6 +70,31 @@ class NumbersTest(Base):
             path.write_text(change(path.read_text()))
             self.stopped(copy, needed)
 
+    def test_two_branches_that_each_add_a_lesson_are_told_apart_after_the_merge(self):
+        copy = self.copy()
+        path = copy / "lessons" / "all.md"
+        base = path.read_text()
+        new = int(re.search(r"^Next number: (\d+)\.$", base, re.M)[1])
+
+        def adding(*rules: str) -> Path:
+            lines = "".join(f"- **all-{new + n} · {rule}** Why. *Evidence:* a commit.\n" for n, rule in reversed(list(enumerate(rules))))
+            text = base.replace(f"Next number: {new}.", f"Next number: {new + len(rules)}.")
+            side = copy.parent / f"{rules[0][:3]}.md"
+            side.write_text(text.replace("- **all-", f"{lines}- **all-", 1))
+            return side
+        for other, needed in ((("One.",), f"all-{new} is there twice"), (("Two.", "And a third."), f"all-{new} is there twice")):
+            mine, theirs, was = adding("Mine."), adding(*other), copy.parent / "was.md"
+            was.write_text(base)
+            merged = subprocess.run(["git", "merge-file", "-p", "--union", str(mine), str(was), str(theirs)], capture_output=True, text=True).stdout
+            self.assertIn("Mine.", merged)
+            path.write_text(re.sub(r"(Next number: \d+\.\n)(Next number: \d+\.\n)", r"\1", merged))  # both entries kept, and one of the two lines
+            self.stopped(copy, needed)
+            free = new + len(other)
+            self.stopped(copy, f"Give the later one all-{free}, and the file 'Next number: {free + 1}.'")
+            said = re.sub(r"Next number: \d+\.", f"Next number: {free + 1}.", path.read_text())
+            path.write_text(said.replace(f"- **all-{new} · Mine.", f"- **all-{free} · Mine."))  # as it says
+            self.assertEqual(self.box.install("install", "--profile", "profiles/jme.conf", "--dry-run", src=copy).returncode, 0)
+
     def test_a_lesson_that_went_leaves_its_number_unused(self):
         copy = self.copy()
         path = copy / "lessons" / "all.md"
@@ -101,6 +127,8 @@ class TallyTest(unittest.TestCase):
             folder.mkdir(parents=True, exist_ok=True)
             (folder / f"{job}.json").write_text(json.dumps({"id": job, **({"lessons": said} if said else {})}))
         (home / "bbb" / "jobs" / "J3.json").write_text("{half")  # a record that cannot be read counts nothing, and stops nothing
+        for n, page in enumerate(("[]", "null", '{"lessons": [7]}', '{"lessons": [{"used": [["all-1"]]}]}', '{"lessons": {"used": 1}}'), 4):
+            (home / "bbb" / "jobs" / f"J{n}.json").write_text(page)
         counts = hm_jobs.tally(home)
         self.assertEqual(counts["all-1"], {"used": 2, "wrong": 0, "last": "2026-12-29"})
         self.assertEqual(counts["all-2"], {"used": 2, "wrong": 0, "last": "2026-12-30"})

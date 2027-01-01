@@ -200,12 +200,14 @@ def lesson_numbers(path: Path) -> list[str]:
     if not said:
         return [f"{path.relative_to(SRC)} has no line 'Next number: <n>.' under its title"]
     out, seen = [], set()
+    free = max([int(said[1]) - 1, *map(int, re.findall(rf"(?m)^- \*\*{re.escape(path.stem)}-(\d+) · ", path.read_text()))]) + 1
     for rule in lesson_entries(path):
         number = re.match(rf"{re.escape(path.stem)}-([1-9]\d*) · \S", rule)
         if not number:
             out.append(f"{path.relative_to(SRC)}: \"{rule[:40]}\" has no number. Start it with '{path.stem}-{said[1]} · ' and raise 'Next number'")
         elif number[1] in seen:
-            out.append(f"{path.relative_to(SRC)}: {path.stem}-{number[1]} is there twice")
+            out.append(f"{path.relative_to(SRC)}: {path.stem}-{number[1]} is there twice, as when two branches each "
+                       f"added one. Give the later one {path.stem}-{free}, and the file 'Next number: {free + 1}.'")
         elif int(number[1]) >= int(said[1]):
             out.append(f"{path.relative_to(SRC)}: {path.stem}-{number[1]} is not below 'Next number: {said[1]}.'. Raise that line")
         seen.add(number[1] if number else None)
