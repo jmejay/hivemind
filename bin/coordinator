@@ -52,6 +52,7 @@ import hashlib
 import json
 import os
 import re
+import shlex
 import socket
 import subprocess
 import sys
@@ -534,7 +535,10 @@ def status(args: argparse.Namespace) -> int:
 def jobs_module():
     sys.dont_write_bytecode = True
     sys.path.insert(0, str(SCRIPT.parent))
-    import hm_jobs
+    try:
+        import hm_jobs
+    except ImportError as why:
+        raise Refused(f"{SCRIPT.parent / 'hm_jobs.py'} is missing or broken ({why}). Install again and verify")
     return hm_jobs
 
 
@@ -551,6 +555,33 @@ def answered(log: list[str]) -> set[str]:
     return {number for number, theirs in last.items() if theirs}
 
 
+def closed_in(log: list[str]) -> set[str]:
+    """The jobs that the log calls closed, and not dropped: all there is to go by for one from before the job store."""
+    return {said[1] for text in log if (said := re.match(r"(J\d+) closed\b(?! · dropped)", text))}
+
+
+def was_dispatched(job: str, log: list[str]) -> bool:
+    """Whether the log gave this number to a worker. A blind check may come before the job itself, under the same number."""
+    for text in log:
+        if re.match(rf"{job} dispatched\b", text):
+            words = {word.strip() for word in text.split(" · ")[1:]}
+            if not any(protocol({"template": word}) == "blind" for word in words if re.fullmatch(r"[a-z][a-z-]*", word)):
+                return True
+    return False
+
+
+def from_record(folder: Path, lines: list[str]) -> int:
+    """The log's lines for a record that is written already. If the log does not take them, they are shown and not lost: running
+    the command again would be refused, because the record is there."""
+    try:
+        print(f"Wrote {append(folder, lines)}")
+        return 0
+    except (Refused, OSError) as why:
+        print(f"hivemind coordinator: the job store has it, and the run log does not ({why}). Do not run this again. Write the line(s) "
+              f"as soon as the log takes them:\n{SCRIPT} log {' '.join(map(shlex.quote, lines))}", file=sys.stderr)
+        return 1
+
+
 def job_open(args: argparse.Namespace) -> int:
     """The record first and the log's line from it, so that the two cannot differ."""
     everything = terminals()
@@ -558,18 +589,24 @@ def job_open(args: argparse.Namespace) -> int:
     worktree = os.path.realpath(args.worktree)
     if not os.path.isdir(worktree) or project_of(worktree) != project:
         raise Refused(f"{args.worktree} is not a worktree of {project}. Nothing was written")
+    worktree = os.path.realpath(git_in(worktree, "rev-parse", "--show-toplevel"))  # a folder inside one stands for all of it
     if worktree == project:
         raise Refused(f"a job gets a worktree of its own, and {worktree} is the main checkout. Nothing was written")
-    hm = jobs_module()
+    if was_dispatched(args.job, logged(folder)):
+        raise Refused(f"the run log has a `{args.job} dispatched` line already, and a number is never used twice. A job from before the job "
+                      f"store goes on without a record: write its lines with {SCRIPT} log. Nothing was written")
+    hm, store = jobs_module(), store_of(project)
     facts = {"subject": args.subject, "role": args.role, "launcher": args.launcher, "terminal": args.name, "worktree": worktree,
              "branch": args.branch, "base": args.base}
-    record = store_of(project).open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()), args.protect)
+    record = store.open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()), args.protect)
     lines = [hm.dispatched_line(record)] + ([f"{args.job} subject · {args.subject}"] if args.subject else [])
-    print(f"Wrote {append(folder, lines)}")
+    done = from_record(folder, lines)
     print(guarded(record))
+    if unread := store.broken():
+        print(f"The record of {', '.join(unread)} cannot be read, so nobody checked whether it owns one of these paths. See: {SCRIPT} board")
     if record["needs"]:
         print(f"{args.job} waits for {', '.join(record['needs'])}. The `waits for` line, with what is free now and what is held, is yours to write.")
-    return 0
+    return done
 
 
 def job_close(args: argparse.Namespace) -> int:
@@ -580,15 +617,33 @@ def job_close(args: argparse.Namespace) -> int:
     if not note:
         raise Refused(f"say what became of its terminal and its branch: {SCRIPT} job close {args.job} \"t4d killed and removed · branch kept\". "
                       "Nothing was written")
-    if store.need(args.job)["status"] != hm.OPEN:
-        raise Refused(f"{args.job} is {store.need(args.job)['status']} already. Nothing was written")
-    record = store.change(args.job, "dropped" if args.dropped else "closed", status=hm.DROPPED if args.dropped else hm.CLOSED, closed=hm.now())
+    status, line = hm.DROPPED if args.dropped else hm.CLOSED, f"{args.job} closed · {'dropped: ' if args.dropped else ''}{note}"
+    try:
+        record = store.get(args.job)
+    except hm.Broken:
+        aside = store.close_broken(args.job, status)
+        print(f"Its record could not be read. It is kept as {aside}, and the job is closed.")
+        return from_record(folder, [line])
+    if record is None:
+        before_store(store, args.job, folder)
+        if re.search(rf"(?m)^{args.job} closed\b", "\n".join(logged(folder))):
+            raise Refused(f"the run log says already that {args.job} is closed. Nothing was written")
+        return from_record(folder, [line])
+    if record["status"] != hm.OPEN:
+        raise Refused(f"{args.job} is {record['status']} already. Nothing was written")
+    record = store.change(args.job, status, status=status, closed=hm.now())
     try:  # its worktree is anybody's again, for the merge or the next job
         (git_folder(record["worktree"]) / hm.GUARD).unlink()
     except (OSError, Refused):
         pass
-    print(f"Wrote {append(folder, [f'{args.job} closed · ' + ('dropped: ' if args.dropped else '') + note])}")
-    return 0
+    return from_record(folder, [line])
+
+
+def before_store(store, job: str, folder: Path) -> None:
+    """A job from before the store has no record, and goes on with its lines in the log. Refused if the log does not know it either."""
+    if not was_dispatched(job, logged(folder)):
+        store.need(job)  # says that there is no such job
+    print(f"{job} is from before the job store and has no record: only the run log's lines are written.")
 
 
 def job_scope(args: argparse.Namespace) -> int:
@@ -598,9 +653,9 @@ def job_scope(args: argparse.Namespace) -> int:
     if not why or not (args.add or args.protect):
         raise Refused(f"say which paths, and in one line why: {SCRIPT} job scope {args.job} --add PATH --why \"…\". Nothing was written")
     record = store_of(project).widen(args.job, args.add, args.protect, " ".join((args.shared or "").split()))
-    print(f"Wrote {append(folder, [f'{args.job} scope · now ' + ', '.join(record['scope']) + f' · {why}'])}")
+    done = from_record(folder, [f"{args.job} scope · now {', '.join(record['scope'])} · {why}"])
     print(guarded(record))
-    return 0
+    return done
 
 
 # --- lessons: counted from what the handoffs say, so that pruning goes by more than memory
@@ -621,15 +676,17 @@ def job_lessons(args: argparse.Namespace) -> int:
         raise Refused("a lesson that was wrong needs one line on what happened: --why \"…\". Nothing was written")
     used, wrong = (list(dict.fromkeys(numbers)) for numbers in (args.used, args.wrong))
     store = store_of(project)
-    record = store.need(args.job)
-    noted = [*(record.get("lessons") or []), {"at": hm.now(), "used": used, "wrong": wrong, "why": why}]
-    store.change(args.job, "lessons noted", lessons=noted)
+    if record := store.get(args.job):
+        noted = [*(record.get("lessons") or []), {"at": hm.now(), "used": used, "wrong": wrong, "why": why}]
+        store.change(args.job, "lessons noted", lessons=noted)
+    else:
+        before_store(store, args.job, folder)
     lines = [f'lesson used · {number} "{hm.short(known[number])}" · {args.job}' for number in used]
     lines += [f'lesson wrong · {number} "{hm.short(known[number])}" · {args.job}: {why}' for number in wrong]
-    print(f"Wrote {append(folder, lines)}")
+    done = from_record(folder, lines)
     if wrong:
         print("A lesson reported wrong is reviewed now, like a proposed one: correct it, remove it, or keep it and log why (section 10).")
-    return 0
+    return done
 
 
 def lessons(args: argparse.Namespace) -> int:
@@ -733,13 +790,16 @@ def board(args: argparse.Namespace) -> int:
     everything = known_terminals()
     project = this_project(args, everything)
     hm, store = jobs_module(), store_of(project)
-    records = store.all()
+    records, broken = store.sorted_out()
+    for job in broken:
+        print(f"{job} · its record cannot be read: {store.path(job)}. What the run log says of it holds. When it is over, job close closes it as usual")
     if not records:
         print(f"The job store has no job of {project} yet. A job gets there with: {SCRIPT} job open …")
         waiting(everything)
         return 0
     try:
-        settled = answered(logged(log_folder(project, everything)))
+        log = logged(log_folder(project, everything))
+        settled = answered(log) | closed_in(log)
     except Refused:
         settled = set()
     by_name = {t["name"]: t for t in live(everything).values() if t.get("name")}
@@ -1286,7 +1346,7 @@ def append(folder: Path, lines: list[str]) -> Path:
 
 def logged(folder: Path) -> list[str]:
     """Every line of every dated log, the oldest first."""
-    return [line for path in sorted(folder.glob("worker-log-*.md")) for line in path.read_text().splitlines()]
+    return [line for path in sorted(folder.glob("worker-log-*.md")) for line in path.read_text(errors="replace").splitlines()]
 
 
 def overridden(line: str, log: list[str]) -> str | None:

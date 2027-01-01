@@ -16,6 +16,7 @@ import json
 import os
 import re
 import tempfile
+import time
 from datetime import datetime
 from pathlib import Path
 
@@ -23,10 +24,15 @@ JOB = re.compile(r"J[1-9]\d*")
 NEED = re.compile(r"[JDP][1-9]\d*")
 OPEN, CLOSED, DROPPED = "open", "closed", "dropped"
 FIELDS = ("subject", "role", "launcher", "terminal", "worktree", "branch", "base")
+BLANK = {**dict.fromkeys(FIELDS, ""), "scope": [], "protect": [], "needs": [], "shared": "", "opened": "", "closed": "", "events": []}
 
 
 class Wrong(Exception):
     """Why nothing was written, in words for whoever asked."""
+
+
+class Broken(Wrong):
+    """A record that is there and cannot be read: a full disk, a hand in the file. It stands in the way of its own job only."""
 
 
 def state_home(env: dict | None = None) -> Path:
@@ -52,7 +58,7 @@ def clean(path: str) -> str:
     folder = text.endswith("/")
     parts = [part for part in text.split("/") if part not in ("", ".")]
     if not parts or text.startswith("/") or ".." in parts:
-        raise Wrong(f"a scope path is given from the top of the checkout, without `..`: {path!r}")
+        raise Wrong(f"a scope path is given from the top of the checkout, without `..`: {path!r}. The whole checkout is '*'")
     return "/".join(parts) + ("/" if folder else "")
 
 
@@ -74,6 +80,18 @@ def overlap(one: str, other: str) -> bool:
     return covers(a, b.rstrip("/")) or covers(b, a.rstrip("/"))
 
 
+def take(held: int, what: str, seconds: float = 10) -> None:
+    """The lock on an open file or folder, or a refusal: a program that hangs with it in hand stops nobody for good."""
+    until = time.monotonic() + seconds
+    while True:
+        try:
+            return fcntl.flock(held, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            if time.monotonic() >= until:
+                raise Wrong(f"{what} is locked by another program. Nothing was changed: try again")
+            time.sleep(0.05)
+
+
 class Store:
     def __init__(self, key: str, home: Path | None = None):
         self.folder = (home or state_home()) / key / "jobs"
@@ -85,11 +103,18 @@ class Store:
 
     def get(self, job: str) -> dict | None:
         try:
-            return json.loads(self.path(job).read_text())
+            record = json.loads(self.path(job).read_text())
+            if record["id"] != job or record["status"] not in (OPEN, CLOSED, DROPPED):
+                raise ValueError
+            record = {**BLANK, **record}
+            if any(type(record[name]) is not type(usual) for name, usual in BLANK.items()):
+                raise ValueError
+            datetime.fromisoformat(record["opened"])
+            return record
         except FileNotFoundError:
             return None
-        except ValueError:
-            raise Wrong(f"{self.path(job)} cannot be read as a record. Nothing was changed")
+        except (OSError, ValueError, KeyError, TypeError):
+            raise Broken(f"{self.path(job)} cannot be read as a record. Nothing was changed")
 
     def need(self, job: str) -> dict:
         record = self.get(job)
@@ -98,8 +123,20 @@ class Store:
         return record
 
     def all(self) -> list[dict]:
-        found = [self.get(path.stem) for path in self.folder.glob("J*.json") if JOB.fullmatch(path.stem)]
-        return sorted((record for record in found if record), key=lambda record: number(record["id"]))
+        """Every record that can be read. One that cannot is in `broken`, and keeps nobody from the others."""
+        return self.sorted_out()[0]
+
+    def broken(self) -> list[str]:
+        return self.sorted_out()[1]
+
+    def sorted_out(self) -> tuple[list[dict], list[str]]:
+        records, broken = [], []
+        for job in sorted((path.stem for path in self.folder.glob("J*.json") if JOB.fullmatch(path.stem)), key=number):
+            try:
+                records += filter(None, [self.get(job)])
+            except Broken:
+                broken.append(job)
+        return records, broken
 
     @contextlib.contextmanager
     def locked(self):
@@ -107,17 +144,34 @@ class Store:
         self.folder.mkdir(parents=True, exist_ok=True)
         held = os.open(self.folder, os.O_RDONLY)
         try:
-            fcntl.flock(held, fcntl.LOCK_EX)
+            take(held, "the job store")
             yield
         finally:
             os.close(held)
 
     def put(self, record: dict) -> None:
         """Written beside and moved in place, so that a reader never finds half a record."""
-        with tempfile.NamedTemporaryFile("w", dir=self.folder, prefix=".", suffix=".tmp", delete=False) as draft:
-            json.dump(record, draft, indent=1, ensure_ascii=False)
-            draft.write("\n")
-        os.replace(draft.name, self.path(record["id"]))
+        with tempfile.NamedTemporaryFile("w", dir=self.folder, prefix=".", suffix=".tmp", delete=False, encoding="utf-8") as draft:
+            try:
+                json.dump(record, draft, indent=1, ensure_ascii=False)
+                draft.write("\n")
+                draft.flush()
+                os.fsync(draft.fileno())
+                os.replace(draft.name, self.path(record["id"]))
+            except BaseException:  # a full disk: what was there stays, and no draft is left beside it
+                with contextlib.suppress(OSError):
+                    os.unlink(draft.name)
+                raise
+
+    def close_broken(self, job: str, status: str) -> Path:
+        """A job whose record cannot be read can still be closed. What was there is kept beside it, and the number stays used."""
+        with self.locked():
+            aside = self.path(job).with_suffix(f".unreadable-{time.time_ns()}")
+            os.replace(self.path(job), aside)
+            record = {**BLANK, "id": job, "status": status, "opened": now(), "closed": now(), "events": []}
+            self.note(record, f"{status}, without what it held: that is in {aside.name}")
+            self.put(record)
+        return aside
 
     def open(self, job: str, facts: dict, scope: list[str], needs: list[str], shared: str = "", protect: list[str] = ()) -> dict:
         scope, protect = (list(dict.fromkeys(clean(path) for path in paths)) for paths in (scope, protect))
@@ -171,11 +225,16 @@ class Store:
         record["events"].append({"at": now(), "what": what})
 
     def met(self, need: str, answered: set[str]) -> bool:
-        """A job is met once it is closed, a decision or a trial once the log has the person's answer to it."""
+        """A job is met once it is closed, a decision or a trial once the log has the person's answer to it. `answered` is what
+        the log says of each."""
         if need[0] == "J":
-            other = self.get(need)
-            return bool(other) and other["status"] == CLOSED
-        return need in answered
+            try:
+                other = self.get(need)
+            except Broken:
+                return False
+            if other:
+                return other["status"] == CLOSED
+        return need in answered  # also a job from before the store: then the log's `closed` line says it
 
     def waiting(self, record: dict, answered: set[str]) -> list[str]:
         return [need for need in record["needs"] if not self.met(need, answered)]

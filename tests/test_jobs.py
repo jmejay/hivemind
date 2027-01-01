@@ -5,11 +5,16 @@ the installed `bin/coordinator`, the real hc in a private session, and stand-in 
 """
 from __future__ import annotations
 
+import fcntl
+import functools
 import json
+import os
+import subprocess
 import sys
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from test_hivemind import SRC  # noqa: E402
@@ -88,6 +93,50 @@ class StoreTest(unittest.TestCase):
         self.assertIn("cannot be read", str(why.exception))
         self.assertEqual(self.store.path("J3").read_text(), "{half")
 
+    def test_one_broken_record_stands_in_the_way_of_its_own_job_only(self):
+        for job, scope in (("J3", "a/"), ("J4", "b/"), ("J5", "c/"), ("J6", "d/"), ("J7", "e/")):
+            self.store.open(job, FACTS, [scope], [])
+        whole = json.loads(self.store.path("J4").read_text())
+        self.store.path("J3").write_text("")  # a file that was made and never written
+        self.store.path("J4").write_text(json.dumps({**whole, "scope": None}))
+        self.store.path("J5").write_text("null")
+        self.store.path("J6").write_bytes(b"\xff\xfe")
+        self.assertEqual([record["id"] for record in self.store.all()], ["J7"])
+        self.assertEqual(self.store.broken(), ["J3", "J4", "J5", "J6"])
+        record = self.store.open("J8", FACTS, ["f/"], ["J3", "J7"])
+        self.assertEqual(self.store.waiting(record, set()), ["J3", "J7"])  # not known to be over, so still waited for
+        with self.assertRaises(hm_jobs.Wrong):
+            self.store.open("J3", FACTS, ["g/"], [])  # its number stays used
+
+    def test_a_job_whose_record_is_broken_can_be_closed_and_what_was_there_is_kept(self):
+        self.store.open("J3", FACTS, ["a/"], [])
+        self.store.path("J3").write_text("{half")
+        aside = self.store.close_broken("J3", hm_jobs.CLOSED)
+        self.assertEqual(aside.read_text(), "{half")
+        self.assertEqual((self.store.get("J3")["status"], self.store.broken()), ("closed", []))
+        self.refused("never used twice", "J3", FACTS, ["a/"], [])
+
+    def test_a_full_disk_leaves_the_record_as_it_was_and_no_draft_beside_it(self):
+        before = self.store.open("J3", FACTS, ["a/"], [])
+        with mock.patch.object(hm_jobs.os, "fsync", side_effect=OSError(28, "No space left on device")):
+            with self.assertRaises(OSError):
+                self.store.change("J3", "closed", status=hm_jobs.CLOSED)
+        self.assertEqual(self.store.get("J3"), before)
+        self.assertEqual([p.name for p in self.store.folder.iterdir()], ["J3.json"])
+
+    def test_a_program_that_hangs_with_the_store_in_hand_stops_nobody_for_good(self):
+        self.store.open("J3", FACTS, ["a/"], [])
+        held = os.open(self.store.folder, os.O_RDONLY)
+        self.addCleanup(os.close, held)
+        fcntl.flock(held, fcntl.LOCK_EX)
+        quick = functools.partial(hm_jobs.take, seconds=0.2)
+        with mock.patch.object(hm_jobs, "take", quick):
+            self.refused("locked by another program", "J4", FACTS, ["b/"], [])
+
+    def test_a_job_from_before_the_store_is_met_when_the_log_calls_it_closed(self):
+        record = self.store.open("J4", FACTS, ["b/"], ["J1", "J2"])
+        self.assertEqual(self.store.waiting(record, {"J1"}), ["J2"])
+
 
 class JobTest(CoordinatorCase):
     def opened(self, coordinator: str, job: str, folder: Path, *more: str):
@@ -158,6 +207,68 @@ class JobTest(CoordinatorCase):
         self.assertTrue(self.log_of(project).read_text().endswith("J4 closed · dropped: never started\n"))
         self.assertEqual(self.tool(coordinator, "board").stdout.splitlines()[0][:36], "0 open, 1 closed, 1 dropped. One job")
         self.assertEqual(self.tool(None, "board", "--project", str(project)).returncode, 0)  # and without hc, from any shell
+
+    def test_a_log_that_cannot_be_written_loses_no_line(self):
+        project, root, coordinator = self.coordinated("full")
+        folder, log = self.worktree(project, "j3"), self.log_of(project)
+        log.chmod(0o400)
+        self.addCleanup(log.chmod, 0o600)
+        done = self.opened(coordinator, "J3", folder, "--scope", "a/", "--subject", "the Nettle's lamps")
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("the run log does not", done.stderr)
+        self.assertIn("are checked against the scope of J3", done.stdout)  # the rest is done all the same
+        log.chmod(0o600)
+        command = done.stderr.strip().splitlines()[-1]  # as it is shown, from a shell of the coordinator's
+        again = subprocess.run(["sh", "-c", command], env=dict(self.box.env, HC_TERMINAL_ID=coordinator), capture_output=True, text=True)
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertRegex(log.read_text(), r"(?m)^J3 dispatched · j3-lamps · .* · scope a/\nJ3 subject · the Nettle's lamps\n\Z")
+
+    def test_a_job_from_before_the_store_goes_on_without_a_record(self):
+        project, root, coordinator = self.coordinated("older")
+        log, folder = self.log_of(project), self.worktree(project, "j14")
+        with log.open("ab") as old:  # an old log, with a byte in it that is no text
+            old.write("J1 dispatched · j1-lamps (t4) · gameplay-engineer · /w/j1 · branch j1 from 1a2b3c4 · scope a/\n"
+                      "J2 dispatched · j2-blind · visual-reviewer · /b/j2\n".encode() + b"caf\xe9\n")
+        self.assertIn("a number is never used twice", self.opened(coordinator, "J1", folder, "--scope", "a/").stderr)
+        self.assertEqual(self.opened(coordinator, "J14", folder, "--scope", "b/", "--needs", "J1").returncode, 0)
+        self.assertEqual(self.opened(coordinator, "J2", self.worktree(project, "j2"), "--scope", "c/").returncode, 0)  # only its blind check came before
+        self.assertIn("waits for J1", self.tool(coordinator, "board").stdout)
+        noted = self.tool(coordinator, "job", "lessons", "J1", "--used", "all-1")
+        self.assertEqual((noted.returncode, "has no record" in noted.stdout), (0, True), noted.stderr)
+        done = self.tool(coordinator, "job", "close", "J1", "killed · branch kept")
+        self.assertEqual((done.returncode, "has no record" in done.stdout), (0, True), done.stderr)
+        self.assertTrue(log.read_text(errors="replace").endswith("· J1\nJ1 closed · killed · branch kept\n"))
+        self.assertNotIn("waits for", self.tool(coordinator, "board").stdout)
+        self.assertIn("closed", self.tool(coordinator, "job", "close", "J1", "again").stderr)
+        self.assertIn("no J9", self.tool(coordinator, "job", "close", "J9", "never was").stderr)
+
+    def test_a_broken_record_is_on_the_board_and_stops_no_other_command(self):
+        project, root, coordinator = self.coordinated("torn")
+        three, four = self.worktree(project, "j3"), self.worktree(project, "j14")
+        self.assertEqual(self.opened(coordinator, "J3", three, "--scope", "a/").returncode, 0)
+        key = self.got(coordinator)["name"][6:]
+        record = self.box.root / "state" / "hivemind" / key / "jobs" / "J3.json"
+        record.write_text("{half")
+        opened = self.opened(coordinator, "J14", four, "--scope", "b/")
+        self.assertEqual(opened.returncode, 0, opened.stderr)
+        self.assertIn("The record of J3 cannot be read", opened.stdout)
+        said = self.tool(coordinator, "board")
+        self.assertEqual(said.returncode, 0, said.stderr)
+        self.assertIn(f"J3 · its record cannot be read: {record}", said.stdout)
+        self.assertRegex(said.stdout, r"(?m)^J14 · ")
+        closed = self.tool(coordinator, "job", "close", "J3", "killed · branch kept")
+        self.assertEqual(closed.returncode, 0, closed.stderr)
+        self.assertTrue(self.log_of(project).read_text().endswith("J3 closed · killed · branch kept\n"))
+        self.assertIn("1 open, 1 closed", self.tool(coordinator, "board").stdout)
+
+    def test_a_folder_inside_a_checkout_stands_for_the_checkout(self):
+        project, root, coordinator = self.coordinated("inside")
+        inner = self.worktree(project, "j3") / "art"
+        inner.mkdir()
+        (project / "art").mkdir()
+        self.assertIn("the main checkout", self.opened(coordinator, "J3", project / "art", "--scope", "a/").stderr)
+        self.assertEqual(self.opened(coordinator, "J3", inner, "--scope", "a/").returncode, 0)
+        self.assertEqual(json.loads(self.tool(coordinator, "job", "show", "J3").stdout)["worktree"], str(inner.parent))
 
 
 if __name__ == "__main__":
