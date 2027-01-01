@@ -30,7 +30,7 @@ description: Use when you are a project's coordinator, at the start, after every
 
 1. **Read the weekly usage:** `coordinator usage` (7.5). At 85% or more the job is held: log the hold, send it up once with `coordinator to-root Usage`, and stop here.
 2. **Route it** (`routing.md`, sections 3 to 6): an existing worker first, then the role, the launcher, and what the job waits for.
-3. **A worktree of its own,** from the agreed commit (7.3).
+3. **A worktree of its own,** from the agreed commit, without the large folders it does not need. Before a batch, look at the free disk: under 20 GB, warn the root first (7.3).
 4. **Start it from this terminal, in the same command as its brief** (7.5):
 
     ```sh

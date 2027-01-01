@@ -30,6 +30,7 @@ A project that is not a game has lines of the same shape:
 - **Review pictures, clips and measurements:** `docs/pictures/`, `docs/audio/clips/`, `data/qa/`
 - **Model outcomes:** the `outcome` lines in the run logs. Collected in `docs/runs/model-outcomes.md` once there are enough to be worth it.
 - **Worktrees:** `/path/to/worktrees/<job>`. **Integration branch:** `main`.
+- **Large folders a new worktree leaves out** (7.3 of the guide): `docs/pictures/`, `data/qa/`
 
 ## Downstream: when this changes, these need a look
 
