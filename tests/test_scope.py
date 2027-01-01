@@ -298,6 +298,10 @@ class GuardTest(CoordinatorCase):
 
 
 class UninstallTest(CoordinatorCase):
+    def setUp(self):  # the tests of a class share one home, and each of these takes the install away
+        done = self.box.install("install", "--profile", str(SRC / "profiles" / "jme.conf"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+
     def test_install_over_a_version_in_use_and_an_uninstall_leave_no_hook_and_nothing_of_ours(self):
         project, root, coordinator = self.coordinated("bye")
         folder, other = self.worktree(project, "j3"), self.worktree(project, "j4")
@@ -331,7 +335,6 @@ class UninstallTest(CoordinatorCase):
         self.git(folder, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "on we go")
 
     def test_an_uninstall_leaves_a_projects_own_hook_and_says_so(self):
-        self.box.install("install", "--profile", str(SRC / "profiles" / "jme.conf"))
         project = self.project("kept")
         common = self.box.root / "state" / "hivemind" / "abc123" / hm_jobs.GIT_FOLDER
         common.parent.mkdir(parents=True, exist_ok=True)
