@@ -374,6 +374,8 @@ hc wait --children any --timeout 590
 
 A wait that returns with `reason: timeout` is a check-in, not a failure. While you are actively supervising, never go more than **20 minutes** without looking (a coordinator is also told when a job has run four hours): at each check-in run `hc ls`, read anyone who is `blocked`, in `error` or quiet for too long, close anyone who is finished (7.16), add a line to the log, then wait again. Use the longest timeout your own tool allows, up to 1200 seconds.
 
+**Heavy jobs take turns.** Many workers on one computer slow each other down when they all build or test at once. So every worker puts `~/.local/share/hivemind/bin/heavy --` before a job that keeps a core busy for a minute or more. It starts when enough cores are really idle and waits otherwise, but never for ever because of other programs. `heavy --help` has the switches and the rule. When the person wants to play or needs the computer, run `heavy hold playing`, and `heavy resume` afterwards. Nothing new starts in between, and what runs goes on at its low priority. `heavy status` says what runs, what waits and what holds it.
+
 Before an unattended stretch, agree with the person: the stop time, what may be done without them, what must wait for them, and where the morning report goes. Start those workers with `--outlive-parent`. Keep unattended work reversible. In the morning, report what ran, what failed, what changed without the person and what needs their eyes.
 
 ### 7.12 Starting again after the root loses its context
@@ -595,11 +597,11 @@ Edit the source folder, never the installed copies, then run `install` again. If
 - **A lesson:** section 10.
 - **A pack:** a folder under `packs/` with any of `roles/`, `skills/` and `lessons/`. Put there what only one kind of project uses, and leave here what every project uses. Every pack is installed. A name already used here or in another pack stops the install.
 - **This guide:** after a real miss, add one short rule where it would have prevented the problem. Keep project-specific decisions in the project.
-- **Tests:** `python3 tests/test_hivemind.py`, `python3 tests/test_coordinator.py` and `python3 tests/test_guided_review.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
+- **Tests:** `python3 tests/test_hivemind.py`, `python3 tests/test_coordinator.py`, `python3 tests/test_guided_review.py` and `python3 tests/test_heavy.py` from this folder. They run everything in a throwaway home and a private hc session, and never start a real agent.
 
 ## 12. What install touches, and limits
 
-`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/hivemind/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the examples, the skills with the files their headers name, the lessons, the launcher script, the coordinator's helper, one small file for each launcher and each role, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
+`install` writes the role templates into `~/.config/herdr-core/templates/` and everything else into `~/.local/share/hivemind/` (or under `XDG_CONFIG_HOME` and `XDG_DATA_HOME` if you set them): this guide, `routing.md`, `model-outcomes.md`, the examples, the skills with the files their headers name, the lessons, the launcher script, the coordinator's helper, the queue for heavy jobs, one small file for each launcher and each role, and a copy of the profile. It records each file in `manifest.json` there. It never edits hc's settings, any agent's configuration, your shell files or any project. It refuses to overwrite a file it did not write, so if you already have a template with one of these names, move it or rename the role.
 
 `python3 install.py uninstall` removes exactly the files in the manifest that are unchanged since install, leaves anything you edited where it is and tells you, and removes only folders that are then empty. Add `--dry-run` to see the list first.
 

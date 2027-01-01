@@ -74,6 +74,7 @@ It is built on Herdr and its `hc` command, which gives each worker its terminal.
 | `protocol/` | the rules every worker gets with its role, and the coordinator's |
 | `profiles/` | which account, model and options each role starts with |
 | `install.py`, `bin/launch`, `bin/coordinator` | the installer, and the launcher and the coordinator's helper that it installs |
+| `bin/heavy` | one queue for the heavy jobs of all workers: `heavy -- <command>` runs it when the computer has room. `heavy status`, `heavy hold` while you play, `heavy resume` |
 | [`model-outcomes.md`](model-outcomes.md), [`examples/`](examples/project-context.md) | how well each model did on which job, a project context index to copy, how "what finished since I was away?" is answered, and [an evening with a coordinator](examples/coordinator.md) |
 
 A **pack** holds the roles, skills and lessons for one kind of project. `gamedev` is the only one so far.
@@ -122,6 +123,7 @@ how to read the estimates and what remains unknown.
     python3 tests/test_hivemind.py
     python3 tests/test_coordinator.py
     python3 tests/test_guided_review.py
+    python3 tests/test_heavy.py
     python3 tests/test_stats.py
 
 They run in a throwaway home and a private hc session, and never start a real agent.

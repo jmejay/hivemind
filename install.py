@@ -240,7 +240,8 @@ def render_role(source: Path, profile: dict, templates: Path, data: Path) -> str
         out.append("")
     text = "\n".join(out)
     for word, place in {"{guide}": str(data / "agent.md"), "{routing}": str(data / "routing.md"), "{this}": str(templates / source.name),
-                        "{coordinator}": shlex.quote(str(data / "bin" / "coordinator"))}.items():
+                        "{coordinator}": shlex.quote(str(data / "bin" / "coordinator")),
+                        "{heavy}": shlex.quote(str(data / "bin" / "heavy"))}.items():
         text = text.replace(word, place)
     return text
 
@@ -293,7 +294,7 @@ def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
         plan[templates / source.name] = (render_role(source, profile, templates, data).encode(), 0o644)
         protocol = split_header(source.read_text(), str(source))[0].get("protocol", "worker")
         plan[data / "roles" / source.stem] = (f"{protocol}\n".encode(), 0o644)  # how bin/coordinator tells a worker from a root
-    for script in ("launch", "coordinator"):
+    for script in ("launch", "coordinator", "heavy"):
         plan[data / "bin" / script] = ((SRC / "bin" / script).read_bytes(), 0o755)
     for module in ("hm_stats.py", "hm_sessions.py"):
         plan[data / "bin" / module] = ((SRC / "bin" / module).read_bytes(), 0o644)

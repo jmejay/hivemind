@@ -1,0 +1,529 @@
+#!/bin/sh
+''':'
+# This part is sh, and python3 goes on below. python3 adds to its own environment (LC_CTYPE, and on a Mac CPATH, SDKROOT
+# and others), which would reach the command. So what was there before goes along in front of the words.
+n=0
+for v in CPATH LIBRARY_PATH MANPATH SDKROOT LC_CTYPE __CF_USER_TEXT_ENCODING; do
+  eval '[ -n "${'$v'+x}" ]' || continue
+  eval 'set -- "'$v'=$'$v'" "$@"'
+  n=$((n + 1))
+done
+command -v python3 >/dev/null 2>&1 || { echo "heavy: python3 not found. Nothing was started." >&2; exit 127; }
+exec python3 -I -B "$0" "$n" "$@"
+'''
+from __future__ import annotations
+
+USAGE = """\
+heavy: one queue for the heavy jobs on this computer. Put it before any command that keeps a core busy for a minute or more.
+
+    heavy -- COMMAND ...                 run it now if there is room, else wait for its turn and start by itself
+    heavy --cores 4 -- COMMAND ...       it keeps four cores busy (default: 1)
+    heavy --urgent -- COMMAND ...        before the normal ones
+    heavy status                         what runs, what waits and why
+    heavy hold [WHY ...]                 start nothing new, for example while somebody plays. What runs goes on
+    heavy resume                         end the hold
+
+While it waits it says so on stderr, at once and every ten minutes. That is not a hang: run it in the background, or with a
+long time limit. Once it starts, the process is the command itself, at a low priority: its input, output, exit code and
+signals are its own, and its place is free when it ends, however it ends.
+
+There is room when a place is free (there are two thirds as many as cores), enough cores are really idle, and memory and
+disk are not nearly full. The load is only a high ceiling, because it also counts threads that wake and wait. Urgent goes
+first, then the oldest. A normal job that waited half an hour counts as urgent. Nobody passes the first in line, so a big
+job gets its turn. Other programs never hold the queue for ever: the first in line starts after five minutes whatever they
+do, if no other heavy job runs. What cannot be read is said, and then one runs at a time.
+A restart of the computer may end a hold, because the queue is kept in /tmp.
+
+Exit codes of its own: 64 wrong use, 73 the queue's folder cannot be used, 126 and 127 the command cannot be run.
+"""
+
+import contextlib
+import ctypes
+import errno
+import fcntl
+import json
+import os
+import re
+import shutil
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+ADDED = ("CPATH", "LIBRARY_PATH", "MANPATH", "SDKROOT", "LC_CTYPE", "__CF_USER_TEXT_ENCODING")  # the same as in the sh part
+TURN = "HIVEMIND_HEAVY_TURN"  # in the command's environment: the turn it has, so that a heavy within it does not wait for it
+FOLDER = f"/tmp/hivemind-heavy-{os.getuid()}"  # /tmp and not TMPDIR: the same for every program, also in a sandbox
+POLL = 2           # seconds between two looks
+PATIENCE = 5 * 60  # then the first in line starts whatever other programs take, if no other heavy job runs
+AGED = 30 * 60     # then a normal job counts as urgent
+STALE = 60         # a waiting job that has not looked for so long is suspended, and keeps nobody back
+REMIND = 10 * 60   # seconds between two lines on stderr
+SHOWS = 20         # seconds until a new job shows in the processor time
+SETTLE = 60        # seconds until it shows in the memory
+WINDOW = 10        # seconds over which processor time is measured, once it has waited so long
+FIRST = 1          # seconds for the first look
+CEILING = 3        # times the cores: a load over this holds new jobs back
+GB = 1 << 30
+
+
+class Problem(Exception):
+    """Something the user has to settle. Printed without a traceback."""
+
+
+def say(text: str) -> None:
+    with contextlib.suppress(OSError):
+        os.write(2, f"heavy: {text}\n".encode())
+
+
+# What the computer has to give. Each of these raises OSError or ValueError when it cannot tell.
+
+def read_cores() -> int:
+    cores = len(os.sched_getaffinity(0)) if hasattr(os, "sched_getaffinity") else os.cpu_count()
+    if not cores:
+        raise OSError("unknown number of cores")
+    return cores
+
+
+def read_load() -> float:
+    return os.getloadavg()[0]
+
+
+def read_ticks() -> tuple:
+    """Processor time so far, of all cores together: idle first, then each kind of work."""
+    if sys.platform == "darwin":
+        system, ticks, size = ctypes.CDLL("/usr/lib/libSystem.B.dylib"), (ctypes.c_uint32 * 4)(), ctypes.c_uint32(4)
+        system.mach_host_self.restype = ctypes.c_uint32
+        if system.host_statistics(ctypes.c_uint32(system.mach_host_self()), 3, ticks, ctypes.byref(size)):  # HOST_CPU_LOAD_INFO
+            raise OSError("host_statistics failed")
+        user, kernel, idle, nice = ticks
+        return idle, user, kernel, nice
+    with open("/proc/stat") as file:
+        user, nice, kernel, idle, wait, *more = [int(word) for word in file.readline().split()[1:9]]
+    return idle + wait, user, nice, kernel, *more
+
+
+def busy_cores(samples: list, cores: int) -> float | None:
+    """How many cores were at work, as a mean over the last WINDOW seconds or what there is of them. None if it is too little."""
+    try:
+        samples.append((time.monotonic(), read_ticks()))
+    except (OSError, ValueError, AttributeError):
+        return None
+    now, last = samples[-1]
+    while len(samples) > 1 and samples[1][0] <= now - WINDOW:
+        samples.pop(0)
+    then, first = samples[0]
+    spent = [(b - a) % (1 << 32) for a, b in zip(first, last)]  # the Mac's counters start again at 32 bits
+    if now - then < FIRST or not sum(spent):
+        return None
+    return cores * (1 - spent[0] / sum(spent))
+
+
+def meminfo(page: str) -> tuple:
+    found = dict(re.findall(r"^(MemTotal|MemAvailable):\s+(\d+) kB$", page, re.M))
+    if len(found) < 2:
+        raise ValueError("no MemAvailable")
+    return int(found["MemAvailable"]) * 1024, int(found["MemTotal"]) * 1024
+
+
+def read_memory() -> tuple:
+    """(bytes to be had, bytes in all)"""
+    if sys.platform == "darwin":  # the per cent that the system itself goes by; "free" alone is always next to nothing
+        done = subprocess.run(["/usr/sbin/sysctl", "-n", "kern.memorystatus_level", "hw.memsize"], capture_output=True,
+                              text=True, timeout=10, stdin=subprocess.DEVNULL)
+        level, total = [int(line) for line in done.stdout.split()]
+        return total * level // 100, total
+    with open("/proc/meminfo") as file:
+        return meminfo(file.read())
+
+
+def read_disk(folder: str) -> tuple:
+    usage = shutil.disk_usage(folder)
+    return usage.free, usage.total
+
+
+def read_all(folder: str, samples: list) -> dict:
+    """Every reading, with None for one that is not to be had."""
+    found = {}
+    for name, read in (("cores", read_cores), ("load", read_load), ("memory", read_memory), ("disk", lambda: read_disk(folder))):
+        try:
+            found[name] = read()
+        except (OSError, ValueError, subprocess.SubprocessError):
+            found[name] = None
+    found["busy"] = busy_cores(samples, found["cores"]) if found["cores"] else None
+    return found
+
+
+# The rule.
+
+def places(cores: int | None) -> int:
+    return max(1, (cores or 1) * 2 // 3)
+
+
+def turn(job: dict, now: float) -> tuple:
+    return not (job["urgent"] or now - job["since"] >= AGED), job["since"], job["pid"]
+
+
+def counted(number: float, one: str) -> str:
+    return f"{number} {one}" if number == 1 else f"{number} {one}s"
+
+
+def minutes(seconds: float) -> str:
+    return f"{max(0, seconds):.0f} s" if seconds < 100 else f"{seconds / 60:.0f} min" if seconds < 6000 else f"{seconds / 3600:.1f} h"
+
+
+def why_not(job: dict, jobs: list, readings: dict, hold: dict | None, now: float) -> tuple:
+    """(why this job may not start now, or "" if it may; what there is to say about it if it does)."""
+    if hold:
+        return f"all heavy jobs are on hold since {time.strftime('%H:%M', time.localtime(hold['since']))}: {hold['why']}", ""
+    running = [each for each in jobs if each["started"]]
+    line = [each for each in jobs if not each["started"] and (each["pid"] == job["pid"] or now - each["beat"] < STALE)]
+    before = sum(turn(each, now) < turn(job, now) for each in line)
+    if before:
+        return f"{counted(before, 'job')} in the line before it", ""
+
+    missing = [word for name, word in (("cores", "number of cores"), ("busy", "processor time"), ("load", "load"),
+                                       ("memory", "memory"), ("disk", "disk")) if readings[name] is None]
+    note = f"cannot read the {' or the '.join(missing)} here, so one heavy job runs at a time" if missing else ""
+    if missing and running:
+        return f"{note}, and one is running", note
+    all_places = places(readings["cores"])
+    size, taken = min(job["cores"], all_places), sum(each["cores"] for each in running)
+    if running and taken + size > all_places:
+        return f"{min(taken, all_places)} of {counted(all_places, 'place')} are taken by heavy jobs, and it needs {size}", note
+    full = no_room(job, size, running, readings, now)
+    if not full:
+        return "", note
+    if running:
+        return f"{full}. Heavy jobs hold {taken} of {counted(all_places, 'place')}, the rest is other programs", note
+    left = PATIENCE - (now - job["since"])
+    if left > 0:
+        return f"{full}. That is other programs: no heavy job runs. It starts in {minutes(left)} at the latest, unless one does", note
+    return "", f"{note + '; ' if note else ''}{full}, but that is other programs and it has waited long enough"
+
+
+def no_room(job: dict, size: int, running: list, readings: dict, now: float) -> str:
+    """What is short on this computer, whoever takes it."""
+    cores, busy, load = readings["cores"], readings["busy"], readings["load"]
+    if readings["memory"]:
+        free, total = readings["memory"]
+        coming = GB * sum(each["cores"] for each in running if now - each["started"] < SETTLE)  # a guess at what they will take
+        if free - coming < min(4 * GB, total * 0.15):
+            return (f"only {free / GB:.1f} GB of memory is to be had" +
+                    (", and jobs that just started will take some of it" if coming else ""))
+    if readings["disk"]:
+        free, total = readings["disk"]
+        if free < min(10 * GB, total * 0.05):
+            return f"only {free / GB:.1f} GB is free on the disk of {job['cwd']}"
+    if cores and busy is not None:
+        coming = sum(each["cores"] * max(0, 1 - max(0, now - each["started"]) / SHOWS) for each in running)
+        if busy + coming + size > cores:
+            return (f"{busy:.1f} of {cores} cores are busy" +
+                    (f", jobs that just started will take {coming:.1f} more" if coming >= 0.1 else "") + f", and it needs {size}")
+    if cores and load is not None and load > CEILING * cores:
+        return f"the load is {load:.0f}, over {CEILING} times the {cores} cores"
+    return ""
+
+
+# The queue: a folder with one file for each job. The job's own process keeps a lock on it, which the system gives up when
+# that process is dead, and which the command keeps when it takes the process over. All of it is read and written with the
+# lock on `gate` in hand.
+
+def own_folder() -> None:
+    try:
+        with contextlib.suppress(FileExistsError):
+            os.mkdir(FOLDER, 0o700)
+        facts = os.lstat(FOLDER)
+    except OSError as err:
+        raise Problem(f"cannot use the queue's folder {FOLDER}: {err.strerror}")
+    if not stat.S_ISDIR(facts.st_mode) or facts.st_uid != os.getuid() or facts.st_mode & 0o077:
+        raise Problem(f"the queue's folder {FOLDER} is not a folder that only this user can open")
+
+
+@contextlib.contextmanager
+def gate(seconds: float = 2):
+    """True with the queue in hand, False if somebody else kept it for so long."""
+    own_folder()
+    lock, end = os.open(f"{FOLDER}/gate", os.O_RDWR | os.O_CREAT, 0o600), time.monotonic() + seconds
+    try:
+        mine = False
+        while not mine and time.monotonic() < end:
+            try:
+                fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+                mine = True
+            except BlockingIOError:
+                time.sleep(0.02)
+        yield mine
+    finally:
+        os.close(lock)
+
+
+def locked(file: int) -> bool:
+    """Take the lock on this file, or say that a living process has it. Never call it for a file of this process: closing
+    any opening of a file gives up every lock that the process has on it."""
+    try:
+        fcntl.lockf(file, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return False
+    except OSError as err:
+        if err.errno not in (errno.EACCES, errno.EAGAIN):
+            raise
+        return True
+
+
+def read_jobs(own: dict | None = None) -> list:
+    """Every living job. The file of a dead one is removed."""
+    jobs = [own] if own else []
+    for name in sorted(os.listdir(FOLDER)):
+        if not name.startswith("job-") or name.split("-")[1] == str(os.getpid()):
+            continue  # its own it knows, and may not open
+        file = os.open(f"{FOLDER}/{name}", os.O_RDWR)
+        try:
+            if not locked(file):
+                os.unlink(f"{FOLDER}/{name}")
+                continue
+            beat = os.fstat(file).st_mtime
+            try:
+                job = json.loads(os.read(file, 1 << 16))
+            except ValueError:  # alive, but the disk was full when it wrote: count it
+                job = {"pid": 0, "cores": 1, "urgent": False, "since": beat, "started": beat, "cwd": "?", "words": "unreadable"}
+            jobs.append({**job, "beat": beat})
+        finally:
+            os.close(file)
+    return jobs
+
+
+def read_hold() -> dict | None:
+    try:
+        with open(f"{FOLDER}/hold") as file:
+            since = os.fstat(file.fileno()).st_mtime
+            try:
+                return {"since": since, "why": str(json.load(file)["why"])}
+            except (ValueError, KeyError, TypeError):
+                return {"since": since, "why": "no reason to be read"}
+    except FileNotFoundError:
+        return None
+
+
+def write_job(job: dict) -> None:
+    """Into the file it has open. It makes that file the first time, or if something has cleared it away."""
+    path = f"{FOLDER}/{job['name']}"
+    if "file" not in job or not os.path.exists(path):
+        first = os.open(path, os.O_RDWR | os.O_CREAT | os.O_EXCL, 0o600)
+        try:
+            job["file"] = fcntl.fcntl(first, fcntl.F_DUPFD, 99)  # out of the way of the numbers that scripts use
+            os.close(first)
+        except OSError:  # a low limit on open files
+            job["file"] = first
+        if locked(job["file"]):
+            raise OSError(errno.EAGAIN, "somebody has the lock on a new file")
+    page = json.dumps({key: job[key] for key in ("pid", "cores", "urgent", "since", "started", "cwd", "words")}).encode()
+    os.ftruncate(job["file"], 0)
+    os.pwrite(job["file"], page, 0)
+
+
+def has_turn() -> bool:
+    """Is this within a heavy job that is running?"""
+    name = os.environ.get(TURN, "")
+    if not re.fullmatch(r"job-\d+-\d+", name):
+        return False
+    if name.split("-")[1] == str(os.getpid()):  # `heavy -- heavy -- …`: this very process has it
+        return True
+    try:
+        own_folder()
+        file = os.open(f"{FOLDER}/{name}", os.O_RDWR)
+    except (OSError, Problem):
+        return False
+    try:
+        return locked(file)
+    finally:
+        os.close(file)
+
+
+def wait_for_turn(cores: int, urgent: bool, command: list) -> None:
+    now = time.time()
+    try:
+        cwd = os.getcwd()
+    except OSError:
+        cwd = "/"
+    job = {"name": f"job-{os.getpid()}-{time.time_ns()}", "pid": os.getpid(), "cores": cores, "urgent": urgent, "since": now,
+           "started": None, "beat": now, "cwd": cwd, "words": " ".join(command).replace("\n", " ")[:200]}
+    samples, told = [], None
+    busy_cores(samples, 1)
+    time.sleep(FIRST)  # what is idle can only be seen over a while
+    while True:
+        readings = read_all(cwd, samples)
+        why, note = "another heavy command keeps the queue to itself", ""
+        with gate() as mine:
+            if mine:
+                now = job["beat"] = time.time()
+                write_job(job)
+                jobs, hold = read_jobs(job), read_hold()
+                why, note = why_not(job, jobs, readings, hold, now)
+                if not why:
+                    job["started"] = now
+                    write_job(job)
+                    break
+        if told is None or time.monotonic() - told >= REMIND:
+            say(f"waits for its turn, {'' if told is None else 'since ' + minutes(now - job['since']) + ', '}and starts by "
+                f"itself (not a hang; `heavy status` shows the line): {why}")
+            told = time.monotonic()
+        time.sleep(POLL)
+    if told is not None:
+        say(f"starts now, after {minutes(now - job['since'])}" + (f": {note}" if note else ""))
+    elif note:
+        say(note)
+    os.set_inheritable(job["file"], True)
+    os.environ[TURN] = job["name"]
+
+
+def run(cores: int, urgent: bool, command: list) -> int:
+    if not shutil.which(command[0]):
+        say(f"no such command, or not one that can be run: {command[0]}")
+        return 127
+    if not has_turn():
+        wait_for_turn(cores, urgent, command)
+        with contextlib.suppress(OSError):
+            os.nice(10)
+    for number in (signal.SIGPIPE, getattr(signal, "SIGXFSZ", signal.SIGPIPE)):  # python ignores these, and a command inherits that
+        signal.signal(number, signal.SIG_DFL)
+    try:
+        try:
+            os.execvp(command[0], command)
+        except OSError as err:
+            if err.errno != errno.ENOEXEC:
+                raise
+            os.execv("/bin/sh", ["sh", shutil.which(command[0]), *command[1:]])  # a script without a first line: as a shell does
+    except OSError as err:
+        say(f"cannot run {command[0]}: {err.strerror}")
+        return 126
+
+
+def busiest() -> str:
+    """The programs that take most processor time, by name. Empty where ps may not be used."""
+    try:
+        done = subprocess.run(["ps", "-A", "-o", "pcpu=,comm="], capture_output=True, text=True, errors="replace", timeout=10,
+                              stdin=subprocess.DEVNULL, env={**os.environ, "LC_ALL": "C"})
+    except (OSError, subprocess.SubprocessError):
+        return ""
+    cores = {}
+    for line in done.stdout.splitlines():
+        share, _, name = line.strip().partition(" ")
+        with contextlib.suppress(ValueError):
+            name = os.path.basename(name.strip())
+            cores[name] = cores.get(name, 0) + float(share) / 100
+    return ", ".join(f"{name} {cores[name]:.1f} cores" for name in sorted(cores, key=cores.get, reverse=True)[:4] if cores[name] >= 0.5)
+
+
+def show_status() -> int:
+    samples = []
+    busy_cores(samples, 1)
+    time.sleep(FIRST)
+    here = os.getcwd()
+    with gate() as mine:
+        if not mine:
+            raise Problem("another heavy command keeps the queue to itself. Try again")
+        jobs, hold, now = read_jobs(), read_hold(), time.time()
+    readings = read_all(here, samples)
+    cores, load, all_places = readings["cores"], readings["load"], places(readings["cores"])
+    running = sorted((job for job in jobs if job["started"]), key=lambda job: job["started"])
+    waiting = sorted((job for job in jobs if not job["started"]), key=lambda job: turn(job, now))
+    facts = [f"{cores} cores" if cores else "cores not to be read",
+             f"{readings['busy']:.1f} of them busy" if readings["busy"] is not None else "processor time not to be read",
+             f"load {load:.1f}" if load is not None else "load not to be read"]
+    for name in ("memory", "disk"):
+        facts.append(f"{readings[name][0] / GB:.0f} GB of {name} to be had" if readings[name] else f"{name} not to be read")
+    taken = min(all_places, sum(job["cores"] for job in running))
+    print(f"{', '.join(facts)}. {taken} of {counted(all_places, 'place')} taken.")
+    names = busiest()
+    if names:
+        print(f"Busiest programs, heavy jobs or not: {names}.")
+    if hold:
+        print(f"On hold since {time.strftime('%H:%M', time.localtime(hold['since']))}: {hold['why']}. `heavy resume` ends it.")
+
+    def tell(job: dict, age: float) -> str:
+        return (f"  {minutes(age)}, {counted(job['cores'], 'core')}{', urgent' if job['urgent'] else ''}, process {job['pid']}: "
+                f"{job['words'][:100]}  (in {job['cwd']})")
+    print(f"Runs ({len(running)})")
+    for job in running:
+        print(tell(job, now - job["started"]))
+    print(f"Waits ({len(waiting)})")
+    for job in waiting:
+        try:
+            disk = read_disk(job["cwd"])
+        except OSError:
+            disk = None
+        print(tell(job, now - job["since"]))
+        asleep = "it is suspended and keeps nobody back" if now - job["beat"] >= STALE else ""
+        print(f"    why: {asleep or why_not(job, jobs, {**readings, 'disk': disk}, hold, now)[0] or 'there is room, it starts at its next look'}")
+    return 0
+
+
+def set_hold(why: str) -> int:
+    with gate(10) as mine:
+        if not mine:
+            raise Problem("another heavy command keeps the queue to itself. No hold was set. Try again")
+        with open(f"{FOLDER}/hold", "w") as file:
+            json.dump({"why": why or "no reason given"}, file)
+        running = sum(bool(job["started"]) for job in read_jobs())
+    print(f"On hold: no heavy job starts until `heavy resume`. {counted(running, 'job')} already running: left to finish.")
+    return 0
+
+
+def end_hold() -> int:
+    with gate(10) as mine:
+        if not mine:
+            raise Problem("another heavy command keeps the queue to itself. The hold was not changed. Try again")
+        try:
+            os.unlink(f"{FOLDER}/hold")
+        except FileNotFoundError:
+            print("There was no hold.")
+            return 0
+    print("The hold is over. What waits starts by itself as there is room.")
+    return 0
+
+
+def main(words: list) -> int:
+    options, command = (words[:words.index("--")], words[words.index("--") + 1:]) if "--" in words else (words, None)
+    if command is None and options[:1] in (["-h"], ["--help"], ["help"]):
+        print(USAGE, end="")
+        return 0
+    if command is None and options == ["status"]:
+        return show_status()
+    if command is None and options[:1] == ["hold"]:
+        return set_hold(" ".join(options[1:]))
+    if command is None and options == ["resume"]:
+        return end_hold()
+    cores, urgent = 1, False
+    while command and options:
+        if options[0] == "--urgent":
+            urgent, options = True, options[1:]
+        elif options[0] == "--cores" and re.fullmatch("[1-9][0-9]{0,3}", "".join(options[1:2])):
+            cores, options = int(options[1]), options[2:]
+        else:
+            break
+    if not command or options:
+        say("nothing was run. Use: heavy -- COMMAND ..., with --cores N or --urgent before the two dashes, "
+            "or heavy status, heavy hold [WHY], heavy resume, heavy --help")
+        return 64
+    return run(cores, urgent, command)
+
+
+def start(words: list) -> int:
+    """words: how many variables come first, those, and then what the user typed."""
+    if signal.getsignal(signal.SIGINT) is signal.default_int_handler:
+        signal.signal(signal.SIGINT, signal.SIG_DFL)  # end like any other command, without a traceback
+    number = int(words[0])
+    for name in ADDED:
+        os.environ.pop(name, None)
+    os.environ.update(word.split("=", 1) for word in words[1:number + 1])
+    try:
+        return main(words[number + 1:])
+    except Problem as problem:
+        say(f"{problem}. Nothing was started.")
+    except OSError as err:
+        say(f"cannot use the queue's folder {FOLDER}: {err}. Nothing was started.")
+    return 73
+
+
+if __name__ == "__main__":
+    sys.exit(start(sys.argv[1:]))
