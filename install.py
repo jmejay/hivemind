@@ -5,7 +5,7 @@
     install.py verify [--skip-hc]
     install.py snippet
     install.py lessons
-    install.py uninstall [--dry-run] [--legacy]
+    install.py uninstall [--dry-run] [--records] [--legacy]
 
 It writes only the role templates in hc's template folder and one folder of its
 own, records every file in a manifest, and refuses to overwrite or delete a
@@ -326,10 +326,10 @@ def build(profile_path: Path, env: dict) -> dict[Path, tuple[bytes, int]]:
         plan[templates / source.name] = (render_role(source, profile, templates, data).encode(), 0o644)
         protocol = split_header(source.read_text(), str(source))[0].get("protocol", "worker")
         plan[data / "roles" / source.stem] = (f"{protocol}\n".encode(), 0o644)  # how bin/coordinator tells a worker from a root
+    for module in ("hm_stats.py", "hm_sessions.py", "hm_jobs.py"):  # before the scripts that need them: a coordinator may be at work
+        plan[data / "bin" / module] = ((SRC / "bin" / module).read_bytes(), 0o644)
     for script in ("launch", "coordinator", "heavy"):
         plan[data / "bin" / script] = ((SRC / "bin" / script).read_bytes(), 0o755)
-    for module in ("hm_stats.py", "hm_sessions.py", "hm_jobs.py"):
-        plan[data / "bin" / module] = ((SRC / "bin" / module).read_bytes(), 0o644)
     for name, launcher in profile["launchers"].items():  # one word a line: what launch reads for a launcher label
         plan[data / "launchers" / name] = (("\n".join([launcher["wrapper"]] + launcher["args"]) + "\n").encode(), 0o644)
     for kept in [SRC / page for page in PAGES] + sorted((SRC / "examples").glob("*.md")):
@@ -452,7 +452,62 @@ def install(args, env: dict) -> int:
     return 0
 
 
+def jobs_module():
+    sys.dont_write_bytecode = True
+    sys.path.insert(0, str(SRC / "bin"))
+    import hm_jobs
+    return hm_jobs
+
+
+def leave_projects(data: Path, env: dict, dry_run: bool) -> None:
+    """Takes the scope guard out of every repository that the coordinator put it in: the hook, if it is as it was written and calls
+    this install, and the scope file of each worktree."""
+    hm, helper = jobs_module(), str(data / "bin" / "coordinator")
+    for note in sorted(hm.state_home(env).glob(f"*/{hm.GIT_FOLDER}")):
+        try:
+            common = Path(note.read_text().strip())
+            hook = common / "hooks" / "pre-commit"
+            gone = hm.guards(common)
+            if hook.is_file() and helper in (text := hook.read_text(errors="replace")):
+                if hm.our_hook(text):
+                    gone.append(hook)
+                else:
+                    print(f"left in place, and it lets every commit through now: {hook} is the project's own, with a line that names {helper}")
+            for path in gone:
+                print(f"{'would remove' if dry_run else 'removed'}: {path}")
+                if not dry_run:
+                    path.unlink()
+            if not dry_run:
+                note.unlink()
+        except (OSError, ValueError) as why:
+            print(f"left in place, and it lets every commit through now: the scope guard of the repository in {note} ({why})")
+
+
+def leave_records(env: dict, remove: bool, dry_run: bool) -> None:
+    """The jobs' records and the letters are somebody's work, like the run logs. They go only when they are asked to."""
+    home = jobs_module().state_home(env)
+    if not home.is_dir():
+        return
+    jobs, unread = len(list(home.glob("*/jobs/J*.json"))), len(list(home.glob("mail/*/new/*.json")))
+    what = f"{home}, with the records of {jobs} job(s) and {unread} letter(s) that nobody has read"
+    if not remove:
+        print(f"kept: {what}. To remove that too: {Path(__file__).name} uninstall --records")
+        return
+    print(f"{'would remove' if dry_run else 'removed'}: {what}")
+    if not dry_run:
+        shutil.rmtree(home)
+
+
 def uninstall(args, env: dict) -> int:
+    if args.legacy:
+        return remove_files(args, env)
+    leave_projects(targets(env)[1], env, args.dry_run)
+    done = remove_files(args, env)
+    leave_records(env, args.records, args.dry_run)
+    return done
+
+
+def remove_files(args, env: dict) -> int:
     templates, data = targets(env, LEGACY if args.legacy else NAME)
     manifest = read_manifest(data)
     if not manifest["files"]:
@@ -590,6 +645,7 @@ def main(argv: list[str] | None = None, env: dict | None = None) -> int:
     sub.add_parser("lessons", help="list every lessons file in the source, how full it is and its entries")
     four = sub.add_parser("uninstall", help="remove exactly what install wrote")
     four.add_argument("--dry-run", action="store_true", help="say what would be removed; remove nothing")
+    four.add_argument("--records", action="store_true", help="remove the jobs' records and the kept letters too")
     four.add_argument("--legacy", action="store_true", help=f"remove an install made under the old name, {LEGACY}")
     args = parser.parse_args(argv)
     try:

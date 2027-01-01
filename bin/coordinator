@@ -602,7 +602,7 @@ def job_open(args: argparse.Namespace) -> int:
     record = store.open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()), args.protect)
     lines = [hm.dispatched_line(record)] + ([f"{args.job} subject · {args.subject}"] if args.subject else [])
     done = from_record(folder, lines)
-    print(guarded(record))
+    print(guarded(store, record))
     if unread := store.broken():
         print(f"The record of {', '.join(unread)} cannot be read, so nobody checked whether it owns one of these paths. See: {SCRIPT} board")
     if record["needs"]:
@@ -624,19 +624,18 @@ def job_close(args: argparse.Namespace) -> int:
     except hm.Broken:
         aside = store.close_broken(args.job, status)
         print(f"Its record could not be read. It is kept as {aside}, and the job is closed.")
+        unguard(project, store, args.job)
         return from_record(folder, [line])
     if record is None:
         before_store(store, args.job, folder)
         if re.search(rf"(?m)^{args.job} closed\b", "\n".join(logged(folder))):
             raise Refused(f"the run log says already that {args.job} is closed. Nothing was written")
+        unguard(project, store, args.job)
         return from_record(folder, [line])
     if record["status"] != hm.OPEN:
         raise Refused(f"{args.job} is {record['status']} already. Nothing was written")
-    record = store.change(args.job, status, status=status, closed=hm.now())
-    try:  # its worktree is anybody's again, for the merge or the next job
-        (git_folder(record["worktree"]) / hm.GUARD).unlink()
-    except (OSError, Refused):
-        pass
+    store.change(args.job, status, status=status, closed=hm.now())
+    unguard(project, store, args.job)  # its worktree is anybody's again, for the merge or the next job
     return from_record(folder, [line])
 
 
@@ -653,9 +652,10 @@ def job_scope(args: argparse.Namespace) -> int:
     why = " ".join(args.why.split())
     if not why or not (args.add or args.protect):
         raise Refused(f"say which paths, and in one line why: {SCRIPT} job scope {args.job} --add PATH --why \"…\". Nothing was written")
-    record = store_of(project).widen(args.job, args.add, args.protect, " ".join((args.shared or "").split()))
+    store = store_of(project)
+    record = store.widen(args.job, args.add, args.protect, " ".join((args.shared or "").split()))
     done = from_record(folder, [f"{args.job} scope · now {', '.join(record['scope'])} · {why}"])
-    print(guarded(record))
+    print(guarded(store, record))
     return done
 
 
@@ -724,52 +724,87 @@ def git_folder(worktree: str) -> Path:
     return Path(git_in(worktree, "rev-parse", "--absolute-git-dir"))
 
 
-def guarded(record: dict) -> str:
+def common_folder(folder: str) -> Path:
+    """The git folder that all worktrees of a repository share."""
+    return Path(os.path.realpath(Path(folder, git_in(folder, "rev-parse", "--git-common-dir"))))
+
+
+def guarded(store, record: dict) -> str:
     """Writes the job's paths where the hook finds them, and the hook if the project has none. Says what it did, or what is left to do."""
     hm, worktree = jobs_module(), record["worktree"]
+    checked = f"Commits in {worktree} are checked against the scope of {record['id']}"
+    needs = f"For commits to be checked, its pre-commit hook needs this line: {hm.hook_line(str(SCRIPT))}"
     try:
-        (git_folder(worktree) / hm.GUARD).write_text(hm.guard_text(record))
-        if git_in(worktree, "config", "--get", "--default", "", "core.hooksPath"):
-            return (f"The scope is written, but nothing checks it: this project keeps its hooks in a folder of its own (core.hooksPath). "
-                    f"For commits to be checked, its pre-commit hook needs this line: {SCRIPT} scope-check || exit 1")
+        beside = store.folder.parent / hm.GIT_FOLDER  # first, so that there is never a hook that an uninstall does not find
+        beside.write_text(f"{common_folder(worktree)}\n")
+        here = [other for other in store.all() if other["status"] == hm.OPEN and other["worktree"] == worktree]
+        (git_folder(worktree) / hm.GUARD).write_text(hm.guard_text(here or [record]))
         hook = Path(worktree, git_in(worktree, "rev-parse", "--git-path", "hooks/pre-commit"))
-        if hook.exists() and hm.HOOK_MARK not in hook.read_text(errors="replace"):
-            return (f"The scope is written, but nothing checks it: {hook} is the project's own, and was left alone. "
-                    f"For commits to be checked, it needs this line: {SCRIPT} scope-check || exit 1")
+        theirs = hook.read_text(errors="replace") if os.path.lexists(hook) else None
+        if theirs and not hm.our_hook(theirs) and "scope-check" in theirs:
+            return f"{checked}, by the line in the project's own hook, {hook}."
+        if git_in(worktree, "config", "--get", "--default", "", "core.hooksPath"):
+            return f"The scope is written, but nothing checks it: this project keeps its hooks in a folder of its own (core.hooksPath). {needs}"
+        if theirs is not None and not hm.our_hook(theirs):
+            return f"The scope is written, but nothing checks it: {hook} is the project's own, and was left alone. {needs}"
         hook.parent.mkdir(parents=True, exist_ok=True)
-        hook.write_text(hm.hook_text(str(SCRIPT)))
-        hook.chmod(0o755)
+        draft = hook.with_name(f"{hook.name}.{os.getpid()}.hivemind-tmp")
+        draft.write_text(hm.hook_text(str(SCRIPT)))
+        draft.chmod(0o755)
+        os.replace(draft, hook)  # whole or not at all: a commit may be running
     except (OSError, Refused) as why:
         return f"The scope guard could not be set up, and commits in {worktree} are not checked: {why}"
-    return f"Commits in {worktree} are checked against the scope of {record['id']}."
+    return f"{checked}."
+
+
+def unguard(project: str, store, job: str) -> None:
+    """Ends the check for a job, wherever its worktree is now: the files are looked for, so it needs no record. Another open job
+    in the same worktree keeps its own."""
+    hm = jobs_module()
+    try:
+        for path in hm.guards(common_folder(project)):
+            try:
+                jobs = json.loads(path.read_text())["jobs"]
+                if job not in jobs:
+                    continue
+            except (ValueError, KeyError, TypeError):
+                jobs = []  # a file that cannot be read checks nothing, and only complains at every commit
+            left = [other for other in store.all() if other["status"] == hm.OPEN and other["id"] in jobs and other["id"] != job]
+            if left:
+                path.write_text(hm.guard_text(left))
+            else:
+                path.unlink()
+    except (OSError, Refused) as why:
+        print(f"Its scope guard could not be ended ({why}). Delete {hm.GUARD} in the git folder of its worktree, or commits there stay checked.")
 
 
 def scope_check(args: argparse.Namespace) -> int:
     """Asked by git, in the worktree and with git's own variables. No hc: a commit must not wait for it. Where no job has
-    written its paths, and in the middle of a merge or a rebase, everything is let through."""
+    written its paths, and in the middle of a merge or a rebase, everything is let through. So is everything if this fails."""
     def git(*words: str) -> str:
-        done = run("git", *words)
+        done = run("git", *words, timeout=30)
         if done.returncode:
             raise Refused(done.stderr.strip())
         return done.stdout
 
-    hm = jobs_module()
     try:
+        hm = jobs_module()
         folder = Path(git("rev-parse", "--absolute-git-dir").strip())
+        if not (folder / hm.GUARD).exists():
+            return 0
         rules = json.loads((folder / hm.GUARD).read_text())
-        if any((folder / name).exists() for name in ("MERGE_HEAD", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")):
+        if any((folder / name).exists() for name in ("MERGE_HEAD", "SQUASH_MSG", "CHERRY_PICK_HEAD", "REVERT_HEAD", "rebase-merge", "rebase-apply")):
             return 0
         words = git("diff", "--cached", "--name-status", "--no-renames", "-z").split("\0")
-    except FileNotFoundError:
+        outside, harmed = hm.judge(rules, list(zip(words[0::2], words[1::2])))
+        said = hm.refusal(rules, outside, harmed) if outside or harmed else ""
+    except Exception as why:  # whatever it is: a guard that is broken never stops a project's commits
+        print(f"hivemind scope guard: the commit could not be checked ({type(why).__name__}: {why}). It was let through: tell whoever gave you the job.",
+              file=sys.stderr)
         return 0
-    except (Refused, OSError, ValueError, subprocess.SubprocessError) as why:
-        print(f"hivemind scope guard: the commit could not be checked ({why}). It was let through: tell whoever gave you the job.", file=sys.stderr)
-        return 0
-    outside, harmed = hm.judge(rules, list(zip(words[0::2], words[1::2])))
-    if outside or harmed:
-        print(hm.refusal(rules, outside, harmed), file=sys.stderr)
-        return 1
-    return 0
+    if said:
+        print(said, file=sys.stderr)
+    return hm.REFUSED if said else 0
 
 
 def job_show(args: argparse.Namespace) -> int:

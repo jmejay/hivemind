@@ -15,6 +15,7 @@ import fnmatch
 import json
 import os
 import re
+import shlex
 import tempfile
 import time
 from datetime import datetime
@@ -267,19 +268,41 @@ def board_line(record: dict, waits: list[str], runs: str) -> str:
 
 GUARD = "hivemind-scope.json"  # in the worktree's own git folder: beside its HEAD, never in a commit, and of that worktree only
 HOOK_MARK = "# hivemind scope guard"
+REFUSED = 3  # the exit code of a refusal. Python and the shell end with others when something is wrong with them
+GIT_FOLDER = "git-folder"  # in the store, beside `jobs`: which repository has the hook, so that an uninstall finds it
 
 
-def guard_text(record: dict) -> str:
-    return json.dumps({"job": record["id"], "allow": record["scope"], "protect": record.get("protect", [])}, indent=1) + "\n"
+def guard_text(records: list[dict]) -> str:
+    """The rules of one worktree: nearly always one job's. If two open jobs share it, what either may commit."""
+    def both(name: str) -> list[str]:
+        return list(dict.fromkeys(path for record in records for path in record[name]))
+    jobs = [record["id"] for record in records]
+    return json.dumps({"job": " and ".join(jobs), "jobs": jobs, "allow": both("scope"), "protect": both("protect")}, indent=1) + "\n"
 
 
 def hook_text(helper: str) -> str:
-    """Lets every commit through when the helper is gone, so that an uninstall never stops a project's commits."""
-    import shlex
+    """Only the helper's own word for a refusal stops a commit. Gone after an uninstall, half installed or broken, it lets all through."""
     return (f"#!/bin/sh\n{HOOK_MARK}: a job's commit stays inside the paths it was given. Written by hivemind's coordinator.\n"
             f"helper={shlex.quote(helper)}\n"
             '[ -f "$helper" ] && command -v python3 >/dev/null 2>&1 || exit 0\n'
-            'exec python3 -I -B "$helper" scope-check\n')
+            'python3 -I -B "$helper" scope-check\n'
+            f"[ $? -ne {REFUSED} ]\n")
+
+
+def hook_line(helper: str) -> str:
+    """The same for a hook that is the project's own, as one line that may stand anywhere in it."""
+    there = shlex.quote(helper)
+    return f"[ ! -x {there} ] || {there} scope-check || [ $? -ne {REFUSED} ] || exit 1"
+
+
+def our_hook(text: str) -> bool:
+    """Whether a hook is as it was written here, for any helper. One that somebody added to is theirs."""
+    return bool(re.fullmatch(re.escape(hook_text("HELPER")).replace("HELPER", "[^\n]+"), text))
+
+
+def guards(common: Path) -> list[Path]:
+    """The scope files in a repository's git folder: each worktree has its own."""
+    return [path for path in (common / GUARD, *sorted(common.glob(f"worktrees/*/{GUARD}"))) if path.is_file()]
 
 
 def judge(rules: dict, staged: list[tuple[str, str]]) -> tuple[list[str], list[str]]:
@@ -298,6 +321,8 @@ def refusal(rules: dict, outside: list[str], harmed: list[str]) -> str:
         lines.append(f"  protected, and not to be changed or deleted: {', '.join(harmed)}")
     lines.append("Take them out of the commit (git restore --staged <path>) and commit the rest. If the job needs them, say so to whoever "
                  "gave you the job, and wait: the scope is theirs to widen. Do not go round this with --no-verify.")
+    job = rules["jobs"][0] if rules.get("jobs") else rules["job"]
+    lines.append(f"(For them: coordinator job scope {job} --add PATH --why \"…\" widens it, and coordinator job close {job} \"…\" ends the check.)")
     return "\n".join(lines)
 
 
