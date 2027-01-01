@@ -116,7 +116,7 @@ Take these in order and stop at the first that settles it.
     - One that was `insufficient`: go one step up from it (below).
     - One that was `excessive`: use the simpler launcher that was shown to do.
 4. **No evidence: the kind of job.** A clear job with an objective check starts on the smallest launcher that fits it. If the result is not good enough, go one step up, and the log says so.
-    - **`haiku-high`: checks, lists, links, running tests and reporting them.**
+    - **`haiku-high`: checks, lists, links, running tests and reporting them.** A check here has one right answer. A review of somebody's work is not one.
     - **`sonnet-medium`: small changes with a known answer.** Measured follow-ups, fixes with a known cause. On the GPT plan use `sol-medium`.
     - **A strong model on low** suits work that needs knowledge or judgement but little thought. Use `astra-low` for wording, names, renames, small edits and simple pictures. Use `opus-low` for a review of a small change, a choice between options or a brief. Skip low for handling, causes nobody knows and long work in many steps.
     - **`sonnet-high` or `astra-medium`: other clear work that can be checked.** Joins, pages of results.
@@ -129,6 +129,8 @@ These are the names in `profiles/jme.conf`. In another profile, take its launche
 
 - Claude: `haiku-high`, `sonnet-medium`, `sonnet-high`, `opus-low`, `opus-high`, `opus-max`.
 - GPT: `sol-medium`, `astra-low`, `astra-medium`, `astra-high`.
+
+A strong model on low is a step only for the work named for it above. For other work pass over it: `sonnet-high` goes up to `opus-high`, and `sol-medium` to `astra-medium`.
 
 Where you choose what to change, as in a trial, change one thing at a time, effort before model, so that the outcome says what made the difference.
 
@@ -176,7 +178,7 @@ The fields: the kind of task, its difficulty and risk, the role, the launcher (m
 
 The only way to learn that less would do is to try less, under control.
 
-- **The same brief, base commit and gates,** in a worktree of its own, with one step changed.
+- **The same brief, base commit and gates,** in a worktree of its own, with one thing changed.
 - **Only where a second run is cheap and can be undone,** and the kind of task will come again.
 - **A trial costs a second run.** Ask the person when it is more than small.
 - **Write an outcome for both runs.** The dearer one becomes `excessive` only if the simpler one passed the same gates.
