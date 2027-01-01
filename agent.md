@@ -80,7 +80,7 @@ Things to know when writing `args`:
 
 **The project's own rules always win.** This system brings the working pattern. The project's file should say what only the project knows:
 
-- where worktrees go, and which branch is the integration branch
+- where worktrees go, which large tracked folders a new one leaves out (7.3), and which branch is the integration branch
 - where review pictures, logs, handoffs and the run log are kept
 - what needs the person's approval, beyond the list in 7.10
 - its own design guides, budgets, test commands and release rules
@@ -132,6 +132,16 @@ git -C /path/to/project worktree add -b j3-nettle-lamps /path/to/worktrees/j3-ne
 ```
 
 Uncommitted edits in another checkout do not come along. If the worker needs them, commit them first.
+
+**Leave out the large folders the job does not need,** where the project's context index names some. Commits keep the files left out.
+
+```sh
+git -C /path/to/project worktree add --no-checkout -b j3-nettle-lamps /path/to/worktrees/j3-nettle-lamps <base-commit>
+git -C /path/to/worktrees/j3-nettle-lamps sparse-checkout set --no-cone '/*' '!/docs/pictures/' '/docs/pictures/nettle/'
+git -C /path/to/worktrees/j3-nettle-lamps checkout
+```
+
+Make build and scratch copies slim the same way; whoever made one removes it once its build is handed over. Before a batch of workers, look at the free disk: under 20 GB, warn the root first.
 
 ### 7.4 Scope and stable IDs when several work at once
 
