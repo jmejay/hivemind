@@ -314,6 +314,9 @@ class UninstallTest(CoordinatorCase):
         letter = self.box.root / "state" / "hivemind" / "mail" / "coord-abc" / "new" / "1-t9.json"
         letter.parent.mkdir(parents=True)
         letter.write_text("{}")
+        marks = self.box.root / "state" / "hivemind" / "stats" / "abc123.tsv"
+        marks.parent.mkdir()
+        marks.write_text("x")
         dry = self.box.install("uninstall", "--dry-run")
         self.assertIn(f"would remove: {hook}", dry.stdout)
         self.assertEqual((hook.exists(), len(scopes())), (True, 2))
@@ -321,8 +324,8 @@ class UninstallTest(CoordinatorCase):
         self.assertEqual(done.returncode, 0, done.stderr)
         self.assertEqual((hook.exists(), scopes()), (False, []))
         self.assertFalse(self.box.data.exists(), list(self.box.data.rglob("*")) if self.box.data.exists() else "")
-        self.assertIn("the records of 2 job(s) and 1 letter(s) that nobody has read", done.stdout)  # not thrown away unasked
-        self.assertTrue(letter.exists())
+        self.assertIn("the records of 2 job(s), 1 letter(s) that nobody has read and the correction marks of 1 project(s)", done.stdout)  # not thrown away unasked
+        self.assertTrue(letter.exists() and marks.exists())
         self.assertEqual(self.box.install("uninstall", "--records").returncode, 0)
         self.assertFalse((self.box.root / "state" / "hivemind").exists())
         self.git(folder, "-c", "user.name=t", "-c", "user.email=t@example.invalid", "commit", "-q", "--allow-empty", "-m", "on we go")

@@ -486,12 +486,13 @@ def leave_projects(data: Path, env: dict, dry_run: bool) -> None:
 
 
 def leave_records(env: dict, remove: bool, dry_run: bool) -> None:
-    """The jobs' records and the letters are somebody's work, like the run logs. They go only when they are asked to."""
+    """The jobs' records, the letters and the marks for the statistics are somebody's work, like the run logs. They go only when they are asked to."""
     home = jobs_module().state_home(env)
     if not home.is_dir():
         return
     jobs, unread = len(list(home.glob("*/jobs/J*.json"))), len(list(home.glob("mail/*/new/*.json")))
-    what = f"{home}, with the records of {jobs} job(s) and {unread} letter(s) that nobody has read"
+    marks = len(list(home.glob("stats/*")))
+    what = f"{home}, with the records of {jobs} job(s), {unread} letter(s) that nobody has read and the correction marks of {marks} project(s)"
     if not remove:
         print(f"kept: {what}. To remove that too: {Path(__file__).name} uninstall --records")
         return
@@ -647,7 +648,7 @@ def main(argv: list[str] | None = None, env: dict | None = None) -> int:
     sub.add_parser("lessons", help="list every lessons file in the source, how full it is and its entries")
     four = sub.add_parser("uninstall", help="remove exactly what install wrote")
     four.add_argument("--dry-run", action="store_true", help="say what would be removed; remove nothing")
-    four.add_argument("--records", action="store_true", help="remove the jobs' records and the kept letters too")
+    four.add_argument("--records", action="store_true", help="remove the jobs' records, the kept letters and the correction marks too")
     four.add_argument("--legacy", action="store_true", help=f"remove an install made under the old name, {LEGACY}")
     args = parser.parse_args(argv)
     try:
