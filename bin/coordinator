@@ -3,7 +3,8 @@
 
 For the root:
     coordinator start [--launcher NAME] [--log DIR] [--take-over] ["what the person authorised"]
-                                       start the project's coordinator, or find the live one again
+                                       start the project's coordinator, or find the live one again. An empty shell that a restart
+                                       left under its name is ended first, and anything else there is left alone
     coordinator discussed J3 r2 J8 r1 "their words" [--replaced J3 r1]
                                        take results that the person talked through off the Catch Up list
 For the coordinator:
@@ -401,6 +402,77 @@ def guard(args: argparse.Namespace) -> int:
 
 # --- start: one coordinator, or the one there is
 
+SHELLS = {"sh", "bash", "zsh", "fish", "dash", "ksh", "tcsh", "csh", "nu"}
+
+
+def plain_shell(argv: list[str]) -> bool:
+    """A shell that waits for somebody to type, and was given nothing to run."""
+    return bool(argv) and os.path.basename(argv[0]).lstrip("-") in SHELLS and all(re.fullmatch(r"-[il]+|--login|--interactive", word) for word in argv[1:])
+
+
+def processes() -> dict[int, tuple[int, str]]:
+    """Every process of this computer by its number: who started it, and its name."""
+    done = run("ps", "-axo", "pid=,ppid=,comm=", timeout=30)
+    if done.returncode or not done.stdout.strip():
+        raise OSError(f"ps ended with {done.returncode}")
+    return {int(pid): (int(parent), os.path.basename(name.strip())) for pid, parent, name in (line.split(None, 2) for line in done.stdout.splitlines())}
+
+
+def not_bare(terminal: dict) -> str | None:
+    """None only if it is known that a terminal is an empty shell. Else what was seen in it. An agent can be there and not be in front:
+    put to sleep, or in the background. So the processes under the shell are looked at too."""
+    argv, front, pid = terminal.get("argv") or [], terminal.get("foreground") or {}, terminal.get("pid")
+    if not plain_shell(argv):
+        return f"it was started as {os.path.basename(argv[0]) if argv else 'nothing that hc names'}, and not as an empty shell"
+    if not pid:
+        return "hc does not say which process it is"
+    if not front.get("argv"):
+        return "hc does not say what runs in it"
+    if not plain_shell(front["argv"]):
+        return f"{front.get('name')} runs in it"
+    if front.get("pid") != pid:
+        return "another process is in front of the shell it was started as"
+    if terminal.get("reported") or terminal.get("status"):
+        return f"it reported {state(terminal) or 'what it was doing'}, and a shell does not do that"
+    try:
+        known = processes()
+    except (OSError, ValueError, subprocess.SubprocessError) as why:
+        return f"its processes cannot be looked at ({why})"
+    if pid not in known:
+        return f"there is no such process {pid} here"
+    under, found = {pid}, []
+    while more := [child for child, (parent, _) in known.items() if parent in under and child not in under]:
+        under.update(more)
+        found += more
+    return f"under its shell there is still {', '.join(f'{known[child][1]} ({child})' for child in found[:3])}" if found else None
+
+
+def free_name(name: str, everything: dict[str, dict]) -> None:
+    """After a restart of the computer hc gives a terminal that it keeps its name back, with an empty shell in it. That one is ended, so
+    that a coordinator can have the name. It is looked at twice, and ended by its address, which no other terminal ever gets."""
+    holder = next((t for t in live(everything).values() if t["name"] == name), None)
+    if not holder or protocol(holder) == "coordinator" and not plain_shell(holder.get("argv") or []):
+        return  # a coordinator that is starting, at work or asking was started by the launcher, and not as a shell
+    why, address = not_bare(holder), holder["address"]
+    if not why:
+        time.sleep(2)  # whatever a shell runs when it starts has begun by then
+        again = terminals().get(address)
+        if not again or again["state"] != "live":
+            return  # another start was a moment earlier
+        why = not_bare(again) or ("its process changed meanwhile" if again["pid"] != holder["pid"] else None)
+    if why:
+        raise Refused(f"{address} has the name {name}, and it is not sure that nothing is in it: {why}. Nothing was touched, and nothing was "
+                      f"started. Look at it: hc read {address}. If no agent is in it, or one that is no use any more, end it with hc kill {address} "
+                      "and run this again")
+    done = run("hc", "kill", address)
+    for _ in range(50):
+        if address not in live(terminals()):
+            print(f"{address} had the name {name} and was only an empty shell, as a restart of the computer leaves it. It was ended.")
+            return
+        time.sleep(0.1)
+    raise Refused(f"{address} is only an empty shell with the name {name}, and could not be ended: {done.stderr.strip() or 'it is still live'}. Nothing was started")
+
+
 def start(args: argparse.Namespace) -> int:
     everything = terminals()
     alive = live(everything)
@@ -409,8 +481,11 @@ def start(args: argparse.Namespace) -> int:
     if protocol(alive[ME]):
         raise Refused(f"only a root starts a coordinator, and {called(alive[ME])} is a {alive[ME]['template']}")
     project = this_project(args, everything)
-    name, chief = name_for(project), coordinator_of(project, alive)
+    name = name_for(project)
     logs = log_folder(project, everything, args.log)
+    free_name(name, everything)
+    alive = live(terminals())
+    chief = coordinator_of(project, alive)
     text = f"Project: {project}. You are {name}. The root is {ME}. Run log: {logs}/worker-log-<date>.md. {args.brief or CARRY_ON}"
     code = None
     if not chief:
@@ -1638,7 +1713,7 @@ def log_folder(project: str, everything: dict[str, dict], asked: str | None = No
         if not os.path.isdir(asked):
             raise Refused(f"there is no folder {asked}")
         return Path(os.path.realpath(asked))
-    earlier = [t for t in everything.values() if t["name"] == name_for(project) and protocol(t) == "coordinator" and label(t, "log")]
+    earlier = [t for t in everything.values() if t["name"] == name_for(project) and label(t, "log")]  # also one that a restart left as a shell
     if earlier:
         return Path(label(max(earlier, key=began), "log"))
     holding = sorted({os.path.dirname(path) for depth in ("", "*/", "*/*/")

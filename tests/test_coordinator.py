@@ -18,6 +18,7 @@ import random
 import re
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -696,6 +697,141 @@ class NumberedLogTest(CoordinatorCase):
         self.assertIn("only the root writes", done.stderr)
         self.assertEqual(self.log_of(project).read_text(), before)
         self.assertIn("D1 is the number of: decided", self.tool(root, "log", 'D? decided · "yes" (the person, 29 Dec 10:00)', cwd=project).stdout)
+
+
+class BareShellRuleTest(unittest.TestCase):
+    """What counts as a shell with nothing in it. Every doubt has to say so, because what is taken for bare is ended."""
+
+    def setUp(self):
+        self.helper = helper_module()
+        self.shell = {"address": "t2", "name": "coord-1a2b3c", "state": "live", "template": None, "argv": ["/bin/zsh", "-l"], "pid": 500, "status": None,
+                      "reported": False, "labels": {"root": "t1"}, "foreground": {"pid": 500, "name": "zsh", "argv": ["/bin/zsh", "-l"], "cwd": "/w"}}
+        self.processes = {500: (1, "zsh")}
+
+    def doubt(self, processes: dict | None = None, **changed) -> str | None:
+        with mock.patch.object(self.helper, "processes", lambda: self.processes if processes is None else processes):
+            return self.helper.not_bare({**self.shell, **changed})
+
+    def test_a_shell_that_waits_for_its_first_command_is_bare(self):
+        self.assertIsNone(self.doubt())
+        for argv in (["-zsh"], ["/bin/sh", "-l"], ["bash"], ["/opt/homebrew/bin/fish", "--login"], ["zsh", "-il"]):
+            self.assertIsNone(self.doubt(argv=argv, foreground={**self.shell["foreground"], "argv": argv}), argv)
+        self.assertIsNone(self.doubt(template="coordinator"))  # whatever hc still calls it, the shell is all that was started in it
+
+    def test_every_doubt_is_said(self):
+        agent = {"pid": 501, "name": "claude", "argv": ["claude"], "cwd": "/w"}
+        launch = ["sh", "-c", "/x/bin/launch claudejj --model opus"]
+        for needed, changed in {
+            "claude runs in it": {"foreground": agent},
+            "it reported": {"reported": True},
+            "blocked": {"status": {"state": "blocked", "kind": "permission"}},
+            "was started as": {"argv": launch},
+            "sh runs in it": {"foreground": {"pid": 500, "name": "sh", "argv": launch, "cwd": "/w"}},
+            "was started as node": {"argv": ["node", "agent.js"]},
+            "was started as zsh": {"argv": ["zsh", "start-agent.sh"]},
+            "hc does not say what runs": {"foreground": None},
+            "hc does not say": {"pid": None},
+            "another process": {"foreground": {**self.shell["foreground"], "pid": 777}},
+        }.items():
+            self.assertIn(needed, self.doubt(**changed) or "taken for bare", changed)
+        self.assertIn("claude (501)", self.doubt({500: (1, "zsh"), 501: (500, "claude")}))  # put to sleep, or in the background
+        self.assertIn("node (502)", self.doubt({500: (1, "zsh"), 501: (500, "sh"), 502: (501, "node")}))
+        self.assertIn("no such process", self.doubt({1: (0, "launchd")}))
+        with mock.patch.object(self.helper, "processes", side_effect=OSError("ps is gone")):
+            self.assertIn("ps is gone", self.helper.not_bare(self.shell))
+
+
+class BareShellTest(CoordinatorCase):
+    """After a restart of the computer hc gives a kept terminal its name back with a shell in it, and no agent."""
+
+    def after_a_restart(self, name: str) -> tuple[Path, str, str]:
+        project, root, coordinator = self.coordinated(name)
+        self.assertEqual(self.hc("keep", coordinator).returncode, 0)
+        os.kill(self.got(coordinator)["pid"], signal.SIGKILL)
+
+        def settled() -> bool:  # for a moment hc does not say what is in front
+            facts = self.got(coordinator)
+            return facts["argv"][-1] == "-l" and (facts.get("foreground") or {}).get("pid") == facts["pid"]
+        self.until(settled, "a shell in its place")
+        return project, root, coordinator
+
+    def holder(self, project: Path) -> list[str]:
+        name = "coord-" + hashlib.sha256(str(project).encode()).hexdigest()[:6]
+        return [t["address"] for t in json.loads(self.hc("ls", "--json").stdout)["terminals"] if t["name"] == name]
+
+    def test_a_bare_shell_gives_its_name_to_a_fresh_coordinator(self):
+        project, root, shell = self.after_a_restart("restarted")
+        kept = project / "elsewhere"
+        kept.mkdir()
+        self.hc("label", shell, f"log={kept}")
+        self.assertEqual(self.tool(root, "start", "--log", "nowhere/at/all", cwd=project).returncode, 1)
+        self.assertEqual(self.holder(project), [shell])  # a start that is refused for something else has ended nothing
+        done = self.tool(root, "start", "Go on.", cwd=project)
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        self.assertIn(f"{shell} ", done.stdout)
+        self.assertIn("only an empty shell", done.stdout)
+        fresh = self.holder(project)
+        self.assertEqual((len(fresh), self.coordinators(project)), (1, fresh))
+        self.assertNotEqual(fresh, [shell])
+        self.assertEqual(self.got(shell)["state"], "finished")
+        self.assertEqual(self.got(fresh[0])["labels"]["log"], str(kept))  # its log stays where it was
+        self.until(lambda: self.inbox(fresh[0]), "its first message")
+        self.assertIn(f"already live: {fresh[0]}", self.tool(root, "start", cwd=project).stdout)
+
+    def test_two_starts_over_one_bare_shell_give_one(self):
+        project, root, shell = self.after_a_restart("restarted-twice")
+        done = []
+        threads = [threading.Thread(target=lambda: done.append(self.tool(root, "start", "Go.", cwd=project))) for _ in range(3)]
+        for thread in threads:
+            thread.start()
+        for thread in threads:
+            thread.join()
+        self.assertEqual([d.returncode for d in done], [0, 0, 0], [d.stdout + d.stderr for d in done])
+        self.assertEqual(len(self.coordinators(project)), 1)
+
+    def test_a_shell_with_something_in_it_is_left_alone_and_said(self):
+        project, root, shell = self.after_a_restart("doubtful")
+        self.hc("send", shell, "sleep 300 &")
+        children = lambda: subprocess.run(["pgrep", "-P", str(self.got(shell)["pid"])], capture_output=True, text=True).stdout.split()
+        self.until(children, "something runs in the background")
+        before = self.got(shell)
+        for _ in range(2):
+            done = self.tool(root, "start", "Go on.", cwd=project)
+            self.assertEqual(done.returncode, 1, done.stdout)
+            for needed in (shell, "sleep", "Nothing was touched", f"hc read {shell}"):
+                self.assertIn(needed, done.stderr)
+        self.assertEqual((self.got(shell)["pid"], self.holder(project), self.coordinators(project)), (before["pid"], [shell], []))
+
+    def test_an_agent_that_came_back_without_its_role_is_left_alone(self):
+        project, root, shell = self.after_a_restart("resumed")
+        self.hc("send", shell, f"{sys.executable} {self.box.home / 'stand-in.py'}")  # somebody starts an agent in that shell by hand
+        self.until(lambda: self.status(shell) == "idle", "an agent in it")
+        before = self.inbox(shell)
+        done = self.tool(root, "start", "Go on.", cwd=project)
+        self.assertEqual(done.returncode, 1, done.stdout)
+        self.assertIn("Nothing was touched", done.stderr)
+        self.assertEqual((self.status(shell), self.holder(project), self.inbox(shell)), ("idle", [shell], before))
+
+    def test_a_coordinator_that_is_starting_works_or_asks_is_never_taken_for_dead(self):
+        project = self.project("alive")
+        root = self.root(project, "alive-root")
+        self.addCleanup(self.close_all, project)
+        (self.box.home / ".zshrc").write_text("sleep 3\n" + self.zshrc)  # its shell is still reading its startup file
+        self.addCleanup((self.box.home / ".zshrc").write_text, self.zshrc)
+        first = subprocess.Popen([self.script, "start", "Go."], env=dict(self.box.env, HC_TERMINAL_ID=root), cwd=project, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+        self.until(lambda: self.holder(project), "it is starting")
+        [starting] = self.holder(project)
+        self.until(lambda: (self.got(starting).get("foreground") or {}).get("name") in ("zsh", "sh", "bash", "sleep"), "a shell in front, and no agent yet")
+        said = self.tool(root, "start", cwd=project)
+        self.assertNotIn("empty shell", said.stdout + said.stderr)
+        self.assertEqual(first.wait(60), 0)
+        first.stdout.close(), first.stderr.close()
+        self.assertEqual(self.holder(project), [starting])
+        for key, state in (("d", "done"), ("b", "blocked")):
+            self.hc("keys", starting, key)
+            self.until(lambda: self.status(starting) == state, state)
+            self.assertIn(f"already live: {starting}", self.tool(root, "start", cwd=project).stdout)
+        self.assertEqual((self.holder(project), self.got(starting)["state"]), ([starting], "live"))
 
 
 class DispatchTest(CoordinatorCase):

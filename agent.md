@@ -533,6 +533,8 @@ The coordinator passes the words on and releases what waited for them. In a guid
 
 **When the coordinator is lost,** hc tells the root: `<hc>t2 coord-1a2b3c exited (exit 1). Read: hc read t2</hc>`. Run `coordinator start` again, without a text. The workers have carried on, and the next coordinator has the same name, so their reports reach it. It reads the log, looks what is live and goes on from there. hc tells nobody about a worker whose parent is gone. A small program, `coord-1a2b3c-watch`, therefore starts with it and passes on what hc would have said.
 
+**After a restart of the computer** hc can give the coordinator's terminal its name back with an empty shell in it, and no agent. The same command, `coordinator start`, ends that shell and starts the next coordinator. It does so only when it is sure that nothing else is in there. In any doubt it says what it sees, touches nothing, and says how you look for yourself.
+
 **When the root is another one,** after a restart or in another terminal, it runs `coordinator start` too. That finds the live coordinator and makes this terminal its root. If the root before it is still live, the command says so and changes nothing. `--take-over` says that you do take its place. From then on the old root and any workers it still has write to the coordinator, never to the new root. The coordinator tells them so.
 
 **A project that is running already.** Workers that the root started report to it until they end, or to the coordinator once another root has taken over. hc sets a terminal's parent once, and hc cannot move them: its own notes go to whoever started them. `coordinator status` lists every live worker and who hears from it. Let those finish, and give all new work to the coordinator.
