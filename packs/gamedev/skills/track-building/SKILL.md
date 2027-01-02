@@ -80,6 +80,12 @@ Trees, rocks, fences, walls, signs, buildings, crowd things, gates: all that sta
 - **Do:** Leave room where a mistake takes a car: outside a bend and after it, past a brow, beside a landing. Nothing solid stands where cars come down, on the racing line, in the run-off or on the slower way. Close a shortcut with something that is seen to be solid. *For example,* metres past the road's edge: 4 at least, 6.5 inside a bend, 10 outside it and for 40 m after, 9 from just before a jump to 70 m past it.
 - **Check:** Measure from the nearest part, branches and overhang too, not from the middle: to the road's edge, and to where cars really went in every run you have, with the quickest car, the late turn-in and the landings. A pinch is meant to be close: list it apart.
 
+### Warned before it is hit
+
+- **Do:** What stands by the road, in reach of a normal slide, and stops a car is announced by something light that gives way, such as a row of tape on poles. The row starts before it, early enough at the speed there to react and be safely in, and runs past it on the road's side. Where the road is narrow on both sides, both get one, also if cars will tear it. *For example:* in reach is up to 3 m past the road's edge, 4.5 m outside a bend; a row starts 1.5 s before the first thing at the quickest speed there, 39 to 55 m. These are from one game, and nobody has driven them yet.
+- **Exempt:** not every tree (a forest already reads as a wall), nor the ground itself (a rock face, a bank, a drop), what gives way, or what no slide reaches. Whether a pinch between trees counts is the person's to say. Where no row fits in front, list the thing for them.
+- **Check:** Go over every solid thing of the stage as the game loads it, not over your list of what you placed, and find any in reach with no row before it. Run it before the rows are laid: it has to find some. Then count the recorded runs through each row.
+
 ### On the ground
 
 - **Do:** Give each kind its own rule. A trunk may go in as far as the low side of a slope. A built thing needs ground level enough for its base, or legs. A fence or a wall follows the ground piece by piece. Beside a leaned road or a bank, take the height of the ground at that spot, not of the road. Then turn its front the right way.
