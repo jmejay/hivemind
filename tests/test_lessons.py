@@ -164,7 +164,8 @@ class RecordTest(CoordinatorCase):
         said = json.loads(self.tool(coordinator, "job", "show", "J3").stdout)["lessons"]
         self.assertEqual([(note["used"], note["wrong"]) for note in said], [(["all-1", "engineering-1"], [])])
         listed = self.tool(None, "lessons", "all").stdout.splitlines()  # from any shell, and without hc
-        self.assertEqual(listed[0], "all: 4 lessons, what to look at first when it is full at the top")
+        held = sum(1 for line in (SRC / "lessons" / "all.md").read_text().splitlines() if line.startswith("- **"))
+        self.assertEqual(listed[0], f"all: {held} lessons, what to look at first when it is full at the top")
         today = said[0]["at"][:10]
         self.assertEqual(listed[1], f"  all-2 · used 0, wrong 1, last {today} · State scope as paths, not as kinds of thing")
         self.assertRegex(listed[2], r"^  all-3 · never named · ")
