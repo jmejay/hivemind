@@ -22,7 +22,7 @@ Go through everything that waits for the person, one question at a time, and wri
    - `LATER` waits for something. If that has come: `P1 open · J104 is ready`.
    - `CHECK` means that two records do not agree. Read both, and add the line that is missing.
    - `NOT LISTED` was asked and has no number. Open the result or the handoff. Then one of these:
-     - A new question gets the next free number: `P7 asked · Nettle · drive it in rain · from: J14 r1, J14 handoff 3`.
+     - A new question gets the next free number: `P7 asked · Nettle · drive it in rain · from: J14 r1, J14 handoff 3`. Write `P?` or `D?` with `coordinator log`, and it puts the number there and says which (guide, 7.17).
      - D6 asks it already: `D6 also · from: J14 r1`. Two numbers ask one thing: `D9 same as D6`.
      - A newer result replaced it: `J3 r1 tell · history · superseded by J8 r1`.
      - The record settles it, or it need not be asked: `Not asked · why · from: J14 handoff 4`. In an old project the first list is long, and whole handoffs go in one line, once you have read them: `Not asked · it is in 0.13, approved there · from: J2 handoff, J5 handoff`.

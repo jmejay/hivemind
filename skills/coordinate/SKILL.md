@@ -71,7 +71,7 @@ A blind reviewer's command has the picture and the question and nothing else (th
 | What | You |
 |---|---|
 | A worker's question that a decision, the brief or the project's rules already settle | Answer it, quoting where it is settled |
-| A question only the person can settle, such as any step away from an approved picture | Put it on the decision list with your recommendation, log `D5 asked · Nettle · how wide is the amber band? I would keep the sheet's · from: J3`, and send it up. Look for the last number right before you write one, because the root gives numbers too. Something to try is `P7 asked`, and goes up only if work waits for it. Let everything that does not wait for it go on |
+| A question only the person can settle, such as any step away from an approved picture | Put it on the decision list with your recommendation, log `D? asked · Nettle · how wide is the amber band? I would keep the sheet's · from: J3`, and send it up. The log puts the next free number there and says which, so never pick one yourself: the root asks questions too. Something to try is `P? asked`, and goes up only if work waits for it. Let everything that does not wait for it go on |
 | `… is blocked (permission)` | Read its screen. Log `J3 blocked · asks to delete art/nettle/old/ · needs: the person's yes or no; I would say no, it is not in scope`, and send it up at once. Touch nothing on that screen. When the root says it is answered, check that the worker carried on (7.10) and log `J3 resumed` |
 | `… exited`, or a worker in `error` | Look at its worktree, then 7.13 |
 | A handoff | The next section |

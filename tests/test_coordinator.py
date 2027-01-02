@@ -20,6 +20,7 @@ import shlex
 import shutil
 import subprocess
 import sys
+import tempfile
 import threading
 import time
 import types
@@ -543,6 +544,158 @@ class OneCoordinatorTest(CoordinatorCase):
         orphan = self.started("--name", "nobodys", "--cwd", str(project), "coordinator", "Go.")["address"]
         self.until(lambda: self.got(orphan)["state"] == "finished", "refused")
         self.refused(self.got(orphan), "needs a live root")
+
+
+def helper_module():
+    """The helper as a module, to ask its rules one by one."""
+    loader = importlib.machinery.SourceFileLoader("hm_coordinator", str(SRC / "bin" / "coordinator"))
+    module = importlib.util.module_from_spec(importlib.util.spec_from_loader(loader.name, loader))
+    written, sys.dont_write_bytecode = sys.dont_write_bytecode, True
+    try:
+        loader.exec_module(module)
+    finally:
+        sys.dont_write_bytecode = written
+    return module
+
+
+WRITER = """
+import importlib.machinery, importlib.util, sys, datetime, time
+sys.dont_write_bytecode = True
+loader = importlib.machinery.SourceFileLoader("helper", sys.argv[1])
+helper = importlib.util.module_from_spec(importlib.util.spec_from_loader("helper", loader)); loader.exec_module(helper)
+class Day(datetime.date):
+    @classmethod
+    def today(cls): return cls.fromisoformat(sys.argv[3])
+helper.date = Day
+print("ready", flush=True); sys.stdin.readline()
+for turn in range(int(sys.argv[5])):
+    _, lines = helper.write(helper.Path(sys.argv[2]), [f"{sys.argv[6]}? asked · {sys.argv[4]} · question {turn}"])
+    print(lines[0], flush=True)
+"""
+
+
+class NumbersTest(unittest.TestCase):
+    """The log hands out the next free number itself, in the step that writes the line."""
+
+    def setUp(self):
+        self.box = Path(tempfile.mkdtemp(prefix="gdn"))
+        self.addCleanup(shutil.rmtree, self.box, ignore_errors=True)
+        self.runs = self.box / "runs"
+        self.runs.mkdir()
+        patched = mock.patch.dict(os.environ, {"XDG_STATE_HOME": str(self.box / "state"), "HC_TERMINAL_ID": ""})
+        patched.start()
+        self.addCleanup(patched.stop)
+        self.helper = helper_module()
+
+    def old(self, day: str, *lines: str) -> Path:
+        path = self.runs / f"worker-log-{day}.md"
+        path.write_text("".join(line + "\n" for line in lines))
+        return path
+
+    def write(self, *lines: str) -> list[str]:
+        path, written = self.helper.write(self.runs, list(lines))
+        self.assertTrue(path.read_text().endswith("".join(line + "\n" for line in written)))
+        return written
+
+    def refused(self, needed: str, *lines: str) -> None:
+        before = {path.name: path.read_bytes() for path in self.runs.iterdir()}
+        with self.assertRaises(self.helper.Refused) as why:
+            self.helper.write(self.runs, list(lines))
+        self.assertIn(needed, str(why.exception))
+        self.assertIn("Nothing was written", str(why.exception))
+        self.assertEqual({path.name: path.read_bytes() for path in self.runs.iterdir()}, before)
+
+    def test_the_first_is_one_and_an_older_log_counts(self):
+        self.assertEqual(self.write("D? asked · Nettle · how wide"), ["D1 asked · Nettle · how wide"])
+        self.old("2026-11-03", "D41 asked · Nettle · how long", 'D41 decided · "long" (the person, 3 Nov 10:00)', "P7 asked · Nettle · drive it")
+        self.assertEqual(self.write("D? asked · Nettle · how high", "P? asked · Nettle · try it", "D? asked · Nettle · how low"),
+                         ["D42 asked · Nettle · how high", "P8 asked · Nettle · try it", "D43 asked · Nettle · how low"])
+        self.assertEqual(self.write('D? decided · "yes" (the person, 4 Nov 10:00)'), ['D44 decided · "yes" (the person, 4 Nov 10:00)'])
+
+    def test_a_number_that_is_only_named_is_taken_too(self):
+        self.old("2026-11-03", "J9 planned · Nettle · the lamps · scope a/ · needs D12, P3", "J3 r1 result · what: lamps · needs you: D9 · tell: decide", "a D3D14 driver, and 3D77")
+        self.assertEqual(self.write("D? asked · Nettle · how wide", "P? asked · Nettle · try it"), ["D13 asked · Nettle · how wide", "P4 asked · Nettle · try it"])
+
+    def test_a_line_about_an_existing_number_takes_no_new_one(self):
+        self.old("2026-11-03", "D41 asked · Nettle · how long")
+        lines = ['D41 decided · "long" (the person, 3 Nov 10:00)', "D41 open · J8 has handed off", "D40 same as D41", "D41 also · from: J4", "J3 subject · Nettle", "why D? and not P?"]
+        self.assertEqual(self.write(*lines), lines)
+        self.assertEqual(self.write("D50 asked · Nettle · said aloud before"), ["D50 asked · Nettle · said aloud before"])  # a free one may be named
+
+    def test_a_number_that_another_question_has_is_refused_and_says_the_way_out(self):
+        self.old("2026-11-03", "D41 asked · Nettle · how long")
+        self.refused("D? asked · …", "D41 asked · Gorse · how loud")
+        self.refused("D42", "D42 asked · Gorse · how loud", "D42 asked · Nettle · how wide")  # in one command too
+        self.assertEqual(self.write("D41 asked · nettle · how long is the tail"), ["D41 asked · nettle · how long is the tail"])  # the same question in other words
+
+    def test_a_job_number_is_not_handed_out_here(self):
+        self.refused("J numbers are the coordinator's", "J? authorised · the lamps")
+
+    def test_a_log_that_cannot_be_read_gives_no_number(self):
+        old = self.old("2026-11-03", "D41 asked · Nettle · how long")
+        old.chmod(0)
+        self.addCleanup(old.chmod, 0o600)
+        with self.assertRaises(self.helper.Refused) as why:
+            self.helper.write(self.runs, ["D? asked · Nettle · how wide"])
+        self.assertIn("cannot be counted", str(why.exception))
+        self.assertEqual(self.write("J3 resumed · said yes"), ["J3 resumed · said yes"])  # a line without a new number goes on
+
+    def test_the_lock_is_not_the_folder_that_the_clock_holds(self):
+        held = os.open(self.runs, os.O_RDONLY)
+        self.addCleanup(os.close, held)
+        fcntl.flock(held, fcntl.LOCK_EX)  # a project that keeps its logs at its top: the clock has that folder for as long as it runs
+        began = time.monotonic()
+        self.assertEqual(self.write("D? asked · Nettle · how wide"), ["D1 asked · Nettle · how wide"])
+        self.assertLess(time.monotonic() - began, 2)
+
+    def test_writers_at_the_same_moment_never_get_the_same_number_also_over_midnight(self):
+        self.old("2026-11-03", "D41 asked · Nettle · how long")
+        writers = [subprocess.Popen([sys.executable, "-c", WRITER, str(SRC / "bin" / "coordinator"), str(self.runs), day, f"writer {number}", "50", "D"],
+                                    stdin=subprocess.PIPE, stdout=subprocess.PIPE, text=True)
+                   for number, day in enumerate(["2026-12-31", "2027-01-01"] * 4)]  # half of them write in the log of the next day
+        for writer in writers:
+            self.assertEqual(writer.stdout.readline(), "ready\n")
+        for writer in writers:
+            writer.stdin.write("go\n")
+            writer.stdin.flush()
+        told = [line for writer in writers for line in writer.communicate(timeout=60)[0].splitlines()]
+        self.assertEqual(len(told), 400)
+        self.assertEqual(sorted(int(line.split()[0][1:]) for line in told), list(range(42, 442)))  # each its own, and no gap
+        kept = [line for day in ("2026-12-31", "2027-01-01") for line in (self.runs / f"worker-log-{day}.md").read_text().splitlines()]
+        self.assertEqual(sorted(kept), sorted(told))  # and each was told the number that its own line has
+
+
+class NumberedLogTest(CoordinatorCase):
+    def test_the_root_and_the_coordinator_ask_at_once_and_each_is_told_its_own(self):
+        project, root, coordinator = self.coordinated("numbers")
+        (project / "docs" / "runs" / "worker-log-2026-11-03.md").write_text("D358 asked · Nettle · how long\n")
+        told = []
+        for turn in range(12):
+            said = [None, None]
+
+            def ask(place: int, who: str) -> None:
+                said[place] = self.tool(who, "log", f"D? asked · Card {place} · question {turn}", cwd=project)
+            threads = [threading.Thread(target=ask, args=(place, who)) for place, who in enumerate((root, coordinator))]
+            for thread in threads:
+                thread.start()
+            for thread in threads:
+                thread.join()
+            for place, done in enumerate(said):
+                self.assertEqual(done.returncode, 0, done.stderr)
+                number = re.search(r"^(D\d+) is the number of: asked · Card (\d) · question (\d+)$", done.stdout, re.M)
+                self.assertEqual((int(number[2]), int(number[3])), (place, turn))
+                self.assertIn(f"{number[1]} asked · Card {place} · question {turn}\n", self.log_of(project).read_text())
+                told.append(int(number[1][1:]))
+        self.assertEqual(sorted(told), list(range(359, 383)))
+
+    def test_the_coordinator_still_writes_no_answer(self):
+        project, root, coordinator = self.coordinated("noanswer")
+        before = self.log_of(project).read_text()
+        done = self.tool(coordinator, "log", 'D? decided · "yes" (the person, 29 Dec 10:00)')
+        self.assertEqual(done.returncode, 1)
+        self.assertIn("only the root writes", done.stderr)
+        self.assertEqual(self.log_of(project).read_text(), before)
+        self.assertIn("D1 is the number of: decided", self.tool(root, "log", 'D? decided · "yes" (the person, 29 Dec 10:00)', cwd=project).stdout)
 
 
 class DispatchTest(CoordinatorCase):

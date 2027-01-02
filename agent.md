@@ -510,7 +510,7 @@ For the first two the coordinator sends the line that is in the log, and sends i
 
 **So the root looks in the log itself:** when a subject is finished with the person, when they ask how things are, and when it catches them up (7.9). It posts what is new there, and then writes the `reported` lines. What the log does not say, it asks, and goes on with the person meanwhile: `hc send coord-1a2b3c "How far are the lamps?"`. A shared lesson waits for it there only if it needs a go: `lesson shared · … · deferred: needs a go` (section 10).
 
-**The log has more than one writer now:** the root, the coordinator, and a panel if there is one. So nobody rewrites the file with an editor, because that drops what another one has just added. `coordinator log "…"` adds a line, and waits its turn.
+**The log has more than one writer now:** the root, the coordinator, and a panel if there is one. So nobody rewrites the file with an editor, because that drops what another one has just added. `coordinator log "…"` adds a line, and waits its turn. **It also gives the numbers of new questions:** write `D? asked · …`, or `P? asked · …` for something to try, and it puts the next free number there, counted over all the dated logs, and says which it is. So two who ask at the same moment never get the same one. A line about a question that is there already names its number, as below.
 
 **An answer goes through the log.** The root writes the person's words there first, and then tells the coordinator which number is answered:
 

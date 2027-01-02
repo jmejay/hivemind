@@ -30,7 +30,7 @@ For both:
     coordinator job show J3            one job's record
     coordinator lessons [FILE ...]     how often each lesson was named as used or as wrong, in every project: what to prune first
     coordinator stats [week|today|all|YYYY-MM-DD]   local counts from run logs and identified sessions
-    coordinator log "a line" ...       add lines to today's run log
+    coordinator log "a line" ...       add lines to today's run log. A line that starts with D? or P? gets the next free number, and you are told which
     coordinator inbox [--keep]         the reports that hc could not type here, kept in this terminal's letter box
 For a worker:
     coordinator report coord-1a2b3c "handoff: done. …"   send a report, or keep it in that terminal's letter box if hc refuses it
@@ -75,6 +75,7 @@ CARRY_ON = ("Nothing new is authorised with this message. Read the run log and l
             "first unfinished step of what the log says was authorised.")
 # What the person was shown, and what they said: to a decision (D), and about something they were to try (P)
 ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision|tell · history · discussed)|[DP]\d+ (decided|tried|skipped|deferred|reopened)|Usage decided)\b")
+NEW_NUMBER = re.compile(r"[DP]\? ")  # at the start of a line: the log puts the next free number there
 ITEM = r"(?:J\d+ r\d+|[JDP]\d+|Usage)"
 RESULT = r"J\d+(?: r\d+)?"
 WEEK = 85  # per cent of the weekly limit from which no new job starts
@@ -1647,7 +1648,70 @@ def log_folder(project: str, everything: dict[str, dict], asked: str | None = No
     return Path(holding[0] if holding else project)
 
 
+@contextlib.contextmanager
+def one_writer(folder: Path, needed: bool):
+    """One writer at a time for all the dated logs of a folder, also when one of them writes in the log of the next day. The lock is
+    in the state folder: a clock can hold the folder of the logs itself for hours, and the project gets no file it did not ask
+    for. A line that needs no number is written without it, if it has to be."""
+    held = None
+    try:
+        hm = jobs_module()
+        place = hm.state_home() / "logs"
+        place.mkdir(parents=True, exist_ok=True)
+        held = os.open(place / f"{hashlib.sha256(os.path.realpath(folder).encode()).hexdigest()[:12]}.lock", os.O_RDWR | os.O_CREAT, 0o600)
+        hm.take(held, "the run log")
+    except (OSError, Refused, *wrong()) as why:
+        if needed:
+            if held is not None:
+                os.close(held)
+            raise Refused(f"no number can be given out now ({why}). Nothing was written")
+    try:
+        yield
+    finally:
+        if held is not None:
+            os.close(held)
+
+
+def numbered(lines: list[str], folder: Path) -> list[str]:
+    """The lines with a number in place of each `D?` and `P?`: one more than the highest that any dated log names, in whatever line.
+    One that somebody typed for a question of its own is refused if another question has it."""
+    try:
+        log = logged(folder)
+    except OSError as why:
+        raise Refused(f"the numbers in the logs cannot be counted ({why}). Nothing was written")
+    highest = {kind: max((int(number) for line in log + lines for number in re.findall(rf"\b{kind}(\d+)\b", line)), default=0) for kind in "DP"}
+    card = lambda line: line.split(" · ")[1].strip().casefold() if line.count(" · ") > 1 else ""
+    asked = {said[1]: line for line in log if (said := re.match(r"([DP]\d+) asked\b", line))}
+    done = []
+    for line in lines:
+        if NEW_NUMBER.match(line):
+            highest[line[0]] += 1
+            line = f"{line[0]}{highest[line[0]]}{line[2:]}"
+        if said := re.match(r"([DP]\d+) asked\b", line):
+            if (before := asked.get(said[1])) and card(before) != card(line):
+                raise Refused(f"{said[1]} is another question already: \"{before[:100]}\". For a new one, let the log give the number: {said[1][0]}? asked · …. "
+                              "If it is the same one in other words, name its card as before. Nothing was written")
+            asked[said[1]] = line
+        done.append(line)
+    return done
+
+
 def append(folder: Path, lines: list[str]) -> Path:
+    return write(folder, lines)[0]
+
+
+def write(folder: Path, lines: list[str]) -> tuple[Path, list[str]]:
+    """Adds lines to today's log, and says where and what was written: a new number is counted and written in one step."""
+    if any(line.startswith("J? ") for line in lines):
+        raise Refused("J numbers are the coordinator's to give: on from the last one in any log, and free in the other project's log too if the "
+                      "root has two. The log fills in D? and P? only. Nothing was written")
+    needed = any(NEW_NUMBER.match(line) or re.match(r"[DP]\d+ asked\b", line) for line in lines)
+    with one_writer(folder, needed):
+        lines = numbered(lines, folder) if needed else lines
+        return add(folder, lines), lines
+
+
+def add(folder: Path, lines: list[str]) -> Path:
     """At the end of today's log. The root and the Catch Up panel write there too, so it takes the lock that the panel takes."""
     path = folder / f"worker-log-{date.today()}.md"
     with path.open("a+b", buffering=0) as log:
@@ -1712,11 +1776,15 @@ def write_log(args: argparse.Namespace) -> int:
     writer = protocol(everything.get(ME))
     lines = [line.strip() for text in args.line for line in text.splitlines() if line.strip()]
     for number, line in enumerate(lines if writer == "coordinator" else []):
-        if ROOTS_OWN.match(line):
+        if ROOTS_OWN.match(re.sub(r"^([DP])\? ", r"\g<1>0 ", line)):
             raise Refused(f"only the root writes \"{line[:60]}\": it says what the person was shown or what they said. Nothing was written")
         if hold := overridden(line, logged(folder) + lines[:number]):
             raise Refused(f"{hold}, and the log has no answer to that in the person's words, written by the root. Nothing was written")
-    print(f"Wrote {append(folder, lines)}")
+    path, written = write(folder, lines)
+    print(f"Wrote {path}")
+    for given, line in zip(lines, written):
+        if NEW_NUMBER.match(given):
+            print(f"{line.split()[0]} is the number of: {given[3:]}")
     if writer == "coordinator":
         start_clock(project)
     return 0
