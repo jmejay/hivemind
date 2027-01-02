@@ -61,9 +61,11 @@ class ProvisionalStoreTest(unittest.TestCase):
 
     def test_a_larger_job_is_not_finished_by_a_provisional_part(self):
         self.store.plan("J20", {"subject": "1.4.2", "holds": True})
+        self.begin("J8")
         self.begin("J9", "D5")
-        self.store.plan("J9", {"part_of": "J20"}, change=True)
-        self.close("J9")
+        for job in ("J8", "J9"):  # the other part is really done
+            self.store.plan(job, {"part_of": "J20"}, change=True)
+            self.close(job)
         self.assertEqual(self.store.standing("J20")[0], hm_jobs.PLANNED)
         self.store.keep("J9")
         self.assertEqual(self.store.standing("J20")[0], hm_jobs.CLOSED)
@@ -159,7 +161,7 @@ class ProvisionalTest(AwayCase):
         self.log(project, root, ASKED, "P2 asked · Moth · how does it drive? · from: J3", "D6 asked · Moth · a third lamp? · from: J3",
                  'D6 deferred · "after the weekend" (the person, 2 Jan 20:00)', "D7 asked · Moth · red or green? · from: J3",
                  'D7 decided · "red" (the person, 2 Jan 20:01)', OFF)
-        for number, needed in (("P2", "try"), ("D6", "D6"), ("D7", "D7"), ("D8", "D8"), ("J3", "J3"), ("D", "no decision"), ("D.", "no decision")):
+        for number, needed in (("P2", "try"), ("D6", "D6"), ("D7", "D7"), ("D8", "D8"), ("J3", "J3"), ("D", "no decision"), ("D[5]", "no decision")):
             self.no(needed, self.ahead(coordinator, "J9", folder, number))
         self.no("--undo", self.opened(coordinator, "J9", folder, "--provisional", "D5", "--assumed", "4 mm"))
         self.no("--provisional", self.opened(coordinator, "J9", folder, "--assumed", "4 mm", "--undo", "drop it"))
