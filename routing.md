@@ -249,6 +249,7 @@ J9 waits for J8 · decision: D5, which engine the Kestrel has (the person) · so
 | now | What the job may do today, because no answer to the decision would change it |
 | held | What it must not start |
 
+- **A job of which nothing can start yet is planned,** and not dispatched: `coordinator job plan J9 … --needs J8 D5` (7.9). It needs no line like the one above until it is opened.
 - **Hold parts, not whole jobs.** Dispatch the free part now. At the hold the worker hands off as partly done and waits. The release goes to it, or to a new dispatch from its commit if it is gone (section 3).
 - **No line, no hold.** A job that takes nothing from another is dispatched as usual. The same subject, the same role or a tidier order is no reason to wait, and a source that is already settled and in use needs no new release: name its commit in the brief.
 - **When a released source changes,** it gets a new version. In the log, mark `stale` what each consumer made from the old one, and tell live workers to stop those parts. Each consumer checks its work against what changed, redoes only what is affected, and proves it again. Until then nothing stale is reported as done.

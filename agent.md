@@ -245,6 +245,8 @@ J3 r1 decision · "yes, good in rain, join it" (the person, 28 Dec 18:40)
 
 **The job store.** With a coordinator, each job is also a small record outside the project: who works on it, where, its scope as paths, what it waits for and whether it is open. `coordinator job open` writes the record and the `dispatched` and `subject` lines from it, `coordinator job close` the `closed` line, and `coordinator board` lists the open jobs in a line each. Programs read the record, and people the log. The store is in `~/.local/state/hivemind/` (or under `XDG_STATE_HOME`), one folder for each project.
 
+**Before a job starts** it can be in the store as a plan: `coordinator job plan`. It has no worker then, owns no path and never counts as running. `coordinator ready` says which plans can start and what each of the others waits for, and starts nothing. A larger job, such as a version, holds others and is finished when they are. `docs/planned-jobs.md` beside this guide shows all three, with the rules.
+
 The log is what lets a fresh root carry on (7.12). If it is not in the log, the next root does not know it. Every job is in it in full, routine ones too: dispatch, handoff, lessons, result and closing. What the person is shown is a choice made on top of it, and never a reason to leave a line out.
 
 #### Results: what the person is told

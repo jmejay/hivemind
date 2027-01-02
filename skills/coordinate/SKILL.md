@@ -18,7 +18,7 @@ description: Use when you are a project's coordinator, at the start, after every
 
 ## When the root writes
 
-- **Work that was authorised.** First the log: `J3 authorised · "fix the Nettle's rear lamps" (the person, 29 Dec 17:00) · scope: art/nettle/ · not: any other car, no merge`. You give the numbers, on from the last one in any log, and free in the other project's log too if the root has two. Then dispatch. Two subjects are two jobs. If the words leave the scope open, take the narrow reading for what can start now, and send up the question.
+- **Work that was authorised.** First the log: `J3 authorised · "fix the Nettle's rear lamps" (the person, 29 Dec 17:00) · scope: art/nettle/ · not: any other car, no merge`. You give the numbers, on from the last one in any log, and free in the other project's log too if the root has two. Then dispatch. Two subjects are two jobs. What cannot start yet you plan (Dispatch, step 7). If the words leave the scope open, take the narrow reading for what can start now, and send up the question.
 - **An answer.** The root has written the person's words in the log. Read them there, pass them on to the worker word for word, and release what waited for them if nothing else is open.
 - **An answer that is a go.** In a guided review the root says so. Log it as `J9 authorised · "the second, but quieter" (the person, 29 Dec 10:15) · on D6 · scope: … · not: …`, with what `covers:` and `not:` say, and start it at once. No merge, release, push, spending or deleting comes with it, unless that was the question. If you cannot tell from the line what to start, ask the root and start nothing.
 - **An answer that is none yet.** `D5 deferred`, `skipped` or `reopened` means that it was put off or is open again. What waits for it stays held, and you do not ask again. When what it was put off to has come, or what a `waits` line names, write `D5 open · J8 has handed off` and send it up.
@@ -53,6 +53,16 @@ description: Use when you are a project's coordinator, at the start, after every
     - **`--protect`** names what the job may add to but never change or delete: tests, baselines, reference pictures.
     - **Commits in that worktree are then checked** against the scope, by a pre-commit hook that this writes. It says so, or says which line the project's own hook needs. When a job needs one more path: `coordinator job scope J3 --add game/strings/ --why "the menu needs its strings"`.
     - A blind reviewer has no record: log its line as before.
+7. **Plan what cannot start yet,** and a list of jobs at once, such as a version:
+
+    ```sh
+    coordinator job plan J20 --larger --subject 0.15
+    coordinator job plan J9 --in J20 --subject Nettle --what "the lamps in fog" --scope game/fog/ --needs J3 D5
+    ```
+
+    - `coordinator ready` says which plans can start, and what each of the others waits for. It is no go: only what was authorised starts, after steps 1 to 5.
+    - Then `job open J9` as in step 6, without `--scope`, `--needs` and `--subject`: the plan has them.
+    - A plan changes with `job plan J9 --change …`, and is given up with `job close J9 --dropped "why"`.
 
 A blind reviewer's command has the picture and the question and nothing else (the blind-review skill, and 7.5). Log its job's `subject` before you start it: the launcher checks that Herdr's label `where` names neither the project nor that subject (7.17). If you hear that one "is not blind, and was ended", do not use what it said.
 
@@ -80,7 +90,7 @@ In this order, each with its line in the log:
 4. **The dashboard file,** if the project has one: the job's entry, with its `subject`, its `kind` and what to `open` first. It goes in before the result line, because the panel shows a result as soon as that is in the log. Then run the two checks that `integrations/herdr-catchup/README.md` gives, in the source checkout that `manifest.json` names (section 10). Never fill in `decided`: that is the person's answer.
 5. **The outcome** (`routing.md`, section 5) and **the `result` line** (7.9), with its `subject` and the right word for `tell`. This is what puts it on the person's card. For `ready` and `decide`, `see` is the one full command or path from the handoff: check first that the path exists (7.14).
 6. **Release what waited for it,** if every condition in its `waits for` line is now met: a line in the log, and `hc send` to the worker with the version and commit. The helper refuses a `released` line while the person has not answered the decision it waits for. Then the worker stays held.
-7. **Close it** (7.16), and then in the store, which writes the `closed` line: `coordinator job close J3 "t4d killed and removed · branch kept, not merged"`. With `--dropped` for a job that was given up.
+7. **Close it** (7.16), and then in the store, which writes the `closed` line: `coordinator job close J3 "t4d killed and removed · branch kept, not merged"`. With `--dropped` for a job that was given up. Then `coordinator ready`: this may have been what a planned job waited for.
 8. **Send it up only if it is `decide` or `blocked`.** `ready`, `issue` and `history` are on the card, and the root finds them in the log.
 
 ## What goes up

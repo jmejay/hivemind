@@ -75,7 +75,7 @@ It is built on Herdr and its `hc` command, which gives each worker its terminal.
 | `packs/gamedev/` | what a game uses: vehicle and environment artists who use `model-building` and `uv-and-paint` for vehicles and props, a track builder, gameplay, simulation and audio engineers, a game designer, a playtester, and their skills and lessons |
 | `protocol/` | the rules every worker gets with its role, and the coordinator's |
 | `profiles/` | which account, model and options each role starts with |
-| `install.py`, `bin/launch`, `bin/coordinator` | the installer, and the launcher and the coordinator's helper that it installs. The helper keeps a job store: one record for each job, and `coordinator board` for the open ones |
+| `install.py`, `bin/launch`, `bin/coordinator` | the installer, and the launcher and the coordinator's helper that it installs. The helper keeps a job store: one record for each job, and `coordinator board` for the open ones. Jobs can be [planned before they start](docs/planned-jobs.md), alone or as a version, and `coordinator ready` says which can start now |
 | `bin/heavy` | one queue for the heavy jobs of all workers: `heavy -- <command>` runs it when the computer has room. `heavy status`, `heavy hold` while you play, `heavy resume` |
 | [`model-outcomes.md`](model-outcomes.md), [`examples/`](examples/project-context.md) | how well each model did on which job, a project context index to copy, how "what finished since I was away?" is answered, and [an evening with a coordinator](examples/coordinator.md) |
 
