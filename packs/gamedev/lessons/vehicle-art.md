@@ -1,7 +1,8 @@
 # Lessons for vehicle art
 
-Next number: 20.
+Next number: 21.
 
+- **vehicle-art-20 · When something drags, measure the free point and the lowest vertex together.** The point being watched can rest on the road while metal elsewhere is under it. One part's tip read as touching for 120 ticks of 120, and its lowest point was 6 mm below the road. *Evidence:* a racing game, 2 January 2027, `docs/review/j356/drill1.log` and `handoff.md` at `331df5c8`.
 - **vehicle-art-19 · Test the shortest chord of the disc behind a rim against the rim opening.** Straight sides dip inside the circle. Daylight showed until the radius went from 253 to 264. *Evidence:* banger-rally, 29 December 2026, `088aef77`, `docs/review/j165-orca/README.md`.
 - **vehicle-art-18 · Do a blind check on the plain body before the details go on.** The Orca's came after the full build, and most of what the readers named was set by the approved look. What they name on an approved picture is the person's to decide. *Evidence:* banger-rally, 29 December 2026, `117642a`, `docs/review/j154-orca/blind-answers-1.md` and `blind-answers-2.md`.
 - **vehicle-art-17 · Hold the clock and the cloud shadows when two cars are compared in the game's light.** The shadows drift by the clock, so they fell on one Mantis and not on the other. *Evidence:* banger-rally, 29 December 2026, `85546a8`, `_still_clouds` and the `clock` option in `art/mantis/pictures.gd`.
