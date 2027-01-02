@@ -39,6 +39,9 @@ the set of roles, rules and checks that keeps that team honest, and the loop tha
   it asks them one by one, with the proof, the choices and a recommendation, and writes down your words with the date
   and what they cover. A clear answer starts the next trial or fix at once. Merging, releasing and pushing are asked
   for one by one. Stop when you like and carry on in another session. [An example](examples/guided-review.md).
+- **A night does not stand still.** Say that you are off, and the root asks at once what is likely to come up, and lines up work enough. While you are
+  away, a question that is cheap to undo does not stop the work: one job goes on with the recommended answer, on its own branch and marked provisional.
+  Two at most, and never for what is public, released, deleted or already approved. You still decide, and see those first when you are back.
 - **The coordinator stays light.** Every step of an agent reads its whole conversation again. The coordinator weighs its own, and from 200,000 tokens
   a step it empties it and takes its role again in the same terminal, from the job board, its letter box and the log.
 - **It stops before your limit does.** Before each new job the coordinator reads how much of the week is used, if your
@@ -125,6 +128,7 @@ how to read the estimates and what remains unknown.
     python3 tests/test_hivemind.py
     python3 tests/test_coordinator.py
     python3 tests/test_jobs.py
+    python3 tests/test_away.py
     python3 tests/test_mail.py
     python3 tests/test_scope.py
     python3 tests/test_lessons.py

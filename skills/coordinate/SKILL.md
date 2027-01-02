@@ -22,6 +22,7 @@ description: Use when you are a project's coordinator, at the start, after every
 - **An answer.** The root has written the person's words in the log. Read them there, pass them on to the worker word for word, and release what waited for them if nothing else is open.
 - **An answer that is a go.** In a guided review the root says so. Log it as `J9 authorised · "the second, but quieter" (the person, 29 Dec 10:15) · on D6 · scope: … · not: …`, with what `covers:` and `not:` say, and start it at once. No merge, release, push, spending or deleting comes with it, unless that was the question. If you cannot tell from the line what to start, ask the root and start nothing.
 - **An answer that is none yet.** `D5 deferred`, `skipped` or `reopened` means that it was put off or is open again. What waits for it stays held, and you do not ask again. When what it was put off to has come, or what a `waits` line names, write `D5 open · J8 has handed off` and send it up.
+- **"They are away", or "they are back".** The `away` skill says what you may do meanwhile. Read it at the first open question or empty place, and again when they are back: first settle each provisional job with `job keep` or `job close … --dropped`.
 - **"Stop."** Before anything else, `hc interrupt` each worker it means. Then log where each one stands.
 - **"The root is now …"** From then on that one is your root, and your `root` label says so already. The old root and any workers it still has write to you, never to the new root. Tell the old root, and it tells its workers. If it is gone, tell them yourself. What they send you is a worker's report like any other. If the project has a dashboard file, write the new address there as its `controller`.
 - **A question about the work.** Answer it at once and no more than it, because the person may be waiting. What there is to say goes in the log, in lines that start with `Summary · how far are the lamps? · `. The root gets two lines at most, 240 characters with its question: `coordinator to-root --asked "how far are the lamps?" "J3 has handed in, and its blind review is running."`
@@ -61,6 +62,7 @@ description: Use when you are a project's coordinator, at the start, after every
     ```
 
     - `coordinator ready` says which plans can start, and what each of the others waits for. It is no go: only what was authorised starts, after steps 1 to 5.
+    - **No place stays empty while an authorised job can start.** The order of the list is priority and no more, so `--needs` names only what a job is really built from.
     - Then `job open J9` as in step 6, without `--scope`, `--needs` and `--subject`: the plan has them.
     - A plan changes with `job plan J9 --change …`, and is given up with `job close J9 --dropped "why"`.
 
@@ -71,7 +73,7 @@ A blind reviewer's command has the picture and the question and nothing else (th
 | What | You |
 |---|---|
 | A worker's question that a decision, the brief or the project's rules already settle | Answer it, quoting where it is settled |
-| A question only the person can settle, such as any step away from an approved picture | Put it on the decision list with your recommendation, log `D? asked · Nettle · how wide is the amber band? I would keep the sheet's · from: J3`, and send it up. The log puts the next free number there and says which, so never pick one yourself: the root asks questions too. Something to try is `P? asked`, and goes up only if work waits for it. Let everything that does not wait for it go on |
+| A question only the person can settle, such as any step away from an approved picture | Put it on the decision list with your recommendation, log `D? asked · Nettle · how wide is the amber band? I would keep the sheet's · from: J3`, and send it up. The log puts the next free number there and says which, so never pick one yourself: the root asks questions too. Something to try is `P? asked`, and goes up only if work waits for it. Let everything that does not wait for it go on. While the person is away, one job may go ahead with your recommendation, provisionally: the `away` skill has the limits |
 | `… is blocked (permission)` | Read its screen. Log `J3 blocked · asks to delete art/nettle/old/ · needs: the person's yes or no; I would say no, it is not in scope`, and send it up at once. Touch nothing on that screen. When the root says it is answered, check that the worker carried on (7.10) and log `J3 resumed` |
 | `… exited`, or a worker in `error` | Look at its worktree, then 7.13 |
 | A handoff | The next section |
@@ -90,7 +92,7 @@ In this order, each with its line in the log:
 4. **The dashboard file,** if the project has one: the job's entry, with its `subject`, its `kind` and what to `open` first. It goes in before the result line, because the panel shows a result as soon as that is in the log. Then run the two checks that `integrations/herdr-catchup/README.md` gives, in the source checkout that `manifest.json` names (section 10). Never fill in `decided`: that is the person's answer.
 5. **The outcome** (`routing.md`, section 5) and **the `result` line** (7.9), with its `subject` and the right word for `tell`. This is what puts it on the person's card. For `ready` and `decide`, `see` is the one full command or path from the handoff: check first that the path exists (7.14).
 6. **Release what waited for it,** if every condition in its `waits for` line is now met: a line in the log, and `hc send` to the worker with the version and commit. The helper refuses a `released` line while the person has not answered the decision it waits for. Then the worker stays held.
-7. **Close it** (7.16), and then in the store, which writes the `closed` line: `coordinator job close J3 "t4d killed and removed · branch kept, not merged"`. With `--dropped` for a job that was given up. Then `coordinator ready`: this may have been what a planned job waited for.
+7. **Close it** (7.16), and then in the store, which writes the `closed` line: `coordinator job close J3 "t4d killed and removed · branch kept, not merged"`. With `--dropped` for a job that was given up. Then `coordinator ready`: this may have been what a planned job waited for, and the place is free for the first one that can start.
 8. **Send it up only if it is `decide` or `blocked`.** `ready`, `issue` and `history` are on the card, and the root finds them in the log.
 
 ## What goes up
@@ -99,9 +101,10 @@ In this order, each with its line in the log:
 coordinator to-root J3 r1
 coordinator to-root J7 D5
 coordinator to-root Usage
+coordinator to-root Places
 ```
 
-- It sends the line that is in the log for that result, blocker, decision or hold on new jobs, and writes `sent to root` under it. It refuses what is not for the root, what the person has answered or put off, and what was sent before.
+- It sends the line that is in the log for that result, blocker, decision, hold on new jobs or empty places, and writes `sent to root` under it. It refuses what is not for the root, what the person has answered or put off, and what was sent before.
 - **Several at once go in one command,** so that the root is stopped once.
 - **Write the line so that it can be answered by itself:** what it is about in the person's words, the choices, what you recommend and what waits for it.
 - **If it could not be delivered,** because the root is busy with a question of its own or is being replaced, nothing was written. Try again at your next check.
@@ -113,4 +116,5 @@ coordinator to-root Usage
 - **"Done" without a report** means that you ask for one. If you were blocked yourself in the meantime, its report was refused: read its handoff file.
 - **While new jobs are held,** look at every check whether the time in the `Usage held` line has passed.
 - **Heavy jobs queue by themselves.** Workers put `heavy --` before them: the helper beside `coordinator`. A worker that says it waits is not stuck: `heavy status` shows what runs, what waits and why. When the person wants the computer for themselves, `heavy hold playing`, and `heavy resume` when they are done: what runs goes on, and nothing new starts. Log both. Give a job `--urgent` in its brief only if others can wait for it.
+- **When places are empty and nothing can start,** log `Places empty · 3 of 4 · nothing can start: J21 waits for D5, J24 has no go` and send it up once, with `to-root Places`. It can go up again when a job has started since.
 - **When nobody is out,** end your turn. A message wakes you. `coordinator wait` comes back at once then, because it waits only for workers that you started yourself: do not repeat it.

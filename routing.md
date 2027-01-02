@@ -20,6 +20,7 @@ Decide which the message is before doing anything else, and say which you took i
 | "Read J3", "read J3, J8", "read Nettle", "read all" | **Read** | Marks those results read in the log, with their exact words (7.9), and says which. A card's name means every posted result on it. It approves nothing |
 | They have clearly talked a posted result through with you, and it asks nothing more | **Discussed** | Closes it at once, with their words and the older results it replaced: `coordinator discussed` (7.9). When in doubt it stays |
 | "What do I still have to decide?" "Take me through the open questions." "Carry on with the review." `/guided-review` | **Review** | Reads the skill `skills/guided-review/SKILL.md`, beside this file, and follows it: lists every open decision and playtest from the records, then asks them one at a time and writes each answer down. A clear answer starts the trial or fix that it covers |
+| "I'm off", "good night", "back in a few hours". Or they are back from that | **Away** | Reads the skill `skills/away/SKILL.md`, beside this file, and follows it: asks the questions that will come up, in one message, lines up work enough with its go, and writes `Person away` in the log. When they are back, `Person back`, and provisional work first |
 | Could be either. "The lamps look wrong in the rain" | **Unclear** | Treats it as discussion: says what the record shows and what job it would propose, and asks |
 
 - **A question about work is not an instruction to do it.** Neither is agreement with an idea.
@@ -88,7 +89,7 @@ Which role takes which subject, and the skills that role reads. `install` checks
 | How a screen should look and work: layout, style, components, steps, focus and input, and whether built screens still match what was approved | `ui-ux-designer` | visual-consistency, interaction-design, design-system, visual-regression, rendered-review, blind-review, handoff |
 | "Would these tests catch it?": an independent check of the tests a change rests on | `test-reviewer` | test-review, handoff |
 | Builds, release notes, checklists, joining accepted work, anything up to the approval line | `release-manager` | release-check, handoff |
-| None: it runs the workers for all of them. One for each project, started by the root (section 7.17 of the guide) | `coordinator` | coordinate, blind-review |
+| None: it runs the workers for all of them. One for each project, started by the root (section 7.17 of the guide) | `coordinator` | coordinate, away, blind-review |
 
 - **Two subjects in one message are two jobs.**
 - **A new stage is two jobs.** `track-builder` lays the road, and the person drives it. Then `environment-artist` dresses it and makes its props, and `track-builder` places and checks them. Physics, and the generator that all roads share, are `simulation-engineer`'s.
@@ -250,6 +251,7 @@ J9 waits for J8 · decision: D5, which engine the Kestrel has (the person) · so
 | held | What it must not start |
 
 - **A job of which nothing can start yet is planned,** and not dispatched: `coordinator job plan J9 … --needs J8 D5` (7.9). It needs no line like the one above until it is opened.
+- **An order is no dependency.** What the person wants first goes first, and holds nothing behind it: a place that it cannot use goes to the next job that can start.
 - **Hold parts, not whole jobs.** Dispatch the free part now. At the hold the worker hands off as partly done and waits. The release goes to it, or to a new dispatch from its commit if it is gone (section 3).
 - **No line, no hold.** A job that takes nothing from another is dispatched as usual. The same subject, the same role or a tidier order is no reason to wait, and a source that is already settled and in use needs no new release: name its commit in the brief.
 - **When a released source changes,** it gets a new version. In the log, mark `stale` what each consumer made from the old one, and tell live workers to stop those parts. Each consumer checks its work against what changed, redoes only what is affected, and proves it again. Until then nothing stale is reported as done.
@@ -375,6 +377,7 @@ The root and the project's coordinator share this page (7.17). What the person s
 | **Read** | Writes the `read` lines (7.9) | Nothing |
 | **Discussed** | Closes the result with `coordinator discussed` (7.9) | Nothing |
 | **Review** | Goes through it with the person as the `guided-review` skill says, and writes each answer in the log. Sends the number at once if the answer covers a trial or fix, and says that it is the go, or if work waits for it | Starts what the answer covers. Hears nothing of the rest. What the person put off stays down, and what waits for it stays held |
+| **Away** | Asks ahead, lines up work, writes `Person away` and `Person back`, and passes on the go for each job (the `away` skill) | Leaves no place empty while an authorised job can start. May go ahead provisionally with what is cheap to undo, in a job of its own, two at most |
 | **An answer** | Writes it in the log in the person's words, then sends the number | Passes it on word for word, and releases what waited for it |
 | **"Stop"** | Sends it at once, before anything else | Interrupts the worker, and logs where the work stands |
 | **A question, a blocker or a result from below** | Gets only what the person or the root has to settle. Finishes the subject it is on with the person, and then brings it. A permission question does not wait | Settles what it can. Sends the rest up, once (7.17) |
