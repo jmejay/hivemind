@@ -16,6 +16,9 @@ For the coordinator:
     coordinator refresh "what is half done"   empty its own conversation and take its role again, in the same terminal
     coordinator job open J3 --role R --name T --worktree DIR --branch B --base C --scope PATH ... [--needs J2 D5]
                                        put a job in the job store, and its `dispatched` line in the log
+    coordinator job plan J4 --subject S --what "…" --scope PATH ... [--needs J3 D5] [--in J20] [--change]
+                                       write a job down before it starts. job open J4 then needs no --scope, --needs or --subject
+    coordinator job plan J20 --larger --subject S    a larger job, like a version: the jobs planned or opened with --in J20
     coordinator job close J3 "what became of its terminal and its branch" [--dropped]
     coordinator job lessons J3 --used all-4 engineering-2 [--wrong audio-3 --why "what happened"]
                                        what a handoff says of the lessons it was given, by their numbers
@@ -23,6 +26,7 @@ For the coordinator:
 For both:
     coordinator status                 this project's live workers, and who hears from each
     coordinator board                  every open job in a few lines, from the job store: what a fresh coordinator reads first
+    coordinator ready                  which planned jobs can start now, and what each of the others waits for. It starts nothing
     coordinator job show J3            one job's record
     coordinator lessons [FILE ...]     how often each lesson was named as used or as wrong, in every project: what to prune first
     coordinator stats [week|today|all|YYYY-MM-DD]   local counts from run logs and identified sessions
@@ -550,17 +554,38 @@ def store_of(project: str):
 
 
 def answered(log: list[str]) -> set[str]:
-    """The decisions and trials whose last word in the log is the person's answer."""
+    """The decisions and trials whose last word in the log is the person's answer, or that go by another number which has one. A
+    `released` line, `ready` and the board all go by this."""
     last = {}
     for text in log:
-        if word := re.match(r"([DP]\d+) (asked|decided|tried|skipped|deferred|reopened|waits|open|still open)\b(.*)", text):
-            last[word[1]] = word[2] in ("decided", "tried") and bool(re.match(r' · ".+" \(the person, .+\)', word[3]))
-    return {number for number, theirs in last.items() if theirs}
+        if word := re.match(r"([DP]\d+) (?:same as ([DP]\d+)|(asked|decided|tried|skipped|deferred|reopened|waits|open|still open)\b(.*))", text):
+            theirs = word[3] in ("decided", "tried") and re.match(r' · ".+" \(the person, .+\)', word[4])
+            last[word[1]] = word[2] or bool(theirs)  # another number, or whether it is their answer
+
+    def theirs_to(number: str | bool) -> bool:
+        for _ in last:  # and no more often, because numbers can lead round in a circle
+            number = last.get(number, False) if isinstance(number, str) else number
+        return number is True
+    return {number for number in last if theirs_to(number)}
 
 
 def closed_in(log: list[str]) -> set[str]:
     """The jobs that the log calls closed, and not dropped: all there is to go by for one from before the job store."""
     return {said[1] for text in log if (said := re.match(r"(J\d+) closed\b(?! · dropped)", text))}
+
+
+def settled(project: str, everything: dict[str, dict]) -> tuple[set[str], str]:
+    """What the log says is done, and why that may not be all of it: a log that is missing or cannot be read has no answers in it,
+    and whoever reads the list has to know that."""
+    unsaid = "so nothing that waits for a decision or a trial counts as answered here"
+    try:
+        folder = log_folder(project, everything)
+        log = logged(folder)
+    except (Refused, OSError) as why:
+        return set(), f"The run log cannot be read ({why}), {unsaid}."
+    if not any(folder.glob("worker-log-*.md")):
+        return set(), f"There is no run log in {folder}, {unsaid}."
+    return answered(log) | closed_in(log), ""
 
 
 def was_dispatched(job: str, log: list[str]) -> bool:
@@ -585,6 +610,28 @@ def from_record(folder: Path, lines: list[str]) -> int:
         return 1
 
 
+def never_used(job: str, folder: Path) -> None:
+    if was_dispatched(job, logged(folder)):
+        raise Refused(f"the run log has a `{job} dispatched` line already, and a number is never used twice. A job from before the job "
+                      f"store goes on without a record: write its lines with {SCRIPT} log. Nothing was written")
+
+
+def job_plan(args: argparse.Namespace) -> int:
+    """What is known of a job before it starts. Nothing is started, and no worktree or guard comes with it."""
+    everything = terminals()
+    project, folder = log_destination(args.project, everything)
+    hm, store = jobs_module(), store_of(project)
+    if not args.change:
+        never_used(args.job, folder)
+    given = {"subject": args.subject, "what": args.what, "scope": args.scope, "needs": args.needs, "holds": args.larger or None,
+             "part_of": "" if args.into == "none" else args.into}
+    given = {name: " ".join(value.split()) if isinstance(value, str) else value for name, value in given.items() if value is not None}
+    if args.change and not given:
+        raise Refused(f"say what changes: {SCRIPT} job plan {args.job} --change --needs D5. Nothing was written")
+    record = store.plan(args.job, given, args.change)
+    return from_record(folder, [hm.planned_line(record) if record["status"] == hm.PLANNED else hm.part_line(record)])
+
+
 def job_open(args: argparse.Namespace) -> int:
     """The record first and the log's line from it, so that the two cannot differ."""
     everything = terminals()
@@ -595,20 +642,19 @@ def job_open(args: argparse.Namespace) -> int:
     worktree = os.path.realpath(git_in(worktree, "rev-parse", "--show-toplevel"))  # a folder inside one stands for all of it
     if worktree == project:
         raise Refused(f"a job gets a worktree of its own, and {worktree} is the main checkout. Nothing was written")
-    if was_dispatched(args.job, logged(folder)):
-        raise Refused(f"the run log has a `{args.job} dispatched` line already, and a number is never used twice. A job from before the job "
-                      f"store goes on without a record: write its lines with {SCRIPT} log. Nothing was written")
+    never_used(args.job, folder)
     hm, store = jobs_module(), store_of(project)
     facts = {"subject": args.subject, "role": args.role, "launcher": args.launcher, "terminal": args.name, "worktree": worktree,
              "branch": args.branch, "base": args.base}
-    record = store.open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()), args.protect)
-    lines = [hm.dispatched_line(record)] + ([f"{args.job} subject · {args.subject}"] if args.subject else [])
+    record = store.open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()), args.protect, args.into or "")
+    lines = [hm.dispatched_line(record)] + ([f"{args.job} subject · {record['subject']}"] if record["subject"] else [])
     done = from_record(folder, lines)
     print(guarded(store, record))
     if unread := store.broken():
         print(f"The record of {', '.join(unread)} cannot be read, so nobody checked whether it owns one of these paths. See: {SCRIPT} board")
-    if record["needs"]:
-        print(f"{args.job} waits for {', '.join(record['needs'])}. The `waits for` line, with what is free now and what is held, is yours to write.")
+    log = logged(folder)
+    if waits := store.waiting(record, answered(log) | closed_in(log)):
+        print(f"{args.job} waits for {', '.join(waits)}. The `waits for` line, with what is free now and what is held, is yours to write.")
     return done
 
 
@@ -634,10 +680,22 @@ def job_close(args: argparse.Namespace) -> int:
             raise Refused(f"the run log says already that {args.job} is closed. Nothing was written")
         unguard(project, store, args.job)
         return from_record(folder, [line])
-    if record["status"] != hm.OPEN:
-        raise Refused(f"{args.job} is {record['status']} already. Nothing was written")
+    stands, inside = store.standing(args.job)
+    if (left := [job for job, its in inside.items() if its in (hm.PLANNED, hm.OPEN)]) or record["holds"] and not args.dropped:
+        raise Refused(f"{args.job} is a larger job, and finished by itself when all in it are"
+                      + (f". Not finished: {', '.join(left)}. Close those, give them up with --dropped, or move them: {SCRIPT} job plan {left[0]} --change --in J…"
+                         if left else f". To give it up: {SCRIPT} job close {args.job} --dropped \"…\"") + ". Nothing was written")
+    if stands not in (hm.PLANNED, hm.OPEN):
+        raise Refused(f"{args.job} is {stands} already. Nothing was written")
+    if record["status"] == hm.PLANNED:
+        if not args.dropped:
+            raise Refused(f"{args.job} is planned and never started, so there is nothing to close. If it is not wanted any more: "
+                          f"{SCRIPT} job close {args.job} --dropped \"…\". Nothing was written")
+        line = hm.given_up_line(args.job, note)
     store.change(args.job, status, status=status, closed=hm.now())
     unguard(project, store, args.job)  # its worktree is anybody's again, for the merge or the next job
+    if record["part_of"] and store.standing(record["part_of"])[0] == hm.CLOSED:
+        print(f"That was the last one: {record['part_of']} is finished.")
     return from_record(folder, [line])
 
 
@@ -811,7 +869,9 @@ def scope_check(args: argparse.Namespace) -> int:
 
 def job_show(args: argparse.Namespace) -> int:
     everything = known_terminals()
-    print(json.dumps(store_of(this_project(args, everything)).need(args.job), indent=1, ensure_ascii=False))
+    store = store_of(this_project(args, everything))
+    record, inside = store.need(args.job), store.standing(args.job)[1]
+    print(json.dumps({**record, "jobs": inside} if inside else record, indent=1, ensure_ascii=False))
     return 0
 
 
@@ -823,33 +883,75 @@ def known_terminals() -> dict[str, dict]:
         return {}
 
 
+def unread(store, broken: list[str]) -> None:
+    for job in broken:
+        print(f"{job} · its record cannot be read: {store.path(job)}. What the run log says of it holds. When it is over, job close closes it as usual")
+
+
 def board(args: argparse.Namespace) -> int:
     """Short on purpose: it is what a coordinator reads after a restart, in place of every dated log."""
     everything = known_terminals()
     project = this_project(args, everything)
     hm, store = jobs_module(), store_of(project)
-    records, broken = store.sorted_out()
-    for job in broken:
-        print(f"{job} · its record cannot be read: {store.path(job)}. What the run log says of it holds. When it is over, job close closes it as usual")
+    known = records, broken = store.sorted_out()
+    unread(store, broken)
     if not records:
         print(f"The job store has no job of {project} yet. A job gets there with: {SCRIPT} job open …")
         waiting(everything)
         return 0
-    try:
-        log = logged(log_folder(project, everything))
-        settled = answered(log) | closed_in(log)
-    except Refused:
-        settled = set()
+    done, doubt = settled(project, everything)
+    if doubt and any(record["needs"] for record in records if record["status"] in (hm.PLANNED, hm.OPEN)):
+        print(doubt)
     by_name = {t["name"]: t for t in live(everything).values() if t.get("name")}
-    for record in records:
-        if record["status"] != hm.OPEN:
-            continue
+
+    def line(record: dict) -> str:
+        if record["status"] == hm.PLANNED:
+            return hm.plan_line(record, store.stops(record, done, known))
         terminal = by_name.get(record["terminal"])
         runs = (state(terminal) or "live") if terminal else "not live" if everything else ""
-        print(hm.board_line(record, store.waiting(record, settled), runs))
-    count = {status: sum(record["status"] == status for record in records) for status in (hm.OPEN, hm.CLOSED, hm.DROPPED)}
-    print(f"{count[hm.OPEN]} open, {count[hm.CLOSED]} closed, {count[hm.DROPPED]} dropped. One job in full: {SCRIPT} job show J3")
+        return hm.board_line(record, store.waiting(record, done, known), runs)
+    big = {record["id"]: record for record in records if record["holds"] or hm.parts(record["id"], records)}
+    for record in records:
+        if record["id"] in big:
+            stands, inside = store.standing(record["id"], known)
+            if stands == hm.PLANNED:
+                print(hm.larger_line(record, inside, broken))
+                print("".join(f"  {line(one)}\n" for one in hm.parts(record["id"], records) if one["status"] in (hm.PLANNED, hm.OPEN)), end="")
+        elif record["status"] in (hm.PLANNED, hm.OPEN) and record["part_of"] not in big:
+            print(line(record))
+    count = {status: sum(record["status"] == status for record in records if record["id"] not in big) for status in (hm.OPEN, hm.PLANNED, hm.CLOSED, hm.DROPPED)}
+    print(", ".join(f"{number} {status}" for status, number in count.items() if number or status != hm.PLANNED)
+          + f". One job in full: {SCRIPT} job show J3")
     waiting(everything)
+    return 0
+
+
+def ready(args: argparse.Namespace) -> int:
+    """What may start now, and for the rest what is missing. It starts nothing, and says so when it could not look everywhere."""
+    everything = known_terminals()
+    project = this_project(args, everything)
+    hm, store = jobs_module(), store_of(project)
+    known = records, broken = store.sorted_out()
+    unread(store, broken)
+    if broken:
+        print("Nobody can say whether one of those owns a path of a job below.")
+    plans = [record for record in records if record["status"] == hm.PLANNED and not record["holds"] and not hm.parts(record["id"], records)]
+    if not plans:
+        print(f"No job is planned. One is written down with: {SCRIPT} job plan J… --subject … --what … --scope …")
+        return 0
+    done, doubt = settled(project, everything)
+    if doubt:
+        print(doubt)
+    stops = {record["id"]: store.stops(record, done, known) for record in plans}
+    free = [record for record in plans if not stops[record["id"]]]
+    for record in free:
+        beside = [other["id"] for other in free if other is not record and any(hm.overlap(one, two) for one in record["scope"] for two in other["scope"])]
+        print(" · ".join([record["id"], record["subject"], "can start", record["what"], "scope " + ", ".join(record["scope"])]
+                         + ([f"not beside {', '.join(beside)}"] if beside else [])))
+    for record in plans:
+        if why := stops[record["id"]]:
+            print(f"{record['id']} · {record['subject']} · waits for {', '.join(why)}")
+    print(f"{len(free)} can start, {len(plans) - len(free)} wait. Nothing was started.")
     return 0
 
 
@@ -1573,20 +1675,12 @@ def overridden(line: str, log: list[str]) -> str | None:
     release = re.match(r"(J\d+) released\b", line)
     if not release:
         return None
-    waits, last, told = {}, {}, re.findall(r"J\d+", line.partition(" told ")[2])
+    waits, done, told = {}, answered(log), re.findall(r"J\d+", line.partition(" told ")[2])
     for text in log:
         if hold := re.match(r"(J\d+) waits for (\w+).*? · decision: (.*?)(?: · |$)", text):
             waits[hold[1], hold[2]] = re.findall(r"[DP]\d+", hold[3])
-        elif word := re.match(r"([DP]\d+) (?:same as ([DP]\d+)|(asked|decided|tried|skipped|deferred|reopened|waits|open|still open)\b(.*))", text):
-            theirs = word[3] in ("decided", "tried") and re.match(r' · ".+" \(the person, .+\)', word[4])
-            last[word[1]] = word[2] or bool(theirs)  # another number, or whether it is their answer
-
-    def answered(number: str | bool) -> bool:
-        for _ in last:  # and no more often, because numbers can lead round in a circle
-            number = last.get(number, False) if isinstance(number, str) else number
-        return number is True
     return next((f"{job} waits for {number}" for (job, source), numbers in waits.items() for number in numbers
-                 if release[1] in (job, source) and (not told or job in told) and not answered(number)), None)
+                 if release[1] in (job, source) and (not told or job in told) and number not in done), None)
 
 
 def log_destination(asked: str | None, everything: dict[str, dict]) -> tuple[str, Path]:
@@ -1847,7 +1941,7 @@ def main(argv: list[str]) -> int:
     one.add_argument("choice", choices=CHOICES, help="what the look came to")
     one.add_argument("why", nargs="*", help="one line why, in quotes")
     verb("log", write_log, "add lines to today's run log").add_argument("line", nargs="+")
-    one = verb("job", None, "the job store: open, close or show one job")
+    one = verb("job", None, "the job store: plan, open, close or show one job")
     kinds = one.add_subparsers(dest="kind", required=True)
 
     def kind(name: str, does, about: str) -> argparse.ArgumentParser:
@@ -1860,12 +1954,21 @@ def main(argv: list[str]) -> int:
     for option, about in (("role", "the role it is started as"), ("name", "its terminal's name"), ("worktree", "its own worktree"),
                           ("branch", "its branch"), ("base", "the commit that branch starts from")):
         sub.add_argument(f"--{option}", required=True, help=about)
-    sub.add_argument("--scope", nargs="+", required=True, metavar="PATH", help="the paths it owns, from the top of the checkout: a folder ends in /")
-    sub.add_argument("--needs", nargs="+", default=[], metavar="NUMBER", help="what it waits for: J2, D5, P1")
-    sub.add_argument("--subject", help="the card it is on")
+    sub.add_argument("--scope", nargs="+", default=[], metavar="PATH", help="the paths it owns, from the top of the checkout: a folder ends in /. A planned job has them already")
+    sub.add_argument("--needs", nargs="+", default=[], metavar="NUMBER", help="what it waits for: J2, D5, P1. A planned job has them already")
+    sub.add_argument("--subject", help="the card it is on. A planned job has it already")
+    sub.add_argument("--in", dest="into", metavar="JOB", help="the larger job it is part of")
     sub.add_argument("--launcher", help="its launcher, if not the role's usual one")
     sub.add_argument("--shared", metavar="WHY", help="why it may own a path that another running job owns")
     sub.add_argument("--protect", nargs="+", default=[], metavar="PATH", help="what it may add to but never change or delete: tests, baselines, reference pictures")
+    sub = kind("plan", job_plan, "for the coordinator: write a job down before it starts, or a larger one that holds others")
+    sub.add_argument("--subject", help="the card it is on, or the name of the larger job")
+    sub.add_argument("--what", help="what it is, in a line")
+    sub.add_argument("--scope", nargs="+", metavar="PATH", help="the paths it will own, from the top of the checkout: a folder ends in /")
+    sub.add_argument("--needs", nargs="*", metavar="NUMBER", help="what has to be done first: J2, D5, P1. With --change and no number: nothing any more")
+    sub.add_argument("--in", dest="into", metavar="JOB", help="the larger job it is part of, or none")
+    sub.add_argument("--larger", action="store_true", help="it holds other jobs, like a version, and is finished when they are")
+    sub.add_argument("--change", action="store_true", help="change what is given here in a plan that is there. --in also for a job that runs or is done")
     sub = kind("lessons", job_lessons, "for the coordinator: what a handoff says of the lessons it was given")
     sub.add_argument("--used", nargs="+", default=[], metavar="NUMBER", help="each lesson that changed what the worker did: all-4")
     sub.add_argument("--wrong", nargs="+", default=[], metavar="NUMBER", help="each one that was wrong, out of date or in its way")
@@ -1880,6 +1983,7 @@ def main(argv: list[str]) -> int:
     sub.add_argument("--dropped", action="store_true", help="it was given up, and not finished")
     kind("show", job_show, "one job's record")
     verb("board", board, "every open job in a few lines, from the job store")
+    verb("ready", ready, "which planned jobs can start now, and what each of the others waits for: it starts nothing")
     one = verb("lessons", lessons, "how often each lesson was named as used or as wrong, in every project", project=False)
     one.add_argument("file", nargs="*", help="only these lessons files: engineering, all")
     one = verb("report", report, "for a worker: send a report, or keep it in that terminal's letter box if hc refuses it", project=False)

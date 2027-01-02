@@ -447,6 +447,178 @@ class JobTest(CoordinatorCase):
         self.assertEqual(self.opened(coordinator, "J3", inner, "--scope", "a/").returncode, 0)
         self.assertEqual(json.loads(self.tool(coordinator, "job", "show", "J3").stdout)["worktree"], str(inner.parent))
 
+    # --- planned jobs, what can start, and jobs in a larger one
+
+    def planned(self, coordinator: str, job: str, *more: str, subject: str = "Moth", what: str = "the lamps are warm"):
+        return self.tool(coordinator, "job", "plan", job, "--subject", subject, "--what", what, *more)
+
+    def start(self, coordinator: str, job: str, folder: Path, *more: str):
+        """A planned job's own start: none of what the plan says is typed again."""
+        return self.opened(coordinator, job, folder, *more)
+
+    def well(self, done) -> str:
+        self.assertEqual(done.returncode, 0, done.stdout + done.stderr)
+        return done.stdout
+
+    def no(self, needed: str, done) -> None:
+        self.assertEqual(done.returncode, 1, done.stdout + done.stderr)
+        self.assertIn(needed, done.stderr)
+
+    def test_a_planned_job_is_no_running_one_until_it_is_opened(self):
+        project, root, coordinator = self.coordinated("planned")
+        folder, log = self.worktree(project, "j12"), self.log_of(project)
+        self.well(self.planned(coordinator, "J12", "--scope", "art/moth/", "--needs", "D5"))
+        self.assertTrue(log.read_text().endswith("J12 planned · Moth · the lamps are warm · scope art/moth/ · needs D5\n"))
+        self.assertEqual(self.well(self.tool(coordinator, "board")).splitlines()[:2],
+                         ["J12 · Moth · planned · waits for D5", f"0 open, 1 planned, 0 closed, 0 dropped. One job in full: {self.script} job show J3"])
+        self.assertFalse(list((project / ".git").rglob(hm_jobs.GUARD)))  # no guard, because nobody works on it
+        self.no("only a running job has a scope", self.tool(coordinator, "job", "scope", "J12", "--add", "b/", "--why", "more"))
+        self.no("--dropped", self.tool(coordinator, "job", "close", "J12", "not wanted"))
+        said = self.well(self.start(coordinator, "J12", folder))
+        self.assertIn("J12 waits for D5", said)
+        self.assertTrue(log.read_text().endswith(f"J12 dispatched · j12-lamps · gameplay-engineer · {folder} · branch {folder.name} from 1a2b3c4 · scope art/moth/\n"
+                                                 "J12 subject · Moth\n"))
+        self.assertEqual(len(list((project / ".git").rglob(hm_jobs.GUARD))), 1)
+        self.assertRegex(self.well(self.tool(coordinator, "board")), r"^J12 · Moth · gameplay-engineer · j12-lamps \(not live\) · 0 min · waits for D5 · scope art/moth/\n1 open, 0 closed")
+        self.no("say which paths", self.opened(coordinator, "J13", self.worktree(project, "j13")))  # one that was not planned still needs its paths
+
+    def test_a_plan_is_the_coordinators_to_write_and_can_be_changed_or_given_up(self):
+        project, root, coordinator = self.coordinated("replan")
+        log = self.log_of(project)
+        worker = self.dispatch(coordinator, "j3-lamps", "gameplay-engineer", self.worktree(project, "j3"))["address"]
+        self.no("a worker writes nothing in the run log", self.planned(worker, "J12", "--scope", "a/"))
+        log.write_text(log.read_text() + "J1 dispatched · j1-lamps · gameplay-engineer · /w/j1 · branch j1 from 1a2b3c4 · scope a/\n")
+        self.no("never used twice", self.planned(coordinator, "J1", "--scope", "a/"))
+        self.well(self.planned(coordinator, "J12", "--scope", "a/", "--needs", "D5", "J9"))
+        self.no("never used twice", self.planned(coordinator, "J12", "--scope", "b/"))
+        self.well(self.tool(coordinator, "job", "plan", "J12", "--change", "--needs"))
+        self.assertTrue(log.read_text().endswith("J12 planned · Moth · the lamps are warm · scope a/\n"))
+        self.well(self.tool(coordinator, "job", "close", "J12", "--dropped", "not wanted after all"))
+        self.assertTrue(log.read_text().endswith("J12 plan given up · not wanted after all\n"))
+        self.assertIn("No job is planned", self.well(self.tool(coordinator, "ready")))
+
+    def test_ready_goes_by_the_same_answers_as_a_release(self):
+        project, root, coordinator = self.coordinated("answers")
+        for job, need in (("J11", "D5"), ("J12", "D6"), ("J13", "P1"), ("J14", "D7"), ("J15", "D8")):
+            self.well(self.planned(coordinator, job, "--scope", f"{job}/", "--needs", need))
+        self.well(self.tool(root, "log", 'D5 decided · "warm" (the person, 29 Dec 10:15)', "D6 decided · warm is best", 'P1 tried · "fine" (the person, 29 Dec 10:20)',
+                            "P1 reopened · it flickers", "D7 same as D5", 'D8 deferred · "later" (the person, 29 Dec 10:30)', cwd=project))
+        ready = [line.split(" · ")[0] for line in self.well(self.tool(coordinator, "ready")).splitlines() if " · can start" in line]
+        self.assertEqual(ready, ["J11", "J14"])
+        for job, need, held in (("J21", "D5", False), ("J22", "D6", True), ("J23", "P1", True), ("J24", "D7", False), ("J25", "D8", True)):
+            self.well(self.tool(coordinator, "log", f"{job} waits for J3 · decision: {need} · held: all"))
+            self.assertEqual(self.tool(coordinator, "log", f"{job} released v1").returncode, 1 if held else 0, need)
+
+    def test_what_cannot_be_read_is_said_by_ready_and_by_the_board(self):
+        project, root, coordinator = self.coordinated("unread")
+        log = self.log_of(project)
+        self.well(self.planned(coordinator, "J12", "--scope", "a/", "--needs", "D5"))
+        self.well(self.planned(coordinator, "J13", "--scope", "b/"))
+        self.well(self.tool(root, "log", 'D5 decided · "warm" (the person, 29 Dec 10:15)', cwd=project))
+        log.chmod(0)
+        for verb in ("ready", "board"):
+            said = self.well(self.tool(coordinator, verb))
+            self.assertIn("The run log cannot be read", said, verb)
+            self.assertIn("J12 · Moth · ", said, verb)
+            self.assertIn("waits for D5", said, verb)
+        log.chmod(0o600)
+        log.rename(log.with_name("kept.md"))
+        for verb in ("ready", "board"):
+            self.assertIn("There is no run log in", self.well(self.tool(coordinator, verb)), verb)
+        log.with_name("kept.md").rename(log)
+        store = next((self.box.root / "state" / "hivemind").glob("*/jobs/J13.json")).parent
+        (store / "J13.json").write_text("{half")
+        said = self.well(self.tool(coordinator, "ready"))
+        self.assertIn(f"J13 · its record cannot be read: {store / 'J13.json'}", said)
+        self.assertIn("J12 · Moth · can start", said)
+        store.chmod(0)
+        self.addCleanup(store.chmod, 0o700)
+        for verb in ("ready", "board"):
+            self.no("ermission denied", self.tool(coordinator, verb))
+
+    def test_the_page_shows_what_the_helper_really_prints(self):
+        project, root, coordinator = self.coordinated("page")
+        folder, printed = self.worktree(project, "j22-fog"), ""
+        for kind, block in re.findall(r"```(sh|text)\n(.+?)```", (SRC / "docs" / "planned-jobs.md").read_text(), re.S):
+            if kind == "text":
+                self.assertTrue(printed.endswith(block), f"{block}\n--- and really:\n{printed}")
+            for line in block.splitlines() if kind == "sh" else []:
+                words = [word.replace("/path/to/worktrees/j22-fog", str(folder)) for word in shlex.split(line)]
+                self.assertEqual(words[0], "coordinator")
+                printed += self.well(self.tool(coordinator, *words[1:])).replace(self.script, "coordinator").replace("(not live)", "(working)")
+        text = (SRC / "docs" / "planned-jobs.md").read_text()
+        self.assertIn(f"`{next(line for line in self.log_of(project).read_text().splitlines() if line.startswith('J21 planned'))}`", text)
+        self.well(self.tool(coordinator, "job", "close", "J22", "killed · branch kept"))
+        self.well(self.tool(root, "log", 'D5 decided · "warm" (the person, 29 Dec 10:15)', cwd=project))
+        self.assertTrue(self.well(self.tool(coordinator, "ready")).startswith("J21 · Moth · can start · "))
+
+    def test_a_version_of_eleven_jobs_from_the_list_to_the_last_one(self):
+        """The first use, played through: a made-up game's 1.4.2, with jobs that wait for the person, for each other and for a path."""
+        project, root, coordinator = self.coordinated("moth")
+        log, folders = self.log_of(project), {}
+
+        def board() -> list[str]:
+            return self.well(self.tool(coordinator, "board")).splitlines()
+
+        def ready() -> dict[str, str]:
+            """Each planned job by its number, with what `ready` says of it."""
+            return {line.split(" · ")[0]: line.split(" · ", 2)[2] for line in self.well(self.tool(coordinator, "ready")).splitlines() if re.match(r"J\d+ · ", line)}
+
+        def begin(job: str) -> None:
+            folders[job] = self.worktree(project, job.lower())
+            self.well(self.start(coordinator, job, folders[job]))
+
+        def finish(job: str) -> str:
+            return self.well(self.tool(coordinator, "job", "close", job, "killed · branch kept"))
+
+        self.well(self.opened(coordinator, "J1", self.worktree(project, "j1"), "--scope", "game/menu/", "--subject", "Menu"))  # it runs already
+        self.well(self.tool(coordinator, "job", "plan", "J20", "--larger", "--subject", "1.4.2"))
+        self.well(self.tool(coordinator, "job", "plan", "J1", "--change", "--in", "J20"))
+        for job, subject, what, scope, *needs in (
+                ("J2", "Moth", "the wings fold", "art/moth/"), ("J3", "Moth", "the lamps are warm", "art/lamps/", "D5"),
+                ("J4", "Harbour", "fog over the water", "game/fog/", "D6"), ("J5", "Harbour", "the boats use the fog", "game/boats/", "J4"),
+                ("J6", "Menu", "a page for the lamps", "game/menu/lamps/"), ("J7", "Music", "a slower night theme", "audio/night/", "P1"),
+                ("J8", "Music", "the theme follows the fog", "audio/fog/", "J4", "J7"), ("J9", "Moth", "a shorter tail", "art/moth/tail/"),
+                ("J10", "Harbour", "a second pier", "game/pier/"), ("J11", "1.4.2", "the notes and the build", "docs/notes/", "J2", "J3", "J5", "J6", "J8", "J9")):
+            self.well(self.planned(coordinator, job, "--scope", scope, "--in", "J20", *(["--needs", *needs] if needs else []), subject=subject, what=what))
+        self.well(self.tool(root, "log", "D5 asked · Moth · how warm?", "D6 asked · Harbour · fog at night too?", "P1 asked · Music · is it too slow?", cwd=project))
+        before = log.read_text()
+        self.assertEqual(ready(), {
+            "J2": "can start · the wings fold · scope art/moth/ · not beside J9", "J9": "can start · a shorter tail · scope art/moth/tail/ · not beside J2",
+            "J10": "can start · a second pier · scope game/pier/", "J3": "waits for D5", "J4": "waits for D6", "J5": "waits for J4",
+            "J6": "waits for J1, which runs and owns game/menu/", "J7": "waits for P1", "J8": "waits for J4, J7", "J11": "waits for J2, J3, J5, J6, J8, J9"})
+        self.assertEqual(log.read_text(), before)  # it starts nothing and writes nothing
+        said = board()
+        self.assertEqual(said[0], "J20 · 1.4.2 · 0 of 11 done")
+        self.assertRegex(said[1], r"^  J1 · Menu · gameplay-engineer · j1-lamps \(not live\) · \d+ min · scope game/menu/$")
+        self.assertEqual(said[2:5], ["  J2 · Moth · planned · can start", "  J3 · Moth · planned · waits for D5", "  J4 · Harbour · planned · waits for D6"])
+        self.assertTrue(said[12].startswith("1 open, 10 planned, 0 closed, 0 dropped."), said)
+        begin("J2")
+        self.assertEqual(ready()["J9"], "waits for J2, which runs and owns art/moth/")
+        self.no("J2 owns art/moth/", self.start(coordinator, "J9", self.worktree(project, "j9-early")))
+        self.well(self.tool(root, "log", 'D5 decided · "like a candle" (the person, 30 Dec 10:15)', 'D6 deferred · "after the weekend" (the person, 30 Dec 10:16)',
+                            'P1 tried · "just right" (the person, 30 Dec 10:17)', cwd=project))
+        self.assertEqual({job for job, words in ready().items() if words.startswith("can start")}, {"J3", "J7", "J10"})
+        finish("J1")
+        finish("J2")
+        self.assertEqual(board()[0], "J20 · 1.4.2 · 2 of 11 done")
+        for job in ("J3", "J6", "J7", "J9"):
+            begin(job)
+            finish(job)
+        self.well(self.tool(coordinator, "job", "close", "J10", "--dropped", "not for this version"))
+        self.assertEqual(board()[0], "J20 · 1.4.2 · 6 of 10 done, 1 given up")
+        self.assertEqual(ready(), {"J4": "waits for D6", "J5": "waits for J4", "J8": "waits for J4", "J11": "waits for J5, J8"})
+        self.no("J4, J5, J8, J11", self.tool(coordinator, "job", "close", "J20", "done"))
+        self.well(self.tool(root, "log", 'D6 decided · "yes, at night too" (the person, 31 Dec 09:00)', cwd=project))
+        for job in ("J4", "J5", "J8"):
+            begin(job)
+            self.assertNotIn("finished", finish(job))
+        self.assertEqual(ready(), {"J11": "can start · the notes and the build · scope docs/notes/"})
+        begin("J11")
+        self.assertEqual(json.loads(self.well(self.tool(coordinator, "job", "show", "J20")))["jobs"]["J10"], "dropped")
+        self.assertIn("J20 is finished", finish("J11"))
+        self.assertTrue(board()[0].startswith("0 open, 10 closed, 1 dropped."), board())  # finished, so it is off the board like any other
+
 
 if __name__ == "__main__":
     unittest.main()
