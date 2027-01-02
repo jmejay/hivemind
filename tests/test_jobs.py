@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import fcntl
 import functools
+import hashlib
 import json
 import os
 import re
@@ -526,7 +527,8 @@ class JobTest(CoordinatorCase):
         for verb in ("ready", "board"):
             self.assertIn("There is no run log in", self.well(self.tool(coordinator, verb)), verb)
         log.with_name("kept.md").rename(log)
-        store = next((self.box.root / "state" / "hivemind").glob("*/jobs/J13.json")).parent
+        own = hashlib.sha256(str(project).encode()).hexdigest()[:6]  # the tests share one home, and another project there has a J13 too
+        store = self.box.root / "state" / "hivemind" / own / "jobs"
         (store / "J13.json").write_text("{half")
         said = self.well(self.tool(coordinator, "ready"))
         self.assertIn(f"J13 · its record cannot be read: {store / 'J13.json'}", said)
