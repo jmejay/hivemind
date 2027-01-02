@@ -396,7 +396,7 @@ A wait that returns with `reason: timeout` is a check-in, not a failure. While y
 
 **Heavy jobs take turns.** Many workers on one computer slow each other down when they all build or test at once. So every worker puts `~/.local/share/hivemind/bin/heavy --` before a job that keeps a core busy for a minute or more. It starts when enough cores are really idle and waits otherwise, but never for ever because of other programs. `heavy --help` has the switches and the rule. When the person wants to play or needs the computer, run `heavy hold playing`, and `heavy resume` afterwards. Nothing new starts in between, and what runs goes on at its low priority. `heavy hold` names those jobs, because macOS lifts a program with a window, a hidden picture run too, to normal priority. If the person needs the computer at once, have the worker end its job: the script first and then the program it runs, or the script starts the next one. They are not paused, on purpose: a job's own time limit goes on while it is stopped and ends it, which then reads as a failed test. `heavy status` says what runs, what waits and what holds it.
 
-Before an unattended stretch, agree with the person: the stop time, what may be done without them, what must wait for them, and where the morning report goes. Start those workers with `--outlive-parent`. Keep unattended work reversible. In the morning, report what ran, what failed, what changed without the person and what needs their eyes.
+**Before an unattended stretch,** when the person says that they are off, follow the `away` skill (`skills/away/SKILL.md`, beside this guide). It has the questions to ask before they go, the work to line up, what may go ahead provisionally while they are away and what never may, and what they see first when they are back. Agree with them on the stop time, what must wait for them, and where the morning report goes. Start those workers with `--outlive-parent`. Keep unattended work reversible. In the morning, report what ran, what failed, what changed without the person and what needs their eyes.
 
 ### 7.12 Starting again after the root loses its context
 
@@ -493,15 +493,16 @@ The same command finds the one that is live, so it is safe to repeat. It prints 
 | Jobs and workers (7.2 to 7.6, 7.11, 7.13, 7.16) | Starts, steers and closes none | All of it: numbers, roles, launchers, worktrees, answers, waiting, closing |
 | Permission questions (7.10) | Asks the person at once | Sends them up at once, touches nothing, checks afterwards that the worker carried on, and logs `J3 resumed` |
 | What waits for the person (7.8, the `guided-review` skill) | Goes through it with them, one question at a time, and passes each answer on as the go for what it covers | Starts that at once. Hears the answers that work waits for |
+| The person is away (the `away` skill) | Asks ahead and lines up work. Writes `Person away` and `Person back`, in their words | Fills each empty place with the next authorised job that can start. May go ahead of an open answer in a provisional job |
 | Waiting for workers, and every long check | Never. It answers the person at once | All of it |
 | Reviews, lessons, downstream, holds (7.14, section 10, `routing.md` section 6) | Opens the proof of whatever it shows the person | All of it |
-| The log (7.9) | The `reported`, `read`, `decision` and `decided` lines, and those of a guided review, such as `tried`, `skipped`, `deferred` and `reopened`, and what `coordinator discussed` writes: what the person was shown, and what they said | Every other line |
+| The log (7.9) | The `reported`, `read`, `decision` and `decided` lines, `Person away` and `Person back`, and those of a guided review, such as `tried`, `skipped`, `deferred` and `reopened`, and what `coordinator discussed` writes: what the person was shown, and what they said | Every other line |
 | The decision list (7.8), and a dashboard file if there is one | The person's answers | The rest |
 
 **What reaches the root** is this, and nothing else:
 
 1. **a decision that only the person can make:** a `D5 asked` line, or a result with `tell: decide`;
-2. **a blocker that needs** the person's or the root's authority or input: a `J3 blocked` line, a `Usage held` line (7.5), or a result with `tell: blocked`;
+2. **a blocker that needs** the person's or the root's authority or input: a `J3 blocked` line, a `Usage held` line (7.5), a `Places empty` line when places stand empty and nothing can start (the `away` skill), or a result with `tell: blocked`;
 3. **a summary that the root asked for,** in two lines at most, its question included. The summary itself goes in the log, in lines that start with `Summary · `.
 
 For the first two the coordinator sends the line that is in the log, and sends it once. The helper refuses a summary of more than two lines of 120 characters. hc adds a note of its own when the coordinator itself is blocked or has ended, because the root is its parent. Starts, progress, handoffs, reviews, closed workers and every other result stay in the log and on their card.
@@ -545,7 +546,7 @@ The coordinator passes the words on and releases what waited for them. In a guid
 
 **Without a coordinator,** everything in 7.2 to 7.16 is the root's, as it stands there. A project works that way until its root starts one.
 
-**Limits.** Some of this is checked by the launcher and the helper: who starts workers, one worker for each job, blind folders, who writes down the person's words, a hold on an open decision, one message for each question, two lines for a summary. The rest is a rule and not prevented: a job could start in spite of a `Usage held` line, a worker could still `hc send` to the root, and any program could write in the log file. Workers on another machine (`hc run --on …`) are not covered, because hc there knows nothing of a coordinator here.
+**Limits.** Some of this is checked by the launcher and the helper: who starts workers, one worker for each job, blind folders, who writes down the person's words, a hold on an open decision, one message for each question, two lines for a summary, and that a provisional job starts only while the person is away, never as the third, and never counts as their answer. The rest is a rule and not prevented: a job could start in spite of a `Usage held` line, a worker could still `hc send` to the root, and any program could write in the log file. Workers on another machine (`hc run --on …`) are not covered, because hc there knows nothing of a coordinator here.
 
 ## 8. A worked example
 

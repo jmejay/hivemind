@@ -145,6 +145,7 @@ class Records:
         self.subject: dict[str, str] = {}  # by job: its card
         self.blocked: dict[str, tuple[str, str]] = {}  # by job: what its worker asks before it can go on (7.10)
         self.needed: dict[str, tuple[str, str, str]] = {}  # by number: the job that waits for it (routing.md, 6)
+        self.ahead: dict[str, tuple[str, str]] = {}  # by job: the decision whose answer it went ahead of, and with what
         self.ended: dict[str, str] = {}  # by job: the line that ended it, until something says what came of it
         self.listed: set[str] = set()  # every source that a question, or a `Not asked` line, names after `from:`
         self.known: set[str] = set()  # numbers that need no question: they are in the list's Know section, or not asked
@@ -167,6 +168,10 @@ class Records:
             self.unsorted.append(f"{path} (no line it knows)")
 
     def log_line(self, line: str, where: str) -> None:
+        if m := re.match(r"(J\d+) (?:provisional · (D\d+) · (.*)|kept\b|closed · dropped\b)", line):
+            self.ahead.pop(m[1], None)
+            if m[2]:
+                self.ahead[m[1]] = m[2], m[3]
         m = LINE.match(line)
         word, key = (m[3] or m[4], m[1] + (m[2] or "")) if m else ("", "")
         if word in ("resumed", "handoff", "result", "no result", "closed"):
@@ -377,10 +382,11 @@ class Records:
         lines += [text for _place, text in sorted(self.rows, key=lambda row: row[0])]
         return lines + [f"CHECK {name}: {fault}" for name, fault in self.checks]
 
-    def row(self, kind: str, name: str, subject: str, order: tuple, *rest: str) -> None:
-        """One line of the list. The lines of a card stand together, and those without a card come last."""
+    def row(self, kind: str, name: str, subject: str, order: tuple, *rest: str, first: bool = False) -> None:
+        """One line of the list. The lines of a card stand together, and those without a card come last. `first`: work has
+        gone ahead of the answer, so it comes before all others."""
         text = " · ".join(part for part in rest if part)
-        place = (not subject, subject.lower(), ("OPEN", "LATER", "NOT LISTED").index(kind), *order)
+        place = (not first, not subject, subject.lower(), ("OPEN", "LATER", "NOT LISTED").index(kind), *order)
         self.rows.append((place, f"{kind} {name} [{subject}] {text}" if subject else f"{kind} {name} {text}"))
 
     def main_number(self, number: str) -> str:
@@ -417,11 +423,12 @@ class Records:
                     for key, result in asking.items()]
             came += [self.without_result(source) for source in sources if source not in self.results]
             also = [other for other in numbers if other != number]
+            ahead = " · ".join(f"{job} goes on provisionally · {what}" for job, (on, what) in self.ahead.items() if on in numbers)
             see = question.see or next((r.see for r in reversed(list(asking.values())) if r.see), "")
             self.row(question.state.upper(), number, question.subject, (number[0], int(number[1:])),
-                     short(question.text or "no words yet"), question.before and f"first asked as: {question.before}",
+                     ahead, short(question.text or "no words yet"), question.before and f"first asked as: {question.before}",
                      came and f"from {', '.join(came)}", also and f"also {', '.join(also)}", short(question.words, 300),
-                     see and f"see: {see}")
+                     see and f"see: {see}", first=bool(ahead))
 
     def first_result(self, source: str, question: Question) -> str:
         """A job that had no result yet when its question was written stands for the first one that asks something. Not

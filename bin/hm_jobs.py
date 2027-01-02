@@ -24,9 +24,12 @@ from pathlib import Path
 JOB = re.compile(r"J[1-9]\d*")
 NEED = re.compile(r"[JDP][1-9]\d*")
 PLANNED, OPEN, CLOSED, DROPPED = "planned", "open", "closed", "dropped"  # a planned job has no worker, no worktree and no guard, and owns no path yet
+PROVISIONAL = "provisional"  # where a job stands that is closed and went ahead of the person's answer. It is no status of a record
+AHEAD = 2  # how many such jobs there are at most, until the person has settled one
 FIELDS = ("subject", "role", "launcher", "terminal", "worktree", "branch", "base")
 BLANK = {**dict.fromkeys(FIELDS, ""), "scope": [], "protect": [], "needs": [], "shared": "", "opened": "", "closed": "", "events": [],
-         "what": "", "planned": "", "part_of": "", "holds": False}  # `holds`: a larger job, like a version, which is the jobs that are `part_of` it
+         "what": "", "planned": "", "part_of": "", "holds": False,  # `holds`: a larger job, like a version, which is the jobs that are `part_of` it
+         "provisional": {}}  # `on` the decision that is open, what was `assumed`, and what it costs to `undo`. Empty again once it is kept
 
 
 class Wrong(Exception):
@@ -109,7 +112,7 @@ class Store:
             if record["id"] != job or record["status"] not in (PLANNED, OPEN, CLOSED, DROPPED):
                 raise ValueError
             record = {**BLANK, **record}
-            if any(type(record[name]) is not type(usual) for name, usual in BLANK.items()):
+            if any(type(record[name]) is not type(usual) for name, usual in BLANK.items()) or set(record["provisional"]) not in (set(), {"on", "assumed", "undo"}):
                 raise ValueError
             datetime.fromisoformat(record["opened"] if record["status"] == OPEN else record["opened"] or record["planned"])
             return record
@@ -170,22 +173,24 @@ class Store:
                     os.unlink(draft.name)
                 raise
 
-    def close_broken(self, job: str, status: str) -> Path:
-        """A job whose record cannot be read can still be closed. What was there is kept beside it, and the number stays used."""
+    def close_broken(self, job: str, status: str, provisional: dict | None = None) -> Path:
+        """A job whose record cannot be read can still be closed. What was there is kept beside it, and the number stays used.
+        `provisional` is what the log says it went ahead with: a broken file does not make that the person's answer."""
         with self.locked():
             aside = self.path(job).with_suffix(f".unreadable-{time.time_ns()}")
             os.replace(self.path(job), aside)
-            record = {**BLANK, "id": job, "status": status, "opened": now(), "closed": now(), "events": []}
+            record = {**BLANK, "id": job, "status": status, "opened": now(), "closed": now(), "events": [], "provisional": provisional or {}}
             self.note(record, f"{status}, without what it held: that is in {aside.name}")
             self.put(record)
         return aside
 
-    def open(self, job: str, facts: dict, scope: list[str], needs: list[str], shared: str = "", protect: list[str] = (), into: str = "") -> dict:
+    def open(self, job: str, facts: dict, scope: list[str], needs: list[str], shared: str = "", protect: list[str] = (), into: str = "",
+             provisional: dict | None = None) -> dict:
         """A new record, or the one of a planned job, which has its paths and its needs already."""
         scope, protect = (list(dict.fromkeys(clean(path) for path in paths)) for paths in (scope, protect))
         numbers(job, needs)
         with self.locked():
-            records, _ = self.sorted_out()
+            records, broken = self.sorted_out()
             plan = self.get(job)
             if plan and (plan["holds"] or parts(job, records)):
                 raise Wrong(f"{job} is a larger job, and no worker gets it: start the jobs in it. Nothing was written")
@@ -202,12 +207,15 @@ class Store:
                 raise Wrong(f"say which paths {job} owns: --scope PATH …. Only a planned job has them already. Nothing was written")
             elif into:
                 larger(into, records)
+            if provisional:
+                may_go_ahead(facts, needs, records, broken)
             if (taken := owners(scope, job, records)) and not shared:
                 said = "; ".join(f"{owner} owns {theirs}" for owner, theirs in taken[:3])
                 raise Wrong(f"no two running jobs own the same path, and {said}. Give {job} other paths, close that job first, "
                             "or say why they may share with --shared \"…\". Nothing was written")
             record = {**(plan or {**BLANK, "id": job, "events": []}), "status": OPEN, **{name: facts.get(name) or "" for name in FIELDS}, "scope": scope,
-                      "protect": protect, "needs": list(dict.fromkeys(needs)), "shared": shared, "opened": now(), "closed": "", "part_of": into}
+                      "protect": protect, "needs": list(dict.fromkeys(needs)), "shared": shared, "opened": now(), "closed": "", "part_of": into,
+                      "provisional": provisional or {}}
             self.note(record, "opened")
             self.put(record)
         return record
@@ -275,6 +283,12 @@ class Store:
             self.put(record)
         return record
 
+    def keep(self, job: str) -> dict:
+        """What went ahead is what the person answered: from now on it is a job like any other."""
+        if not self.need(job)["provisional"] or self.need(job)["status"] == DROPPED:
+            raise Wrong(f"{job} is not provisional. Nothing was written")
+        return self.change(job, "kept", provisional={})
+
     @staticmethod
     def note(record: dict, what: str) -> None:
         record["events"].append({"at": now(), "what": what})
@@ -287,10 +301,10 @@ class Store:
         never while there is a record that cannot be read: that job may be in it."""
         records, broken = known or self.sorted_out()
         record = next((one for one in records if one["id"] == job), None)
-        inside = {one["id"]: one["status"] for one in parts(job, records)}
+        inside = {one["id"]: stands(one) for one in parts(job, records)}
         if not record or not (record["holds"] or inside):
-            return record and record["status"], {}
-        if broken or {PLANNED, OPEN} & set(inside.values()):
+            return record and stands(record), {}
+        if broken or {PLANNED, OPEN, PROVISIONAL} & set(inside.values()):
             return PLANNED, inside
         return CLOSED if CLOSED in inside.values() else DROPPED if record["status"] == DROPPED else PLANNED, inside
 
@@ -300,7 +314,7 @@ class Store:
         def met(need: str) -> bool:
             if need[0] == "J" and need not in known[1] and (stands := self.standing(need, known)[0]):
                 return stands == CLOSED
-            return need in answered and need not in known[1]
+            return need in answered and need not in known[1] or need == record["provisional"].get("on")
         return [need for need in record["needs"] if not met(need)]
 
     def stops(self, record: dict, answered: set[str], known: tuple | None = None) -> list[str]:
@@ -315,6 +329,8 @@ class Store:
             if need in known[1]:
                 return f"{need} (its record cannot be read)"
             stands = self.standing(need, known)[0] if need[0] == "J" else OPEN
+            if stands == PROVISIONAL:
+                return f"{need} (provisional on {next(one['provisional']['on'] for one in known[0] if one['id'] == need)})"
             return {None: f"{need} (the job store does not have it)", DROPPED: f"{need} (given up: job plan {record['id']} --change --needs …)"}.get(stands, need)
         waits = self.waiting(record, answered, known)
         return [why.pop(need, None) or said(need) for need in waits] + list(why.values())
@@ -332,6 +348,29 @@ def numbers(job: str, needs: list[str]) -> None:
     for need in needs:
         if not NEED.fullmatch(need) or need == job:
             raise Wrong(f"a job waits for other jobs, decisions or trials by their numbers (J2, D5, P1), and not for {need!r}")
+
+
+def stands(record: dict) -> str:
+    return PROVISIONAL if record["status"] == CLOSED and record["provisional"] else record["status"]
+
+
+def ahead(records: list[dict]) -> list[dict]:
+    """The jobs that went ahead of an answer and are neither kept nor given up, whether they still run or not."""
+    return [record for record in records if record["provisional"] and record["status"] != DROPPED]
+
+
+def may_go_ahead(facts: dict, needs: list[str], records: list[dict], broken: list[str]) -> None:
+    """Refuses a provisional job that would be one too many, that builds on another, or that has no branch of its own."""
+    others = [record["id"] for record in ahead(records)]
+    if broken:
+        raise Wrong(f"the record of {', '.join(broken)} cannot be read, and may be a provisional one too. Nothing was written")
+    if len(others) >= AHEAD:
+        raise Wrong(f"{' and '.join(others)} are provisional already, and {AHEAD} is the most until the person has settled one. Nothing was written")
+    if built_on := [need for need in needs if need in others]:
+        raise Wrong(f"{built_on[0]} is provisional, and no provisional job builds on another. Nothing was written")
+    for record in records:
+        if record["status"] == OPEN and (record["branch"] == facts["branch"] or record["worktree"] == facts["worktree"]):
+            raise Wrong(f"a provisional job has a branch and a worktree of its own, and {record['id']} works there. Nothing was written")
 
 
 def owners(scope: list[str], job: str, records: list[dict]) -> list[tuple[str, str]]:
@@ -399,6 +438,23 @@ def dispatched_line(record: dict) -> str:
     return " · ".join(parts)
 
 
+def provisional_line(record: dict) -> str:
+    """Written to be read back by `went_ahead`, and by the guided review."""
+    about = record["provisional"]
+    return f"{record['id']} provisional · {about['on']} · assumed: {about['assumed']} · undo: {about['undo']}"
+
+
+def went_ahead(job: str, log: list[str]) -> dict:
+    """What the log says a job went ahead with, if that is still open: for a job whose record cannot be read."""
+    found = {}
+    for line in log:
+        if said := re.match(rf"{job} provisional · (D\d+) · assumed: (.*) · undo: (.*)", line):
+            found = {"on": said[1], "assumed": said[2], "undo": said[3]}
+        elif re.match(rf"{job} (kept|closed · dropped)\b", line):
+            found = {}
+    return found
+
+
 def age(since: str, until: str = "") -> str:
     spent = (datetime.fromisoformat(until or now()) - datetime.fromisoformat(since)).total_seconds()
     return f"{spent / 3600:.1f} h" if spent >= 3600 else f"{int(spent // 60)} min"
@@ -413,6 +469,12 @@ def larger_line(record: dict, inside: dict[str, str], broken: list[str]) -> str:
 
 def plan_line(record: dict, stops: list[str]) -> str:
     return f"{record['id']} · {record['subject']} · planned · " + (f"waits for {', '.join(stops)}" if stops else "can start")
+
+
+def ahead_line(record: dict) -> str:
+    about = record["provisional"]
+    return " · ".join([record["id"], record["subject"] or "no subject", f"provisional on {about['on']}", f"assumed: {about['assumed']}",
+                       f"to undo: {about['undo']}", record["status"]])
 
 
 def board_line(record: dict, waits: list[str], runs: str) -> str:
