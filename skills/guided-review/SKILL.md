@@ -40,7 +40,7 @@ One message, four short sections, each item with its number, its subject and the
 - **Decide:** what they have to choose or approve.
 - **Pending/excluded:** what waits, and for what.
 
-Mark what they have read and not answered, and say what you could not check. What blocks the most work comes first, and one subject stays together. End with the first question.
+Mark what they have read and not answered, and say what you could not check. Provisional work comes before all else, with what was assumed and what undoing it costs (the `away` skill). Then what blocks the most work, and one subject stays together. End with the first question.
 
 ## 3. One question in each message
 

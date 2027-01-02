@@ -17,6 +17,9 @@ For the coordinator:
     coordinator refresh "what is half done"   empty its own conversation and take its role again, in the same terminal
     coordinator job open J3 --role R --name T --worktree DIR --branch B --base C --scope PATH ... [--needs J2 D5]
                                        put a job in the job store, and its `dispatched` line in the log
+    coordinator job open J12 … --provisional D5 --assumed "the answer" --undo "what it costs"
+                                       while the person is away: a job that goes ahead of their answer to D5 (the `away` skill)
+    coordinator job keep J12 "…"       they answered what it assumed. If not: job close J12 --dropped "…"
     coordinator job plan J4 --subject S --what "…" --scope PATH ... [--needs J3 D5] [--in J20] [--change]
                                        write a job down before it starts. job open J4 then needs no --scope, --needs or --subject
     coordinator job plan J20 --larger --subject S    a larger job, like a version: the jobs planned or opened with --in J20
@@ -75,9 +78,9 @@ HERDRS = {"herdr.seen", "herdr.space", "herdr.tab", "herdr.pinned"}  # what Herd
 CARRY_ON = ("Nothing new is authorised with this message. Read the run log and look what is live, and carry on from the "
             "first unfinished step of what the log says was authorised.")
 # What the person was shown, and what they said: to a decision (D), and about something they were to try (P)
-ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision|tell · history · discussed)|[DP]\d+ (decided|tried|skipped|deferred|reopened)|Usage decided)\b")
+ROOTS_OWN = re.compile(r"(J\d+( r\d+)? (reported|read|decision|tell · history · discussed)|[DP]\d+ (decided|tried|skipped|deferred|reopened)|Usage decided|Person (away|back))\b")
 NEW_NUMBER = re.compile(r"[DP]\? ")  # at the start of a line: the log puts the next free number there
-ITEM = r"(?:J\d+ r\d+|[JDP]\d+|Usage)"
+ITEM = r"(?:J\d+ r\d+|[JDP]\d+|Usage|Places)"
 RESULT = r"J\d+(?: r\d+)?"
 WEEK = 85  # per cent of the weekly limit from which no new job starts
 OLD = 3600  # seconds after which a figure is no figure. The week moves a few points in an hour at most, and stands still for long
@@ -645,6 +648,29 @@ def answered(log: list[str]) -> set[str]:
     return {number for number in last if theirs_to(number)}
 
 
+def may_assume(number: str, log: list[str]) -> None:
+    """Refuses to go ahead of an answer unless the person said that they are off, and this is a decision they were asked and have neither
+    answered nor put off."""
+    off = [line for line in log if re.match(r"Person (away|back)\b", line)]
+    if not off or not re.match(r'Person away · ".+" \(the person, .+\)', off[-1]):
+        raise Refused("the log does not say, in the person's words and written by the root, that they are away now. A job goes ahead of their "
+                      "answer only then: ask them. Nothing was written")
+    if number[0] == "P":
+        raise Refused(f"{number} is something for the person to try, and nobody can assume how that was. Nothing was written")
+    said = [line for line in log if re.match(rf"{number} (asked|decided|tried|skipped|deferred|reopened|waits|open|still open|same as)\b", line)]
+    if not re.fullmatch(r"D[1-9]\d*", number) or not said or number in answered(log) or not re.match(rf"{number} (asked|open|still open)\b", said[-1]):
+        raise Refused(f"{number} is no decision that is open now: a job goes ahead only of one that was asked, and that the person has neither "
+                      "answered nor put off. Nothing was written")
+
+
+def built_on(worktree: str, records: list[dict]) -> list[str]:
+    """The provisional jobs whose own commits are in what this worktree starts from."""
+    def its_own(record: dict) -> bool:
+        shared = git_in(worktree, "merge-base", "HEAD", record["branch"])
+        return bool(git_in(worktree, "rev-list", "--max-count=1", shared, f"^{record['base']}"))
+    return [record["id"] for record in records if its_own(record)]
+
+
 def closed_in(log: list[str]) -> set[str]:
     """The jobs that the log calls closed, and not dropped: all there is to go by for one from before the job store."""
     return {said[1] for text in log if (said := re.match(r"(J\d+) closed\b(?! · dropped)", text))}
@@ -722,10 +748,25 @@ def job_open(args: argparse.Namespace) -> int:
     hm, store = jobs_module(), store_of(project)
     facts = {"subject": args.subject, "role": args.role, "launcher": args.launcher, "terminal": args.name, "worktree": worktree,
              "branch": args.branch, "base": args.base}
-    record = store.open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()), args.protect, args.into or "")
+    provisional = {name: " ".join((value or "").split()) for name, value in (("on", args.provisional), ("assumed", args.assumed), ("undo", args.undo))}
+    if any(provisional.values()) and not all(provisional.values()):
+        raise Refused("a job that goes ahead of an answer says all three: --provisional D5 --assumed \"what it takes the answer to be\" "
+                      "--undo \"what it costs to undo\". Nothing was written")
+    others = [one for one in hm.ahead(store.all()) if one["id"] != args.job]
+    if provisional["on"]:
+        may_assume(provisional["on"], logged(folder))
+        git_in(worktree, "rev-parse", "--verify", f"{args.base}^{{commit}}")  # the next one is held against it
+        if under := built_on(worktree, others):
+            raise Refused(f"{worktree} starts from the commits of {under[0]}, which is provisional, and no provisional job builds on another. Nothing was written")
+    record = store.open(args.job, facts, args.scope, args.needs, " ".join((args.shared or "").split()), args.protect, args.into or "",
+                        provisional if provisional["on"] else None)
     lines = [hm.dispatched_line(record)] + ([f"{args.job} subject · {record['subject']}"] if record["subject"] else [])
+    lines += [hm.provisional_line(record)] if record["provisional"] else []
     done = from_record(folder, lines)
     print(guarded(store, record))
+    with contextlib.suppress(Refused):  # a branch that is gone says nothing
+        if not record["provisional"] and (under := built_on(worktree, others)):
+            print(f"It starts from the commits of {under[0]}, which is provisional: a review of it may, and work that goes on from it waits until that is kept.")
     if unread := store.broken():
         print(f"The record of {', '.join(unread)} cannot be read, so nobody checked whether it owns one of these paths. See: {SCRIPT} board")
     log = logged(folder)
@@ -746,7 +787,7 @@ def job_close(args: argparse.Namespace) -> int:
     try:
         record = store.get(args.job)
     except hm.Broken:
-        aside = store.close_broken(args.job, status)
+        aside = store.close_broken(args.job, status, hm.went_ahead(args.job, logged(folder)))
         print(f"Its record could not be read. It is kept as {aside}, and the job is closed.")
         unguard(project, store, args.job)
         return from_record(folder, [line])
@@ -757,12 +798,12 @@ def job_close(args: argparse.Namespace) -> int:
         unguard(project, store, args.job)
         return from_record(folder, [line])
     stands, inside = store.standing(args.job)
-    if (left := [job for job, its in inside.items() if its in (hm.PLANNED, hm.OPEN)]) or record["holds"] and not args.dropped:
+    if (left := [job for job, its in inside.items() if its in (hm.PLANNED, hm.OPEN, hm.PROVISIONAL)]) or record["holds"] and not args.dropped:
         raise Refused(f"{args.job} is a larger job, and finished by itself when all in it are"
                       + (f". Not finished: {', '.join(left)}. Close those, give them up with --dropped, or move them: {SCRIPT} job plan {left[0]} --change --in J…"
                          if left else f". To give it up: {SCRIPT} job close {args.job} --dropped \"…\"") + ". Nothing was written")
-    if stands not in (hm.PLANNED, hm.OPEN):
-        raise Refused(f"{args.job} is {stands} already. Nothing was written")
+    if stands not in (hm.PLANNED, hm.OPEN) and not (stands == hm.PROVISIONAL and args.dropped):
+        raise Refused(f"{args.job} is {record['status']} already. Nothing was written")
     if record["status"] == hm.PLANNED:
         if not args.dropped:
             raise Refused(f"{args.job} is planned and never started, so there is nothing to close. If it is not wanted any more: "
@@ -773,6 +814,18 @@ def job_close(args: argparse.Namespace) -> int:
     if record["part_of"] and store.standing(record["part_of"])[0] == hm.CLOSED:
         print(f"That was the last one: {record['part_of']} is finished.")
     return from_record(folder, [line])
+
+
+def job_keep(args: argparse.Namespace) -> int:
+    """The person's answer is what the job assumed. Whether it is, the coordinator has read. That there is one, the log says."""
+    everything = terminals()
+    project, folder = log_destination(args.project, everything)
+    store, note = store_of(project), " ".join(" ".join(args.note).split())
+    on = store.need(args.job)["provisional"].get("on")
+    if on and on not in answered(logged(folder)):
+        raise Refused(f"{on} has no answer in the person's words, written by the root, so {args.job} stays provisional. Nothing was written")
+    store.keep(args.job)
+    return from_record(folder, [" · ".join(filter(None, (f"{args.job} kept", on, note)))])
 
 
 def before_store(store, job: str, folder: Path) -> None:
@@ -978,6 +1031,9 @@ def board(args: argparse.Namespace) -> int:
     done, doubt = settled(project, everything)
     if doubt and any(record["needs"] for record in records if record["status"] in (hm.PLANNED, hm.OPEN)):
         print(doubt)
+    for record in hm.ahead(records):  # the person settles these first
+        settle = f"{SCRIPT} job keep {record['id']} \"…\" if that is what they said, or job close {record['id']} --dropped \"…\""
+        print(hm.ahead_line(record) + (f" · {record['provisional']['on']} is answered: {settle}" if record["provisional"]["on"] in done else ""))
     by_name = {t["name"]: t for t in live(everything).values() if t.get("name")}
 
     def line(record: dict) -> str:
@@ -1011,9 +1067,10 @@ def ready(args: argparse.Namespace) -> int:
     unread(store, broken)
     if broken:
         print("Nobody can say whether one of those owns a path of a job below.")
+    nobody = f"If places are empty now, say so once: log \"Places empty · 3 of 4 · nothing can start: why\", and then {SCRIPT} to-root Places"
     plans = [record for record in records if record["status"] == hm.PLANNED and not record["holds"] and not hm.parts(record["id"], records)]
     if not plans:
-        print(f"No job is planned. One is written down with: {SCRIPT} job plan J… --subject … --what … --scope …")
+        print(f"No job is planned. One is written down with: {SCRIPT} job plan J… --subject … --what … --scope …\n{nobody}")
         return 0
     done, doubt = settled(project, everything)
     if doubt:
@@ -1028,6 +1085,7 @@ def ready(args: argparse.Namespace) -> int:
         if why := stops[record["id"]]:
             print(f"{record['id']} · {record['subject']} · waits for {', '.join(why)}")
     print(f"{len(free)} can start, {len(plans) - len(free)} wait. Nothing was started.")
+    print(f"An empty place goes to the first of these that is authorised: {', '.join(record['id'] for record in free)}." if free else nobody)
     return 0
 
 
@@ -1809,6 +1867,19 @@ def logged(folder: Path) -> list[str]:
     return [line for path in sorted(folder.glob("worker-log-*.md")) for line in path.read_text(errors="replace").splitlines()]
 
 
+def unsettled(line: str, log: list[str], store) -> str | None:
+    """A job that went ahead of the person's answer and is not kept: nothing of it is released, and only `job keep` says that it is kept."""
+    job = re.match(r"(J\d+) (?:released|kept)\b", line)
+    if not job:
+        return None
+    try:
+        record = store.get(job[1])
+        on = record["provisional"].get("on") if record and record["status"] != jobs_module().DROPPED else None
+    except jobs_module().Broken:
+        on = jobs_module().went_ahead(job[1], log).get("on")
+    return on and f"{job[1]} is provisional on {on}, until {SCRIPT} job keep {job[1]} finds the person's answer in the log"
+
+
 def overridden(line: str, log: list[str]) -> str | None:
     """The hold that a `released` line would break: work that waits for the person, when the last word about that question is not their answer."""
     release = re.match(r"(J\d+) released\b", line)
@@ -1853,6 +1924,8 @@ def write_log(args: argparse.Namespace) -> int:
     for number, line in enumerate(lines if writer == "coordinator" else []):
         if ROOTS_OWN.match(re.sub(r"^([DP])\? ", r"\g<1>0 ", line)):
             raise Refused(f"only the root writes \"{line[:60]}\": it says what the person was shown or what they said. Nothing was written")
+        if ahead := unsettled(line, logged(folder), store_of(project)):
+            raise Refused(f"{ahead}. Nothing was written")
         if hold := overridden(line, logged(folder) + lines[:number]):
             raise Refused(f"{hold}, and the log has no answer to that in the person's words, written by the root. Nothing was written")
     path, written = write(folder, lines)
@@ -1943,12 +2016,12 @@ def discussed(args: argparse.Namespace) -> int:
 
 def question(key: str, log: list[str]) -> str:
     """The newest line in the log that asks something under this key. Refused if it is not for the root, is settled or put off, or was sent."""
-    kind = "held" if key == "Usage" else "result" if " " in key else "blocked" if key[0] == "J" else "asked"
+    kind = "held" if key == "Usage" else "empty" if key == "Places" else "result" if " " in key else "blocked" if key[0] == "J" else "asked"
     line = tell = sent = settled = shown = None
     for text in log:
         words, _, rest = text.partition(" · ")
         if words == f"{key} {kind}":
-            line, sent, settled, shown = text, sent if kind == "held" and not settled else None, None, None  # a hold that grows is the same one
+            line, sent, settled, shown = text, sent if kind in ("held", "empty") and not settled else None, None, None  # a hold that grows is the same one
             tell = next((part[6:] for part in rest.split(" · ") if part.startswith("tell: ")), None)
         elif line is None:
             continue
@@ -1962,6 +2035,7 @@ def question(key: str, log: list[str]) -> str:
             line, sent, settled = f"{line.splitlines()[0]}\n{text}", None, None
         elif (kind == "asked" and re.match(rf"{key} (decided|tried|skipped|deferred|reopened|waits|same as)\b", text)
               or words in {"result": (f"{key} decision",), "blocked": (f"{key} resumed", f"{key} closed"), "held": (f"{key} decided", f"{key} goes on")}.get(kind, ())
+              or kind == "empty" and re.match(r"J\d+ dispatched\b", text)  # a place was taken: when it is empty again, that is news
               or kind == "result" and shown and words == f"{key.split()[0]} decision"):
             settled = text
     if line is None:
@@ -1990,7 +2064,7 @@ def to_root(args: argparse.Namespace) -> int:
                           f"Nothing was sent. Write the summary in the log, {SCRIPT} log \"Summary · its question · …\", and send up what it comes to")
     else:
         if not re.fullmatch(rf"{ITEM}(?: {ITEM})*", said):
-            raise Refused("say which lines of the log: J3 r1 (a result), J3 (its blocker), D5 (a decision), P7 (something to try) or Usage (a hold)")
+            raise Refused("say which lines of the log: J3 r1 (a result), J3 (its blocker), D5 (a decision), P7 (something to try), Usage (a hold) or Places (empty ones)")
         keys = list(dict.fromkeys(re.findall(ITEM, said)))
         text = "\n".join([f"From the run log in {folder}, for you or the person to settle:", *(question(key, logged(folder)) for key in keys),
                           f"Once it is settled, write the answer in the log and tell me: hc send {me['name']} \"…\""])
@@ -2069,7 +2143,7 @@ def main(argv: list[str]) -> int:
     one.add_argument("brief", nargs="?", help="what the person authorised, in their words, with its scope and limits")
     one = verb("to-root", to_root, "for the coordinator: send up, once, what these lines of the run log ask")
     one.add_argument("--asked", metavar="QUESTION", help="the root's own question, for a summary that it asked for: two lines at most")
-    one.add_argument("what", nargs="+", help="J3 r1, J3, D5, P7 or Usage, one or more; with --asked, the answer")
+    one.add_argument("what", nargs="+", help="J3 r1, J3, D5, P7, Usage or Places, one or more; with --asked, the answer")
     verb("usage", usage, "for the coordinator: how much of the week is used, and whether a new job may start", project=False)
     verb("status", status, "this project's live workers, and who hears from each")
     one = verb("stats", stats, "local counts by project (default: today and the previous six days)", project=False)
@@ -2104,6 +2178,9 @@ def main(argv: list[str]) -> int:
     sub.add_argument("--launcher", help="its launcher, if not the role's usual one")
     sub.add_argument("--shared", metavar="WHY", help="why it may own a path that another running job owns")
     sub.add_argument("--protect", nargs="+", default=[], metavar="PATH", help="what it may add to but never change or delete: tests, baselines, reference pictures")
+    sub.add_argument("--provisional", metavar="NUMBER", help="while the person is away: the open decision whose answer it goes ahead of, D5")
+    sub.add_argument("--assumed", metavar="ANSWER", help="with --provisional: the recommended answer that it takes for theirs")
+    sub.add_argument("--undo", metavar="COST", help="with --provisional: what it costs to undo")
     sub = kind("plan", job_plan, "for the coordinator: write a job down before it starts, or a larger one that holds others")
     sub.add_argument("--subject", help="the card it is on, or the name of the larger job")
     sub.add_argument("--what", help="what it is, in a line")
@@ -2124,6 +2201,8 @@ def main(argv: list[str]) -> int:
     sub = kind("close", job_close, "for the coordinator: close a job in the job store, and write its `closed` line")
     sub.add_argument("note", nargs="*", help="what became of its terminal and its branch, in quotes")
     sub.add_argument("--dropped", action="store_true", help="it was given up, and not finished")
+    sub = kind("keep", job_keep, "for the coordinator: the person answered what this provisional job assumed, and it is a job like any other")
+    sub.add_argument("note", nargs="*", help="their answer in a few words, in quotes")
     kind("show", job_show, "one job's record")
     verb("board", board, "every open job in a few lines, from the job store")
     verb("ready", ready, "which planned jobs can start now, and what each of the others waits for: it starts nothing")

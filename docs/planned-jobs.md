@@ -28,6 +28,7 @@ J21 · Moth · waits for D5
 J23 · Harbour · waits for J22
 J24 · 1.4.2 · waits for J21, J22, J23
 1 can start, 3 wait. Nothing was started.
+An empty place goes to the first of these that is authorised: J22.
 ```
 
 ## One starts
@@ -66,6 +67,10 @@ a job out of its larger one. `--change --in J20` also works for a job that runs 
   `ready` then says `not beside J9`, because only one of them can start.
 - **A need is done** when its job is closed, when its larger job is finished, or when the log has the person's own answer to the decision or
   playtest. It is the rule that a `released` line goes by: one that is put off, open again or answered without their words still holds.
+- **The order of the list is priority, and no more.** By number, unless the person names another order. A job that cannot start holds up nobody
+  behind it, so `--needs` is for what a job is really built from, never for what should come first.
+- **A provisional job** went ahead of an answer while the person was away (the `away` skill). Closed or not, it does not count as done until
+  they have answered and `job keep` says that it is what they chose. `ready` then says `waits for J9 (provisional on D5)`.
 - **A job that was given up never counts as done** for a job that needs it. `ready` says so. Change the plan of the one that waits.
 - **A path that a running job owns** holds a planned job too: `waits for J3, which runs and owns game/menu/`.
 - **`ready` goes by the record and no more.** It does not know the weekly usage or what the person authorised, and it starts nothing. To dispatch
