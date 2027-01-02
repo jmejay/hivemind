@@ -23,9 +23,10 @@ from pathlib import Path
 
 JOB = re.compile(r"J[1-9]\d*")
 NEED = re.compile(r"[JDP][1-9]\d*")
-OPEN, CLOSED, DROPPED = "open", "closed", "dropped"
+PLANNED, OPEN, CLOSED, DROPPED = "planned", "open", "closed", "dropped"  # a planned job has no worker, no worktree and no guard, and owns no path yet
 FIELDS = ("subject", "role", "launcher", "terminal", "worktree", "branch", "base")
-BLANK = {**dict.fromkeys(FIELDS, ""), "scope": [], "protect": [], "needs": [], "shared": "", "opened": "", "closed": "", "events": []}
+BLANK = {**dict.fromkeys(FIELDS, ""), "scope": [], "protect": [], "needs": [], "shared": "", "opened": "", "closed": "", "events": [],
+         "what": "", "planned": "", "part_of": "", "holds": False}  # `holds`: a larger job, like a version, which is the jobs that are `part_of` it
 
 
 class Wrong(Exception):
@@ -105,17 +106,18 @@ class Store:
     def get(self, job: str) -> dict | None:
         try:
             record = json.loads(self.path(job).read_text())
-            if record["id"] != job or record["status"] not in (OPEN, CLOSED, DROPPED):
+            if record["id"] != job or record["status"] not in (PLANNED, OPEN, CLOSED, DROPPED):
                 raise ValueError
             record = {**BLANK, **record}
             if any(type(record[name]) is not type(usual) for name, usual in BLANK.items()):
                 raise ValueError
-            datetime.fromisoformat(record["opened"])
+            datetime.fromisoformat(record["opened"] if record["status"] == OPEN else record["opened"] or record["planned"])
             return record
         except FileNotFoundError:
             return None
         except (OSError, ValueError, KeyError, TypeError):
-            raise Broken(f"{self.path(job)} cannot be read as a record. Nothing was changed")
+            raise Broken(f"{self.path(job)} cannot be read as a record. Nothing was changed. When that job is over, job close {job} \"…\" "
+                         "closes it, and keeps what was there beside it")
 
     def need(self, job: str) -> dict:
         record = self.get(job)
@@ -132,7 +134,11 @@ class Store:
 
     def sorted_out(self) -> tuple[list[dict], list[str]]:
         records, broken = [], []
-        for job in sorted((path.stem for path in self.folder.glob("J*.json") if JOB.fullmatch(path.stem)), key=number):
+        try:
+            names = os.listdir(self.folder)  # and not `glob`, which calls a folder that it may not read an empty one
+        except FileNotFoundError:
+            names = []
+        for job in sorted((name[:-5] for name in names if name.endswith(".json") and JOB.fullmatch(name[:-5])), key=number):
             try:
                 records += filter(None, [self.get(job)])
             except Broken:
@@ -174,23 +180,72 @@ class Store:
             self.put(record)
         return aside
 
-    def open(self, job: str, facts: dict, scope: list[str], needs: list[str], shared: str = "", protect: list[str] = ()) -> dict:
+    def open(self, job: str, facts: dict, scope: list[str], needs: list[str], shared: str = "", protect: list[str] = (), into: str = "") -> dict:
+        """A new record, or the one of a planned job, which has its paths and its needs already."""
         scope, protect = (list(dict.fromkeys(clean(path) for path in paths)) for paths in (scope, protect))
-        for need in needs:
-            if not NEED.fullmatch(need) or need == job:
-                raise Wrong(f"a job waits for other jobs, decisions or trials by their numbers (J2, D5, P1), and not for {need!r}")
+        numbers(job, needs)
         with self.locked():
-            if self.get(job):
+            records, _ = self.sorted_out()
+            plan = self.get(job)
+            if plan and (plan["holds"] or parts(job, records)):
+                raise Wrong(f"{job} is a larger job, and no worker gets it: start the jobs in it. Nothing was written")
+            if plan and plan["status"] != PLANNED:
                 raise Wrong(f"{job} is in the job store already, and a number is never used twice. Nothing was written")
-            taken = [(other["id"], theirs, mine) for other in self.all() if other["status"] == OPEN
-                     for theirs in other["scope"] for mine in scope if overlap(theirs, mine)]
-            if taken and not shared:
-                said = "; ".join(f"{owner} owns {theirs}" for owner, theirs, _ in taken[:3])
+            if plan:
+                said = {"scope": scope, "needs": list(dict.fromkeys(needs)), "subject": facts.get("subject"), "part_of": into}
+                if other := [name for name, value in said.items() if value and not same(name, value, plan[name])]:
+                    raise Wrong(f"{job} is planned with another {' and '.join(OPTIONS[name] for name in other)}. Leave that out, or change the plan first: "
+                                f"job plan {job} --change …. Nothing was written")
+                scope, needs, into = plan["scope"], plan["needs"], plan["part_of"]
+                facts = {**facts, "subject": plan["subject"]}
+            elif not scope:
+                raise Wrong(f"say which paths {job} owns: --scope PATH …. Only a planned job has them already. Nothing was written")
+            elif into:
+                larger(into, records)
+            if (taken := owners(scope, job, records)) and not shared:
+                said = "; ".join(f"{owner} owns {theirs}" for owner, theirs in taken[:3])
                 raise Wrong(f"no two running jobs own the same path, and {said}. Give {job} other paths, close that job first, "
                             "or say why they may share with --shared \"…\". Nothing was written")
-            record = {"id": job, "status": OPEN, **{name: facts.get(name) or "" for name in FIELDS}, "scope": scope, "protect": protect,
-                      "needs": list(dict.fromkeys(needs)), "shared": shared, "opened": now(), "closed": "", "events": []}
+            record = {**(plan or {**BLANK, "id": job, "events": []}), "status": OPEN, **{name: facts.get(name) or "" for name in FIELDS}, "scope": scope,
+                      "protect": protect, "needs": list(dict.fromkeys(needs)), "shared": shared, "opened": now(), "closed": "", "part_of": into}
             self.note(record, "opened")
+            self.put(record)
+        return record
+
+    def plan(self, job: str, given: dict, change: bool = False) -> dict:
+        """A job before it starts, or a larger one that holds others. With `change`, what is given takes the place of what was there,
+        and the rest stays. Of a job that has started only the larger one it is in can change."""
+        given = {name: value for name, value in given.items() if value is not None}
+        if "scope" in given:
+            given["scope"] = list(dict.fromkeys(clean(path) for path in given["scope"]))
+        if "needs" in given:
+            numbers(job, given["needs"])
+            given["needs"] = list(dict.fromkeys(given["needs"]))
+        with self.locked():
+            records, _ = self.sorted_out()
+            there = self.get(job)
+            if there and not change:
+                raise Wrong(f"{job} is in the job store already, and a number is never used twice. If you mean its plan: job plan {job} --change …. "
+                            "Nothing was written")
+            if change and not there:
+                raise Wrong(f"the job store has no {job} whose plan could change. To plan it, leave out --change. Nothing was written")
+            record = {**(there or {**BLANK, "id": job, "status": PLANNED, "planned": now(), "events": []}), **given}
+            big = record["holds"] or bool(parts(job, records))
+            if there and there["status"] != PLANNED and not big and set(given) != {"part_of"}:
+                raise Wrong(f"{job} is {there['status']}, and has no plan any more: only --in can change. A running job gets more paths with "
+                            f"job scope {job} --add PATH --why \"…\". Nothing was written")
+            if big and record["part_of"]:
+                raise Wrong(f"{job} is a larger job, and goes in no other. Put the jobs in it there instead. Nothing was written")
+            if big and (record["scope"] or record["needs"]):
+                raise Wrong(f"{job} is a larger job, and has no paths, no needs and no worker of its own: give those to the jobs in it. Nothing was written")
+            needed = ("subject",) if big else ("subject", "what", "scope") if record["status"] == PLANNED else ()
+            if missing := [name for name in needed if not record[name]]:
+                raise Wrong(f"say what {job} is: {', '.join(f'--{name}' for name in missing)} …. Nothing was written")
+            if record["part_of"] and given.get("part_of"):
+                larger(record["part_of"], records)
+            if circle := around(record, records):
+                raise Wrong(f"{job} would wait for itself: {' → '.join(circle)}. Leave out one of these. Nothing was written")
+            self.note(record, "plan changed" if there else "planned")
             self.put(record)
         return record
 
@@ -200,10 +255,9 @@ class Store:
         with self.locked():
             record = self.need(job)
             if record["status"] != OPEN:
-                raise Wrong(f"{job} is {record['status']}, and only a running job has a scope. Nothing was written")
-            taken = [(other["id"], theirs) for other in self.all() if other["status"] == OPEN and other["id"] != job
-                     for theirs in other["scope"] for mine in scope if overlap(theirs, mine)]
-            if taken and not shared:
+                way = f" Change the plan instead: job plan {job} --change --scope PATH …" if record["status"] == PLANNED else ""
+                raise Wrong(f"{job} is {record['status']}, and only a running job has a scope.{way} Nothing was written")
+            if (taken := owners(scope, job, self.all())) and not shared:
                 said = "; ".join(f"{owner} owns {theirs}" for owner, theirs in taken[:3])
                 raise Wrong(f"no two running jobs own the same path, and {said}. Say why they may share with --shared \"…\". Nothing was written")
             record["scope"] = list(dict.fromkeys(record["scope"] + scope))
@@ -225,20 +279,115 @@ class Store:
     def note(record: dict, what: str) -> None:
         record["events"].append({"at": now(), "what": what})
 
-    def met(self, need: str, answered: set[str]) -> bool:
-        """A job is met once it is closed, a decision or a trial once the log has the person's answer to it. `answered` is what
-        the log says of each."""
-        if need[0] == "J":
-            try:
-                other = self.get(need)
-            except Broken:
-                return False
-            if other:
-                return other["status"] == CLOSED
-        return need in answered  # also a job from before the store: then the log's `closed` line says it
+    # What a job waits for. `answered` is what the log says: each decision and trial with the person's answer, and each closed job from
+    # before the store. `known` is what `sorted_out` gave, for whoever asks about many jobs at once.
 
-    def waiting(self, record: dict, answered: set[str]) -> list[str]:
-        return [need for need in record["needs"] if not self.met(need, answered)]
+    def standing(self, job: str, known: tuple | None = None) -> tuple[str | None, dict[str, str]]:
+        """Where a job stands, and where each job in it does. A larger one is finished when all in it are, but for those given up, and
+        never while there is a record that cannot be read: that job may be in it."""
+        records, broken = known or self.sorted_out()
+        record = next((one for one in records if one["id"] == job), None)
+        inside = {one["id"]: one["status"] for one in parts(job, records)}
+        if not record or not (record["holds"] or inside):
+            return record and record["status"], {}
+        if broken or {PLANNED, OPEN} & set(inside.values()):
+            return PLANNED, inside
+        return CLOSED if CLOSED in inside.values() else DROPPED if record["status"] == DROPPED else PLANNED, inside
+
+    def waiting(self, record: dict, answered: set[str], known: tuple | None = None) -> list[str]:
+        known = known or self.sorted_out()
+
+        def met(need: str) -> bool:
+            if need[0] == "J" and need not in known[1] and (stands := self.standing(need, known)[0]):
+                return stands == CLOSED
+            return need in answered and need not in known[1]
+        return [need for need in record["needs"] if not met(need)]
+
+    def stops(self, record: dict, answered: set[str], known: tuple | None = None) -> list[str]:
+        """Why a planned job cannot start yet, a few words for each reason. Nothing if it can."""
+        known = known or self.sorted_out()
+        owned: dict[str, list[str]] = {}
+        for owner, path in owners(record["scope"], record["id"], known[0]):
+            owned.setdefault(owner, []).append(path)
+        why = {owner: f"{owner}, which runs and owns {' and '.join(dict.fromkeys(paths))}" for owner, paths in owned.items()}
+
+        def said(need: str) -> str:
+            if need in known[1]:
+                return f"{need} (its record cannot be read)"
+            stands = self.standing(need, known)[0] if need[0] == "J" else OPEN
+            return {None: f"{need} (the job store does not have it)", DROPPED: f"{need} (given up: job plan {record['id']} --change --needs …)"}.get(stands, need)
+        waits = self.waiting(record, answered, known)
+        return [why.pop(need, None) or said(need) for need in waits] + list(why.values())
+
+
+OPTIONS = {"scope": "--scope", "needs": "--needs", "subject": "--subject", "part_of": "--in"}
+
+
+def same(name: str, one, other) -> bool:
+    """Whether two values say the same, in whatever order, and with or without the `/` of a folder."""
+    return {path.rstrip("/") for path in one} == {path.rstrip("/") for path in other} if name in ("scope", "needs") else one == other
+
+
+def numbers(job: str, needs: list[str]) -> None:
+    for need in needs:
+        if not NEED.fullmatch(need) or need == job:
+            raise Wrong(f"a job waits for other jobs, decisions or trials by their numbers (J2, D5, P1), and not for {need!r}")
+
+
+def owners(scope: list[str], job: str, records: list[dict]) -> list[tuple[str, str]]:
+    """The running jobs, and their paths, that one of these paths runs into."""
+    return [(other["id"], theirs) for other in records if other["status"] == OPEN and other["id"] != job
+            for theirs in other["scope"] if any(overlap(theirs, mine) for mine in scope)]
+
+
+def parts(job: str, records: list[dict]) -> list[dict]:
+    return [record for record in records if record["part_of"] == job]
+
+
+def larger(job: str, records: list[dict]) -> None:
+    """Refuses a number that holds no jobs."""
+    record = next((one for one in records if one["id"] == job), None)
+    if record and record["status"] == DROPPED and record["holds"]:
+        raise Wrong(f"{job} was given up. Plan another: job plan J… --larger --subject \"…\". Nothing was written")
+    if not record or not (record["holds"] or parts(job, records)):
+        raise Wrong(f"{job} is no larger job that holds others. Plan one, with a number of its own: job plan J… --larger --subject \"…\". Nothing was written")
+
+
+def around(record: dict, records: list[dict]) -> list[str]:
+    """The way from a planned job through what it needs back to itself. A larger one needs all that is in it. Nothing if there is none."""
+    by = {**{one["id"]: one for one in records}, record["id"]: record}
+    seen = set()
+
+    def follow(job: str, way: list[str]) -> list[str]:
+        for need in [*by[job]["needs"], *(one["id"] for one in parts(job, list(by.values())))]:
+            if need == record["id"]:
+                return [*way, need]
+            if need in by and need not in seen and by[need]["status"] in (PLANNED, OPEN):
+                seen.add(need)
+                if found := follow(need, [*way, need]):
+                    return found
+        return []
+    return follow(record["id"], [record["id"]])
+
+
+def planned_line(record: dict) -> str:
+    """The run log's line for a plan. A later one for the same job takes its place."""
+    line = [f"{record['id']} planned", record["subject"]] + ([record["what"]] if record["what"] else [])
+    if record["holds"]:
+        return " · ".join([*line, "holds other jobs"])
+    line.append("scope " + ", ".join(record["scope"]))
+    if record["needs"]:
+        line.append("needs " + ", ".join(record["needs"]))
+    return " · ".join(line + ([f"part of {record['part_of']}"] if record["part_of"] else []))
+
+
+def part_line(record: dict) -> str:
+    return f"{record['id']} part of {record['part_of'] or 'no larger job'}"
+
+
+def given_up_line(job: str, why: str) -> str:
+    """Not `closed`: for a job that ran, that word asks for a result."""
+    return f"{job} plan given up · {why}"
 
 
 def dispatched_line(record: dict) -> str:
@@ -253,6 +402,17 @@ def dispatched_line(record: dict) -> str:
 def age(since: str, until: str = "") -> str:
     spent = (datetime.fromisoformat(until or now()) - datetime.fromisoformat(since)).total_seconds()
     return f"{spent / 3600:.1f} h" if spent >= 3600 else f"{int(spent // 60)} min"
+
+
+def larger_line(record: dict, inside: dict[str, str], broken: list[str]) -> str:
+    given_up = list(inside.values()).count(DROPPED)
+    done = f"{list(inside.values()).count(CLOSED)} of {len(inside) - given_up} done" if inside else "nothing in it yet"
+    return " · ".join([record["id"], record["subject"] or "no subject", done + (f", {given_up} given up" if given_up else "")
+                       + (f". {', '.join(broken)} may be in it too" if broken else "")])
+
+
+def plan_line(record: dict, stops: list[str]) -> str:
+    return f"{record['id']} · {record['subject']} · planned · " + (f"waits for {', '.join(stops)}" if stops else "can start")
 
 
 def board_line(record: dict, waits: list[str], runs: str) -> str:

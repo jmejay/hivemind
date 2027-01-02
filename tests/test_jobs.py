@@ -9,6 +9,9 @@ import fcntl
 import functools
 import json
 import os
+import re
+import shlex
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -17,7 +20,7 @@ from pathlib import Path
 from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from test_hivemind import SRC  # noqa: E402
+from test_hivemind import SRC, ResultsCase  # noqa: E402
 from test_coordinator import CoordinatorCase  # noqa: E402
 
 sys.path.insert(0, str(SRC / "bin"))
@@ -136,6 +139,180 @@ class StoreTest(unittest.TestCase):
     def test_a_job_from_before_the_store_is_met_when_the_log_calls_it_closed(self):
         record = self.store.open("J4", FACTS, ["b/"], ["J1", "J2"])
         self.assertEqual(self.store.waiting(record, {"J1"}), ["J2"])
+
+
+class PlanTest(unittest.TestCase):
+    """Jobs that are written down before they start, what each still waits for, and jobs inside a larger one: the store's own rules."""
+
+    def setUp(self):
+        self.home = Path(tempfile.mkdtemp(prefix="hmplan"))
+        self.addCleanup(shutil.rmtree, self.home, ignore_errors=True)
+        self.store = hm_jobs.Store("abc123", self.home)
+
+    def plan(self, job: str, *needs: str, scope: str = "", into: str | None = None, **more) -> dict:
+        return self.store.plan(job, {"subject": "Moth", "what": "the lamps are warm", "scope": [scope or f"{job.lower()}/"], "needs": list(needs), "part_of": into, **more})
+
+    def larger(self, job: str = "J20") -> dict:
+        return self.store.plan(job, {"subject": "1.4.2", "holds": True})
+
+    def refused(self, needed: str, does, *args, **more) -> None:
+        before = {path.name: path.read_bytes() for path in self.store.folder.glob("*")}
+        with self.assertRaises(hm_jobs.Wrong) as why:
+            does(*args, **more)
+        self.assertIn(needed, str(why.exception))
+        self.assertEqual({path.name: path.read_bytes() for path in self.store.folder.glob("*")}, before)  # refused, so nothing was written
+
+    def stops(self, job: str, *answered: str) -> list[str]:
+        return self.store.stops(self.store.get(job), set(answered))
+
+    def test_a_planned_job_has_no_worker_and_owns_nothing_until_the_same_record_is_opened(self):
+        planned = self.plan("J12", "D5", scope="art/moth/")
+        self.assertEqual((planned["status"], planned["terminal"], planned["worktree"], planned["opened"]), ("planned", "", "", ""))
+        self.store.open("J3", FACTS, ["art/"], [])  # not in the way of a job that runs
+        self.refused("J3 owns art/", self.store.open, "J12", FACTS, [], [])
+        self.store.change("J3", "closed", status=hm_jobs.CLOSED)
+        record = self.store.open("J12", FACTS, [], [])
+        self.assertEqual((record["status"], record["scope"], record["needs"], record["subject"], record["what"], record["planned"], record["terminal"]),
+                         ("open", ["art/moth/"], ["D5"], "Moth", "the lamps are warm", planned["planned"], "j3-lamps"))
+        self.assertEqual([event["what"] for event in record["events"]], ["planned", "opened"])
+        self.refused("never used twice", self.store.open, "J12", FACTS, ["b/"], [])
+
+    def test_what_was_planned_is_changed_in_the_plan_and_not_in_passing_when_it_opens(self):
+        self.plan("J12", "D5")
+        for scope, needs, subject in ((["other/"], [], ""), ([], ["D6"], ""), ([], [], "Harbour")):
+            self.refused("job plan J12 --change", self.store.open, "J12", {**FACTS, "subject": subject}, scope, needs)
+        self.refused("never used twice", self.plan, "J12")
+        self.refused("no J13", self.store.plan, "J13", {"needs": []}, change=True)
+        self.assertEqual(self.store.plan("J12", {"needs": []}, change=True)["needs"], [])
+        self.assertEqual(self.store.get("J12")["scope"], ["j12/"])  # what was not named stays
+        self.store.open("J12", {**FACTS, "subject": "Moth"}, ["j12"], [])  # to say the same again is no change
+        self.refused("job scope J12", self.store.plan, "J12", {"scope": ["b/"]}, change=True)
+
+    def test_a_plan_says_what_it_is_and_which_paths_it_will_own(self):
+        whole = {"subject": "Moth", "what": "the lamps are warm", "scope": ["art/moth/"]}
+        for name in whole:
+            self.refused(f"--{name} …", self.store.plan, "J12", {other: value for other, value in whole.items() if other != name})
+        self.refused("from the top of the checkout", self.plan, "J12", scope="../x")
+        self.refused("by their numbers", self.plan, "J12", "the lamps")
+        self.refused("J and its number", self.plan, "D12")
+        self.refused("--scope PATH", self.store.open, "J12", FACTS, [], [])  # and so does a job that was never planned
+
+    def test_it_waits_for_each_need_and_for_the_paths_of_a_job_that_runs(self):
+        self.store.open("J3", FACTS, ["art/moth/"], [])
+        self.plan("J4", "J3", "D5", "P2")
+        self.assertEqual(self.stops("J4"), ["J3", "D5", "P2"])
+        self.assertEqual(self.stops("J4", "D5"), ["J3", "P2"])
+        self.plan("J5", scope="art/")
+        self.assertEqual(self.stops("J5"), ["J3, which runs and owns art/moth/"])
+        self.plan("J6", "J3", scope="art/")  # said once and not twice
+        self.assertEqual(self.stops("J6"), ["J3, which runs and owns art/moth/"])
+        self.store.change("J3", "closed", status=hm_jobs.CLOSED)
+        self.assertEqual((self.stops("J4", "D5", "P2"), self.stops("J5"), self.stops("J6")), ([], [], []))
+
+    def test_a_need_that_can_never_come_says_so(self):
+        self.plan("J4", "J9", "J5", "J6")
+        for job in ("J5", "J6"):
+            self.plan(job)
+        self.store.change("J5", "dropped", status=hm_jobs.DROPPED)
+        self.store.path("J6").write_text("{half")
+        self.assertEqual(self.stops("J4"), ["J9 (the job store does not have it)", "J5 (given up: job plan J4 --change --needs …)", "J6 (its record cannot be read)"])
+
+    def test_jobs_that_would_wait_for_each_other_are_refused(self):
+        self.larger()
+        self.plan("J12", "J13")
+        self.refused("J13 → J12 → J13", self.plan, "J13", "J12")
+        self.plan("J14", "J20")
+        self.refused("J12 → J20 → J12", self.store.plan, "J12", {"part_of": "J20", "needs": ["J20"]}, change=True)
+        self.refused("J14 → J20 → J14", self.store.plan, "J14", {"part_of": "J20"}, change=True)  # it waits for all that is in it
+
+    def test_a_larger_job_is_finished_when_all_in_it_are(self):
+        self.larger()
+        self.plan("J30", "J20")
+        self.assertEqual(self.stops("J30"), ["J20"])  # nothing in it is not all of it done
+        for job in ("J12", "J13", "J14"):
+            self.plan(job, into="J20")
+        for job in ("J12", "J13"):
+            self.store.change(job, "closed", status=hm_jobs.CLOSED)
+        self.assertEqual(self.store.standing("J20"), (hm_jobs.PLANNED, {"J12": "closed", "J13": "closed", "J14": "planned"}))
+        self.assertEqual(self.stops("J30"), ["J20"])
+        self.store.change("J14", "dropped", status=hm_jobs.DROPPED)  # given up: it is not waited for any more
+        self.assertEqual((self.store.standing("J20")[0], self.stops("J30")), (hm_jobs.CLOSED, []))
+        self.plan("J15", into="J20")  # more work in it, and it is not finished
+        self.assertEqual((self.store.standing("J20")[0], self.stops("J30")), (hm_jobs.PLANNED, ["J20"]))
+
+    def test_a_larger_job_is_never_called_finished_while_a_record_cannot_be_read(self):
+        self.larger()
+        self.plan("J12", into="J20")
+        self.plan("J13", into="J20")
+        self.store.change("J12", "closed", status=hm_jobs.CLOSED)
+        self.store.path("J13").write_text("{half")
+        self.assertEqual(self.store.standing("J20")[0], hm_jobs.PLANNED)
+
+    def test_a_larger_job_is_no_job_to_start_and_goes_in_no_other(self):
+        self.larger()
+        self.larger("J21")
+        self.plan("J12")
+        self.refused("start the jobs in it", self.store.open, "J20", FACTS, ["a/"], [])
+        self.refused("has no paths, no needs", self.store.plan, "J22", {"subject": "1.5", "holds": True, "scope": ["a/"]})
+        self.refused("goes in no other", self.store.plan, "J21", {"part_of": "J20"}, change=True)
+        for into in ("J12", "J99"):
+            self.refused("--larger", self.plan, "J13", into=into)
+        self.store.change("J21", "dropped", status=hm_jobs.DROPPED)
+        self.refused("J21 was given up", self.plan, "J13", into="J21")
+
+    def test_a_job_that_runs_or_is_done_can_still_be_put_in_a_larger_one(self):
+        self.larger()
+        self.store.open("J3", FACTS, ["a/"], [])
+        self.store.open("J4", FACTS, ["b/"], [])
+        self.store.change("J4", "closed", status=hm_jobs.CLOSED)
+        for job in ("J3", "J4"):
+            self.store.plan(job, {"part_of": "J20"}, change=True)
+        self.assertEqual(self.store.standing("J20")[1], {"J3": "open", "J4": "closed"})
+        self.assertEqual(self.store.plan("J3", {"part_of": ""}, change=True)["part_of"], "")
+        self.store.open("J5", FACTS, ["c/"], [], into="J20")  # one that was never planned
+        self.assertEqual(self.store.standing("J20")[1], {"J4": "closed", "J5": "open"})
+
+    def test_a_record_of_the_store_as_it_was_reads_as_before(self):
+        self.store.folder.mkdir(parents=True)
+        old = {"id": "J3", "status": "open", **FACTS, "subject": "", "launcher": "", "scope": ["a/"], "protect": [], "needs": ["D5"], "shared": "",
+               "opened": "2026-12-29T10:00:00", "closed": "", "events": []}
+        self.store.path("J3").write_text(json.dumps(old))
+        record = self.store.get("J3")
+        self.assertEqual({name: record[name] for name in old}, old)
+        self.assertEqual((record["what"], record["part_of"], record["planned"], record["holds"]), ("", "", "", False))
+        self.assertEqual(self.store.waiting(record, set()), ["D5"])
+        self.store.change("J3", "closed", status=hm_jobs.CLOSED)
+        self.store.path("J4").write_text(json.dumps({**old, "id": "J4", "opened": ""}))  # one that runs has a time at which it began
+        self.assertEqual(self.store.broken(), ["J4"])
+
+    def test_a_store_that_cannot_be_opened_is_not_an_empty_one(self):
+        self.assertEqual(self.store.all(), [])  # none yet
+        self.plan("J12")
+        self.store.folder.chmod(0)
+        self.addCleanup(self.store.folder.chmod, 0o700)
+        with self.assertRaises(OSError):
+            self.store.all()
+
+
+class PlanLinesTest(ResultsCase):
+    def test_the_lines_of_a_plan_change_nothing_for_whoever_reads_the_log(self):
+        store = hm_jobs.Store("abc123", self.project / "state")
+        larger = store.plan("J20", {"subject": "1.4.2", "holds": True})
+        job = store.plan("J12", {"subject": "Moth", "what": "the lamps are warm", "scope": ["art/moth/"], "needs": ["D5", "P2"], "part_of": "J20"})
+        lines = [hm_jobs.planned_line(larger), hm_jobs.planned_line(job), hm_jobs.part_line(job), hm_jobs.given_up_line("J12", "not wanted")]
+        self.assertEqual(lines, ["J20 planned · 1.4.2 · holds other jobs", "J12 planned · Moth · the lamps are warm · scope art/moth/ · needs D5, P2 · part of J20",
+                                 "J12 part of J20", "J12 plan given up · not wanted"])
+        self.log("2026-12-29", *lines)
+        self.assertEqual(self.missing(), [])  # no result is owed for a job that never ran
+        outstanding = [sys.executable, "-I", "-B", str(SRC / "skills" / "guided-review" / "outstanding.py"), "--logs", str(self.runs)]
+        said = subprocess.run(outstanding, capture_output=True, text=True, timeout=60)
+        self.assertIn("0 open, 0 for later, 0 not in the list, 0 to check.", said.stdout, said.stderr)
+        panel = [sys.executable, "-I", "-B", str(SRC / "integrations" / "herdr-catchup" / "mods" / "hm-catchup" / "catchup.py"), "list", "--project", str(self.project)]
+        listed = json.loads(subprocess.run(panel, capture_output=True, text=True, timeout=60).stdout)
+        self.assertEqual((listed["unread"], listed["pending"]), ([], []))
+        import hm_stats
+        project = hm_stats.Project(self.project, self.runs, "abc123", {"gameplay-engineer"}, set())
+        self.assertEqual([(job.start, job.end, job.open) for job in project.jobs.values()], [(None, None, False)] * 2)  # neither begun nor dropped
 
 
 class JobTest(CoordinatorCase):
