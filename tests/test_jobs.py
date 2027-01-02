@@ -571,52 +571,52 @@ class JobTest(CoordinatorCase):
         def finish(job: str) -> str:
             return self.well(self.tool(coordinator, "job", "close", job, "killed · branch kept"))
 
-        self.well(self.opened(coordinator, "J1", self.worktree(project, "j1"), "--scope", "game/menu/", "--subject", "Menu"))  # it runs already
+        self.well(self.opened(coordinator, "J31", self.worktree(project, "j1"), "--scope", "game/menu/", "--subject", "Menu"))  # it runs already
         self.well(self.tool(coordinator, "job", "plan", "J20", "--larger", "--subject", "1.4.2"))
-        self.well(self.tool(coordinator, "job", "plan", "J1", "--change", "--in", "J20"))
+        self.well(self.tool(coordinator, "job", "plan", "J31", "--change", "--in", "J20"))
         for job, subject, what, scope, *needs in (
-                ("J2", "Moth", "the wings fold", "art/moth/"), ("J3", "Moth", "the lamps are warm", "art/lamps/", "D5"),
-                ("J4", "Harbour", "fog over the water", "game/fog/", "D6"), ("J5", "Harbour", "the boats use the fog", "game/boats/", "J4"),
-                ("J6", "Menu", "a page for the lamps", "game/menu/lamps/"), ("J7", "Music", "a slower night theme", "audio/night/", "P1"),
-                ("J8", "Music", "the theme follows the fog", "audio/fog/", "J4", "J7"), ("J9", "Moth", "a shorter tail", "art/moth/tail/"),
-                ("J10", "Harbour", "a second pier", "game/pier/"), ("J11", "1.4.2", "the notes and the build", "docs/notes/", "J2", "J3", "J5", "J6", "J8", "J9")):
+                ("J32", "Moth", "the wings fold", "art/moth/"), ("J33", "Moth", "the lamps are warm", "art/lamps/", "D5"),
+                ("J34", "Harbour", "fog over the water", "game/fog/", "D6"), ("J35", "Harbour", "the boats use the fog", "game/boats/", "J34"),
+                ("J36", "Menu", "a page for the lamps", "game/menu/lamps/"), ("J37", "Music", "a slower night theme", "audio/night/", "P1"),
+                ("J38", "Music", "the theme follows the fog", "audio/fog/", "J34", "J37"), ("J39", "Moth", "a shorter tail", "art/moth/tail/"),
+                ("J40", "Harbour", "a second pier", "game/pier/"), ("J41", "1.4.2", "the notes and the build", "docs/notes/", "J32", "J33", "J35", "J36", "J38", "J39")):
             self.well(self.planned(coordinator, job, "--scope", scope, "--in", "J20", *(["--needs", *needs] if needs else []), subject=subject, what=what))
         self.well(self.tool(root, "log", "D5 asked · Moth · how warm?", "D6 asked · Harbour · fog at night too?", "P1 asked · Music · is it too slow?", cwd=project))
         before = log.read_text()
         self.assertEqual(ready(), {
-            "J2": "can start · the wings fold · scope art/moth/ · not beside J9", "J9": "can start · a shorter tail · scope art/moth/tail/ · not beside J2",
-            "J10": "can start · a second pier · scope game/pier/", "J3": "waits for D5", "J4": "waits for D6", "J5": "waits for J4",
-            "J6": "waits for J1, which runs and owns game/menu/", "J7": "waits for P1", "J8": "waits for J4, J7", "J11": "waits for J2, J3, J5, J6, J8, J9"})
+            "J32": "can start · the wings fold · scope art/moth/ · not beside J39", "J39": "can start · a shorter tail · scope art/moth/tail/ · not beside J32",
+            "J40": "can start · a second pier · scope game/pier/", "J33": "waits for D5", "J34": "waits for D6", "J35": "waits for J34",
+            "J36": "waits for J31, which runs and owns game/menu/", "J37": "waits for P1", "J38": "waits for J34, J37", "J41": "waits for J32, J33, J35, J36, J38, J39"})
         self.assertEqual(log.read_text(), before)  # it starts nothing and writes nothing
         said = board()
         self.assertEqual(said[0], "J20 · 1.4.2 · 0 of 11 done")
-        self.assertRegex(said[1], r"^  J1 · Menu · gameplay-engineer · j1-lamps \(not live\) · \d+ min · scope game/menu/$")
-        self.assertEqual(said[2:5], ["  J2 · Moth · planned · can start", "  J3 · Moth · planned · waits for D5", "  J4 · Harbour · planned · waits for D6"])
+        self.assertRegex(said[1], r"^  J31 · Menu · gameplay-engineer · j31-lamps \(not live\) · \d+ min · scope game/menu/$")
+        self.assertEqual(said[2:5], ["  J32 · Moth · planned · can start", "  J33 · Moth · planned · waits for D5", "  J34 · Harbour · planned · waits for D6"])
         self.assertTrue(said[12].startswith("1 open, 10 planned, 0 closed, 0 dropped."), said)
-        begin("J2")
-        self.assertEqual(ready()["J9"], "waits for J2, which runs and owns art/moth/")
-        self.no("J2 owns art/moth/", self.start(coordinator, "J9", self.worktree(project, "j9-early")))
+        begin("J32")
+        self.assertEqual(ready()["J39"], "waits for J32, which runs and owns art/moth/")
+        self.no("J32 owns art/moth/", self.start(coordinator, "J39", self.worktree(project, "j9-early")))
         self.well(self.tool(root, "log", 'D5 decided · "like a candle" (the person, 30 Dec 10:15)', 'D6 deferred · "after the weekend" (the person, 30 Dec 10:16)',
                             'P1 tried · "just right" (the person, 30 Dec 10:17)', cwd=project))
-        self.assertEqual({job for job, words in ready().items() if words.startswith("can start")}, {"J3", "J7", "J10"})
-        finish("J1")
-        finish("J2")
+        self.assertEqual({job for job, words in ready().items() if words.startswith("can start")}, {"J33", "J37", "J40"})
+        finish("J31")
+        finish("J32")
         self.assertEqual(board()[0], "J20 · 1.4.2 · 2 of 11 done")
-        for job in ("J3", "J6", "J7", "J9"):
+        for job in ("J33", "J36", "J37", "J39"):
             begin(job)
             finish(job)
-        self.well(self.tool(coordinator, "job", "close", "J10", "--dropped", "not for this version"))
+        self.well(self.tool(coordinator, "job", "close", "J40", "--dropped", "not for this version"))
         self.assertEqual(board()[0], "J20 · 1.4.2 · 6 of 10 done, 1 given up")
-        self.assertEqual(ready(), {"J4": "waits for D6", "J5": "waits for J4", "J8": "waits for J4", "J11": "waits for J5, J8"})
-        self.no("J4, J5, J8, J11", self.tool(coordinator, "job", "close", "J20", "done"))
+        self.assertEqual(ready(), {"J34": "waits for D6", "J35": "waits for J34", "J38": "waits for J34", "J41": "waits for J35, J38"})
+        self.no("J34, J35, J38, J41", self.tool(coordinator, "job", "close", "J20", "done"))
         self.well(self.tool(root, "log", 'D6 decided · "yes, at night too" (the person, 31 Dec 09:00)', cwd=project))
-        for job in ("J4", "J5", "J8"):
+        for job in ("J34", "J35", "J38"):
             begin(job)
             self.assertNotIn("finished", finish(job))
-        self.assertEqual(ready(), {"J11": "can start · the notes and the build · scope docs/notes/"})
-        begin("J11")
-        self.assertEqual(json.loads(self.well(self.tool(coordinator, "job", "show", "J20")))["jobs"]["J10"], "dropped")
-        self.assertIn("J20 is finished", finish("J11"))
+        self.assertEqual(ready(), {"J41": "can start · the notes and the build · scope docs/notes/"})
+        begin("J41")
+        self.assertEqual(json.loads(self.well(self.tool(coordinator, "job", "show", "J20")))["jobs"]["J40"], "dropped")
+        self.assertIn("J20 is finished", finish("J41"))
         self.assertTrue(board()[0].startswith("0 open, 10 closed, 1 dropped."), board())  # finished, so it is off the board like any other
 
 
